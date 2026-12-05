@@ -519,9 +519,9 @@ export default function SoftwareUpdateScreen() {
   }, [checkForUpdates]);
 
   // Display version metadata
-  const targetVersion = releaseInfo?.version || '3.1.0';
-  const packageSize = releaseInfo?.apkAsset?.formattedSize || '44.2 MB';
-  const releaseDate = releaseInfo?.formattedDate || 'October 2026';
+  const targetVersion = releaseInfo?.version || installedVersion;
+  const packageSize = releaseInfo?.apkAsset?.formattedSize || 'Size unavailable';
+  const releaseDate = releaseInfo?.formattedDate || 'Date unavailable';
   const summaryText =
     releaseInfo?.summary ||
     'A major refinement featuring polished Liquid Glass surfaces, improved playback cache, and enhanced library speed.';
@@ -724,7 +724,7 @@ export default function SoftwareUpdateScreen() {
 
           <Text style={[styles.editorialTitle, { marginTop: 10, fontSize: 24 }]}>Update Ready</Text>
           <Text style={{ fontSize: 12, color: ON_SURFACE_VARIANT, textAlign: 'center', maxWidth: 300, marginTop: 8, lineHeight: 18 }}>
-            AuraMusic {targetVersion} is downloaded and verified. The install takes less than 5 seconds and will relaunch cleanly.
+            AuraMusic {targetVersion} is downloaded. Follow Android's installer prompts to continue.
           </Text>
 
           {/* Summary Pill */}

@@ -13,7 +13,6 @@
 import * as Haptics from "@/src/utils/haptics";
 import { Ionicons, MaterialIcons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
-import Constants from "expo-constants";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -30,6 +29,7 @@ import {
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -45,7 +45,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle } from "react-native-svg";
-import packageJson from "../../package.json";
+import { getInstalledAppVersion } from "../../src/features/update/utils/app-version";
 
 import { LiquidToggle } from "@/src/components/ui/liquid-toggle";
 import { CacheManager, StorageStats } from "../../src/features/cache/services/cache-manager.service";
@@ -57,11 +57,7 @@ import { useUpdateStore } from "../../src/features/update/store/update.store";
 import { useScrollToTopOnTabPress } from "../../src/hooks/use-scroll-to-top";
 
 const { width: SW } = Dimensions.get("window");
-const APP_VERSION =
-  Constants.expoConfig?.version ??
-  (Constants as any).nativeAppVersion ??
-  packageJson.version ??
-  "3.1.0";
+const APP_VERSION = getInstalledAppVersion();
 
 // ── Palette (matches HTML exactly) ───────────────────────────────────────────
 const PRIMARY = "#BF5AF2";  // purple toggle / ring slice 1
@@ -588,6 +584,7 @@ export default function SettingsScreen() {
   const googleSyncEnabled = useSettingsStore(s => s.googleSyncEnabled);
   // Local Backup selector
   const localAutoBackupEnabled = useSettingsStore(s => s.localAutoBackupEnabled);
+  const lastLocalBackupAt = useSettingsStore(s => s.lastLocalBackupAt);
 
   // Update store selectors
   const hasUpdate = useUpdateStore(s => s.hasUpdate);
@@ -611,6 +608,17 @@ export default function SettingsScreen() {
   const [isLocalRestoring, setIsLocalRestoring] = useState(false);
   const [isScanningBackup, setIsScanningBackup] = useState(false);
   const [localBackupMeta, setLocalBackupMeta] = useState<any>(null);
+  const [localBackupStatus, setLocalBackupStatus] = useState<{
+    isExporting: boolean;
+    hasPendingExport: boolean;
+    lastSuccessfulBackupAt: number | null;
+    lastError: string | null;
+  }>({
+    isExporting: false,
+    hasPendingExport: false,
+    lastSuccessfulBackupAt: lastLocalBackupAt ?? null,
+    lastError: null,
+  });
 
   const refreshStats = async () => {
     const stats = await CacheManager.getCacheStats();
@@ -632,6 +640,28 @@ export default function SettingsScreen() {
   useEffect(() => {
     refreshStats();
     scanLocalBackup();
+    let unsubBackup: (() => void) | null = null;
+    let active = true;
+    import("@/src/services/local-backup.service")
+      .then(({ LocalBackupService }) => {
+        if (!active) return;
+        unsubBackup = LocalBackupService.subscribeStatus((status) => {
+          setLocalBackupStatus({
+            isExporting: status.isExporting,
+            hasPendingExport: status.hasPendingExport,
+            lastSuccessfulBackupAt: status.lastSuccessfulBackupAt,
+            lastError: status.lastError,
+          });
+          if (status.lastMetadata?.exists) {
+            setLocalBackupMeta(status.lastMetadata);
+          }
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      unsubBackup?.();
+    };
   }, []);
 
   useFocusEffect(
@@ -986,9 +1016,29 @@ export default function SettingsScreen() {
                 </Text>
               </View>
               <Text style={{ fontSize: 11, color: "rgba(255,255,255,0.45)", lineHeight: 16 }}>
-                {localBackupMeta?.exists && localBackupMeta?.exportedAt
-                  ? `Last verified: ${new Date(localBackupMeta.exportedAt).toLocaleString()} • Size: ${formatSize(localBackupMeta.fileSize || 0)}`
-                  : "All library metadata and preferences persist across app reinstalls in your public Documents folder. No cloud account required."}
+                {(() => {
+                  const lastTs =
+                    localBackupStatus.lastSuccessfulBackupAt ||
+                    lastLocalBackupAt ||
+                    (localBackupMeta?.exportedAt ? Date.parse(localBackupMeta.exportedAt) : null) ||
+                    localBackupMeta?.timestamp ||
+                    null;
+                  const formattedTime = lastTs && !Number.isNaN(lastTs)
+                    ? new Date(lastTs).toLocaleString()
+                    : null;
+                  if (localBackupMeta?.exists && formattedTime) {
+                    const syncNote = localBackupStatus.isExporting
+                      ? " • Syncing changes..."
+                      : localBackupStatus.lastError
+                        ? " • Last sync failed (previous backup kept)"
+                        : "";
+                    return `Last successful backup: ${formattedTime} • Size: ${formatSize(localBackupMeta.fileSize || 0)}${syncNote}`;
+                  }
+                  if (formattedTime) {
+                    return `Last successful backup: ${formattedTime}`;
+                  }
+                  return "All library metadata and preferences persist across app reinstalls in your public Documents folder. No cloud account required.";
+                })()}
               </Text>
             </View>
 
@@ -1420,6 +1470,7 @@ export default function SettingsScreen() {
           else setDownloadQuality("cellular", q);
         }}
       />
+
     </View>
   );
 }

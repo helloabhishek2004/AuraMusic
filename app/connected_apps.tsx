@@ -21,6 +21,7 @@ import { LiquidAtmosphereBackground } from '@/src/components/ui/LiquidAtmosphere
 import {
   ConnectedPlaylist,
   ConnectedProviderId,
+  ExternalTrack,
   PROVIDER_METAS,
   providerRegistry,
   trackResolverService,
@@ -33,6 +34,8 @@ import {
   AppleMusicIcon,
   ServiceIcon,
 } from '@/src/features/connected-libraries';
+import { AuraArtwork } from '@/src/components/ui/aura-artwork';
+import { formatDuration } from '@/src/utils/time';
 import { useMusic } from '@/src/context/MusicContext';
 import { usePlayerStore } from '@/src/features/player/store/player.store';
 
@@ -52,6 +55,52 @@ const C = {
   border: 'rgba(255,255,255,0.08)',
 } as const;
 
+const LikedTrackPreviewRow = React.memo(function LikedTrackPreviewRow({
+  item,
+  index,
+  onPress,
+}: {
+  item: ExternalTrack;
+  index: number;
+  onPress: (index: number) => void;
+}) {
+  return (
+    <TouchableOpacity
+      activeOpacity={0.76}
+      delayPressIn={0}
+      onPress={() => onPress(index)}
+      style={styles.likedTrackRow}
+    >
+      <AuraArtwork
+        source={item.artworkUrl || ''}
+        entityName={item.title}
+        entityType="song"
+        style={styles.likedTrackArt}
+        borderRadius={12}
+      />
+      <View style={styles.likedTrackMeta}>
+        <Text style={styles.likedTrackTitle} numberOfLines={1}>
+          {item.title}
+        </Text>
+        <Text style={styles.likedTrackArtist} numberOfLines={1}>
+          {item.artist}
+          {item.categoryId && item.categoryId !== '10' ? ' · Video' : ''}
+        </Text>
+      </View>
+      {typeof item.durationMs === 'number' && item.durationMs > 0 && (
+        <Text style={styles.likedTrackDuration}>
+          {formatDuration(item.durationMs / 1000)}
+        </Text>
+      )}
+      <Ionicons
+        name="play-circle-outline"
+        size={20}
+        color="rgba(255,255,255,0.72)"
+      />
+    </TouchableOpacity>
+  );
+});
+
 export default function ConnectedAppsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -65,10 +114,12 @@ export default function ConnectedAppsScreen() {
     getExpiredService,
     connectService,
     syncService,
+    refreshLikedCollection,
   } = useConnectedLibrariesStore();
 
   const [hubVisible, setHubVisible] = useState(false);
   const [manageProvider, setManageProvider] = useState<ConnectedProviderId | null>(null);
+  const [isRefreshingLikes, setIsRefreshingLikes] = useState(false);
 
   const activeCount = getActiveServicesCount();
   const syncing = isAnySyncing();
@@ -188,6 +239,47 @@ export default function ConnectedAppsScreen() {
       } catch (err: any) {
         Alert.alert(playlist.title, err?.message || 'Playback setup failed.', [{ text: 'OK' }]);
       }
+    },
+    [music]
+  );
+
+  const handleRefreshYouTubeLikes = useCallback(async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setIsRefreshingLikes(true);
+    try {
+      await refreshLikedCollection('ytmusic');
+    } finally {
+      setIsRefreshingLikes(false);
+    }
+  }, [refreshLikedCollection]);
+
+  const handlePlayLikedTrack = useCallback(
+    async (likedCollection: ConnectedPlaylist, startIndex: number) => {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      const storeState = useConnectedLibrariesStore.getState();
+      const cache = storeState.getCachedPlaylist('ytmusic', likedCollection.externalId);
+
+      let queueTracks = cache?.resolvedTracks || [];
+      if (queueTracks.length === 0 && likedCollection.tracks && likedCollection.tracks.length > 0) {
+        queueTracks = await trackResolverService.resolvePlaylistTracks(likedCollection.tracks);
+      }
+
+      if (queueTracks.length === 0) {
+        Alert.alert(likedCollection.title, 'No playable tracks available yet.', [{ text: 'OK' }]);
+        return;
+      }
+
+      const safeIndex = Math.max(0, Math.min(startIndex, queueTracks.length - 1));
+      usePlayerStore.getState().setActiveContext({
+        type: 'playlist',
+        id: likedCollection.externalId,
+        name: likedCollection.title,
+      });
+      await music.setQueue(queueTracks, safeIndex, {
+        sourceId: likedCollection.externalId,
+        sourceType: 'playlist',
+        generatedAt: Date.now(),
+      });
     },
     [music]
   );
@@ -362,39 +454,124 @@ export default function ConnectedAppsScreen() {
               )}
             </View>
 
-            {/* User Playlists */}
-            {services.ytmusic?.status === 'connected' && (
-              <View style={styles.playlistListWrap}>
-                <View style={styles.playlistListHeader}>
-                  <Text style={styles.playlistSectionTitle}>User Playlists</Text>
-                  <Text style={styles.playlistSectionCount}>
-                    {services.ytmusic.playlists.length} playlists
-                  </Text>
+            {/* Latest YouTube Likes + User Playlists */}
+            {(services.ytmusic?.status === 'connected' || services.ytmusic?.status === 'syncing') && (
+              <>
+                <View style={styles.playlistListWrap}>
+                  <View style={styles.playlistListHeader}>
+                    <View style={{ flex: 1, marginRight: 10 }}>
+                      <Text style={styles.playlistSectionTitle}>
+                        {services.ytmusic.likedCollection?.title || 'Liked Music'}
+                      </Text>
+                      <Text style={styles.likedSubtitle}>
+                        {services.ytmusic.likedCollection
+                          ? `${services.ytmusic.likedCollection.sourceLabel || 'Newest liked first • via YouTube'} (${services.ytmusic.likedCollection.trackCount} available${
+                              services.ytmusic.likedCollection.unavailableCount
+                                ? ` · ${services.ytmusic.likedCollection.unavailableCount} unavailable omitted`
+                                : ''
+                            })`
+                          : 'Sync to load your latest liked YouTube tracks'}
+                      </Text>
+                    </View>
+
+                    <View style={styles.likedActionGroup}>
+                      <TouchableOpacity
+                        activeOpacity={0.78}
+                        delayPressIn={0}
+                        onPress={handleRefreshYouTubeLikes}
+                        disabled={isRefreshingLikes}
+                        style={styles.likedRefreshBtn}
+                        accessibilityLabel="Refresh YouTube likes"
+                      >
+                        {isRefreshingLikes ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <Ionicons name="refresh" size={14} color="rgba(226,221,238,0.85)" />
+                        )}
+                      </TouchableOpacity>
+
+                      {services.ytmusic.likedCollection && (
+                        <TouchableOpacity
+                          activeOpacity={0.78}
+                          delayPressIn={0}
+                          onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                            handlePlaylistPress(services.ytmusic.likedCollection!);
+                          }}
+                          style={styles.likedSeeAllBtn}
+                        >
+                          <Text style={styles.likedSeeAllText}>See all</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </View>
+
+                  {services.ytmusic.error && services.ytmusic.likedCollection && (
+                    <View style={styles.offlineNoticeRow}>
+                      <Ionicons name="cloud-offline-outline" size={13} color="rgba(226,221,238,0.72)" />
+                      <Text style={styles.offlineNoticeText} numberOfLines={1}>
+                        Showing cached likes · {services.ytmusic.error}
+                      </Text>
+                    </View>
+                  )}
+
+                  {services.ytmusic.likedCollection?.tracks &&
+                  services.ytmusic.likedCollection.tracks.length > 0 ? (
+                    <View style={styles.likedPreviewList}>
+                      {services.ytmusic.likedCollection.tracks
+                        .slice(0, 6)
+                        .map((item: ExternalTrack, idx: number) => (
+                          <LikedTrackPreviewRow
+                            key={`${item.externalId}_${idx}`}
+                            item={item}
+                            index={idx}
+                            onPress={(index) =>
+                              handlePlayLikedTrack(services.ytmusic.likedCollection!, index)
+                            }
+                          />
+                        ))}
+                    </View>
+                  ) : (
+                    <View style={styles.emptyPlaylistsNote}>
+                      <Text style={styles.emptyPlaylistsText}>
+                        No available liked tracks returned for this account yet.
+                      </Text>
+                    </View>
+                  )}
                 </View>
 
-                {services.ytmusic.playlists.length > 0 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.playlistsScroll}
-                  >
-                    {services.ytmusic.playlists.map((playlist) => (
-                      <ConnectedPlaylistCard
-                        key={playlist.externalId}
-                        playlist={playlist}
-                        onPress={handlePlaylistPress}
-                        onPlay={handlePlaylistPlay}
-                      />
-                    ))}
-                  </ScrollView>
-                ) : (
-                  <View style={styles.emptyPlaylistsNote}>
-                    <Text style={styles.emptyPlaylistsText}>
-                      No playlists found in your YouTube account.
+                <View style={styles.playlistListWrap}>
+                  <View style={styles.playlistListHeader}>
+                    <Text style={styles.playlistSectionTitle}>User Playlists</Text>
+                    <Text style={styles.playlistSectionCount}>
+                      {services.ytmusic.playlists.length} playlists
                     </Text>
                   </View>
-                )}
-              </View>
+
+                  {services.ytmusic.playlists.length > 0 ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.playlistsScroll}
+                    >
+                      {services.ytmusic.playlists.map((playlist) => (
+                        <ConnectedPlaylistCard
+                          key={playlist.externalId}
+                          playlist={playlist}
+                          onPress={handlePlaylistPress}
+                          onPlay={handlePlaylistPlay}
+                        />
+                      ))}
+                    </ScrollView>
+                  ) : (
+                    <View style={styles.emptyPlaylistsNote}>
+                      <Text style={styles.emptyPlaylistsText}>
+                        No playlists found in your YouTube account.
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              </>
             )}
           </View>
         </View>
@@ -772,5 +949,93 @@ const styles = StyleSheet.create({
   emptyPlaylistsText: {
     fontSize: 13,
     color: C.muted,
+  },
+  likedSubtitle: {
+    fontSize: 11,
+    color: C.muted,
+    marginTop: 2,
+  },
+  likedActionGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  likedRefreshBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  likedSeeAllBtn: {
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.14)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+  },
+  likedSeeAllText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  offlineNoticeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.055)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginBottom: 10,
+  },
+  offlineNoticeText: {
+    flex: 1,
+    fontSize: 11,
+    color: 'rgba(226,221,238,0.72)',
+    fontWeight: '600',
+  },
+  likedPreviewList: {
+    gap: 8,
+  },
+  likedTrackRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.045)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.10)',
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 10,
+  },
+  likedTrackArt: {
+    width: 42,
+    height: 42,
+  },
+  likedTrackMeta: {
+    flex: 1,
+    minWidth: 0,
+  },
+  likedTrackTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  likedTrackArtist: {
+    fontSize: 11,
+    color: C.muted,
+    marginTop: 2,
+  },
+  likedTrackDuration: {
+    fontSize: 11,
+    color: C.muted,
+    fontWeight: '600',
   },
 });

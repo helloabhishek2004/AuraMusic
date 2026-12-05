@@ -42,61 +42,84 @@ class AuraDownloadModule(private val reactContext: ReactApplicationContext) :
         trackId: String,
         bytesDownloaded: Long,
         totalBytes: Long,
-        percentage: Float
+        percentage: Float,
+        speedBytesPerSecond: Double,
+        etaSeconds: Double
     ) {
         val params = Arguments.createMap().apply {
             putString("trackId", trackId)
             putDouble("bytesDownloaded", bytesDownloaded.toDouble())
             putDouble("totalBytes", totalBytes.toDouble())
             putDouble("percentage", percentage.toDouble())
+            putDouble("speedBytesPerSecond", speedBytesPerSecond)
+            putDouble("etaSeconds", etaSeconds)
         }
         sendEvent("onDownloadProgress", params)
     }
 
-    override fun onDownloadStateChanged(trackId: String, state: Int, error: String?) {
-        val stateName = when (state) {
-            Download.STATE_QUEUED -> "QUEUED"
-            Download.STATE_STOPPED -> "PAUSED"
-            Download.STATE_DOWNLOADING -> "DOWNLOADING"
-            Download.STATE_COMPLETED -> "COMPLETED"
-            Download.STATE_FAILED -> "FAILED"
-            Download.STATE_REMOVING -> "REMOVING"
-            Download.STATE_RESTARTING -> "RESTARTING"
-            else -> "UNKNOWN"
+    override fun onDownloadStateChanged(
+        trackId: String,
+        state: Int,
+        stateName: String,
+        error: String?,
+        notMetRequirements: Int,
+        bytesDownloaded: Long,
+        totalBytes: Long,
+        percentage: Float
+    ) {
+        if (state != Download.STATE_COMPLETED) {
+            val params = Arguments.createMap().apply {
+                putString("trackId", trackId)
+                putInt("state", state)
+                putString("stateName", stateName)
+                putBoolean("isDownloaded", false)
+                putInt("notMetRequirements", notMetRequirements)
+                putDouble("bytesDownloaded", bytesDownloaded.toDouble())
+                putDouble("contentLength", totalBytes.toDouble())
+                putDouble("percentage", percentage.toDouble())
+                if (error != null) {
+                    putString("error", error)
+                }
+            }
+            sendEvent("onDownloadStateChanged", params)
+            return
         }
 
         scope.launch(Dispatchers.IO) {
-            val trackEntity = if (state == Download.STATE_COMPLETED) {
-                try {
-                    database.trackDao().getById(trackId)
-                } catch (_: Exception) {
-                    null
-                }
-            } else null
+            val trackEntity = try {
+                database.trackDao().getById(trackId)
+            } catch (_: Exception) {
+                null
+            }
 
             val params = Arguments.createMap().apply {
                 putString("trackId", trackId)
                 putInt("state", state)
                 putString("stateName", stateName)
-                putBoolean("isDownloaded", state == Download.STATE_COMPLETED)
+                putBoolean("isDownloaded", true)
+                putInt("notMetRequirements", notMetRequirements)
+                putDouble("bytesDownloaded", bytesDownloaded.toDouble())
+                putDouble("percentage", 100.0)
                 if (error != null) {
                     putString("error", error)
                 }
-                trackEntity?.let { t ->
-                    putString("title", t.title)
-                    putString("artist", t.artist)
-                    putString("album", t.album)
-                    putString("albumId", t.albumId)
-                    putString("artistId", t.artistId)
-                    putInt("duration", t.duration)
-                    val localFile = downloadUtil.getLocalArtworkFile(t.id)
+                if (trackEntity != null) {
+                    putString("title", trackEntity.title)
+                    putString("artist", trackEntity.artist)
+                    putString("album", trackEntity.album)
+                    putString("albumId", trackEntity.albumId)
+                    putString("artistId", trackEntity.artistId)
+                    putInt("duration", trackEntity.duration)
+                    val localFile = downloadUtil.getLocalArtworkFile(trackEntity.id)
                     val resolvedArtworkUrl = if (localFile != null) {
                         "file://${localFile.absolutePath}"
                     } else {
-                        t.artworkUrl
+                        trackEntity.artworkUrl
                     }
                     putString("artworkUrl", resolvedArtworkUrl)
-                    putDouble("contentLength", (t.contentLength ?: 0L).toDouble())
+                    putDouble("contentLength", (trackEntity.contentLength ?: totalBytes).toDouble())
+                } else {
+                    putDouble("contentLength", totalBytes.toDouble())
                 }
             }
             sendEvent("onDownloadStateChanged", params)
@@ -246,24 +269,72 @@ class AuraDownloadModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun pauseAllDownloads(promise: Promise) {
+        try {
+            downloadUtil.pauseAllDownloads()
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("PAUSE_ALL_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun resumeAllDownloads(promise: Promise) {
+        try {
+            downloadUtil.resumeAllDownloads()
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("RESUME_ALL_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun getAllDownloadsState(promise: Promise) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val snapshots = downloadUtil.getAllDownloadsSnapshot()
+                val notMet = downloadUtil.getNotMetRequirements()
+                val array = Arguments.createArray()
+                for (snap in snapshots) {
+                    array.pushMap(Arguments.createMap().apply {
+                        putString("trackId", snap.trackId)
+                        putInt("state", snap.state)
+                        putString("stateName", snap.stateName)
+                        putInt("stopReason", snap.stopReason)
+                        putInt("failureReason", snap.failureReason)
+                        putBoolean("isDownloaded", snap.state == Download.STATE_COMPLETED)
+                        putDouble("bytesDownloaded", snap.bytesDownloaded.toDouble())
+                        putDouble("contentLength", snap.contentLength.toDouble())
+                        putDouble("percentage", snap.percentage.toDouble())
+                        putInt("notMetRequirements", snap.notMetRequirements)
+                    })
+                }
+                val result = Arguments.createMap().apply {
+                    putArray("downloads", array)
+                    putInt("notMetRequirements", notMet)
+                }
+                withContext(Dispatchers.Main) {
+                    promise.resolve(result)
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    promise.reject("GET_ALL_STATE_ERROR", e.message, e)
+                }
+            }
+        }
+    }
+
+    @ReactMethod
     fun getDownloadState(trackId: String, promise: Promise) {
         try {
             val download = downloadUtil.getDownload(trackId)
+            val notMet = downloadUtil.getNotMetRequirements()
             val map = Arguments.createMap().apply {
                 putString("trackId", trackId)
+                putInt("notMetRequirements", notMet)
                 if (download != null) {
                     putInt("state", download.state)
-                    val stateName = when (download.state) {
-                        Download.STATE_QUEUED -> "QUEUED"
-                        Download.STATE_STOPPED -> "PAUSED"
-                        Download.STATE_DOWNLOADING -> "DOWNLOADING"
-                        Download.STATE_COMPLETED -> "COMPLETED"
-                        Download.STATE_FAILED -> "FAILED"
-                        Download.STATE_REMOVING -> "REMOVING"
-                        Download.STATE_RESTARTING -> "RESTARTING"
-                        else -> "UNKNOWN"
-                    }
-                    putString("stateName", stateName)
+                    putString("stateName", downloadUtil.getEffectiveStateName(download, notMet))
                     putBoolean("isDownloaded", download.state == Download.STATE_COMPLETED)
                     putDouble("bytesDownloaded", download.bytesDownloaded.toDouble())
                     putDouble("contentLength", download.contentLength.toDouble())

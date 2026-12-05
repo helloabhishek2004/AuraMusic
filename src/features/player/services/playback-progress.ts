@@ -8,7 +8,8 @@
  * Uses `makeMutable` instead of `useSharedValue` because this is a
  * module-level singleton, not a React hook.
  */
-import { makeMutable, SharedValue } from 'react-native-reanimated';
+import { makeMutable } from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 
 let _positionMs: SharedValue<number> | null = null;
 let _durationMs: SharedValue<number> | null = null;

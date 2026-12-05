@@ -134,6 +134,13 @@ export const DownloadSection: React.FC = () => {
           <ShareButton variant="pill" className="w-full sm:w-auto !py-3.5 !px-5 !text-sm justify-center shadow-sm" label="Share with Friends" />
         </div>
 
+        {/^v?5\.0\.0$/.test(release.tag) && (
+          <p className="mt-4 text-sm text-white/70">
+            Upgrading from v3.1.0 or earlier? Back up your library before uninstalling the older app.{' '}
+            <a className="underline underline-offset-4" href={release.releasesPage}>Read the migration instructions</a>.
+          </p>
+        )}
+
         {/* Specifications Grid */}
         <div className="mt-12 pt-10 border-t border-white/[0.06] grid grid-cols-1 sm:grid-cols-3 gap-6 text-left max-w-2xl mx-auto">
           <div className="flex items-start gap-3">
@@ -141,7 +148,7 @@ export const DownloadSection: React.FC = () => {
             <div>
               <div className="text-xs font-mono text-white/40 uppercase">Compatibility</div>
               <div className="text-sm font-medium text-white/90">Android 7.0+ (API 24+)</div>
-              <div className="text-[11px] text-white/50">Targeting Android 14+ (SDK 36)</div>
+              <div className="text-[11px] text-white/50">Targets Android 16 (SDK 36)</div>
             </div>
           </div>
 

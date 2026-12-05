@@ -20,7 +20,15 @@
  */
 
 import { useLikesStore } from "@/src/features/likes/store/likes.store";
-import { ConnectedAppsBanner } from "@/src/features/connected-libraries";
+import {
+  ConnectedAppsBanner,
+  ConnectedPlaylistCard,
+  YouTubeMusicIcon,
+  providerRegistry,
+  trackResolverService,
+  useConnectedLibrariesStore,
+  type ConnectedPlaylist,
+} from "@/src/features/connected-libraries";
 import { getTrackArtwork, getArtworkUrl } from "@/src/features/player/utils/track-identity";
 import { resolveArtwork } from "@/src/features/player/utils/artwork-resolver";
 import { AuraArtwork } from "@/src/components/ui/aura-artwork";
@@ -45,6 +53,7 @@ import React, {
   useState,
 } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Animated,
   Dimensions,
@@ -949,6 +958,259 @@ const MyPlaylistsSection = memo(({ onOpen }: { onOpen: (id: string) => void }) =
   );
 });
 
+// ─── YouTube Music Library section (store-backed) ─────────────────────────────
+
+const YouTubeLibrarySection = memo(({ onManage }: { onManage: () => void }) => {
+  const router = useRouter();
+  const music = useMusic();
+  const ytService = useConnectedLibrariesStore((st) => st.services.ytmusic);
+  const refreshLikedCollection = useConnectedLibrariesStore((st) => st.refreshLikedCollection);
+  const [refreshingLikes, setRefreshingLikes] = useState(false);
+  const [playingLikes, setPlayingLikes] = useState(false);
+  const navLockRef = useRef(false);
+
+  const likedCollection = ytService?.likedCollection;
+  const playlists = ytService?.playlists ?? [];
+  const status = ytService?.status ?? 'not_connected';
+  const isConnectedOrCached =
+    status === 'connected' ||
+    status === 'syncing' ||
+    status === 'auth_expired' ||
+    !!likedCollection ||
+    playlists.length > 0;
+
+  const openConnectedPlaylist = useCallback(
+    (playlist: ConnectedPlaylist) => {
+      if (navLockRef.current) return;
+      navLockRef.current = true;
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      router.push({
+        pathname: '/playlist/[id]',
+        params: { id: playlist.externalId, provider: playlist.providerId },
+      });
+      setTimeout(() => {
+        navLockRef.current = false;
+      }, 700);
+    },
+    [router]
+  );
+
+  const playConnectedPlaylist = useCallback(
+    async (playlist: ConnectedPlaylist) => {
+      const store = usePlayerStore.getState();
+      const isThisActive =
+        store.activeContext?.type === 'playlist' &&
+        store.activeContext?.id === playlist.externalId;
+
+      if (isThisActive) {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        store.isPlaying ? await music.pause() : await music.play();
+        return;
+      }
+
+      const isLikedPlaylist = likedCollection?.externalId === playlist.externalId;
+      if (isLikedPlaylist) setPlayingLikes(true);
+
+      try {
+        const cache = useConnectedLibrariesStore
+          .getState()
+          .getCachedPlaylist(playlist.providerId, playlist.externalId);
+        if (cache?.resolvedTracks && cache.resolvedTracks.length > 0) {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+          store.setActiveContext({
+            type: 'playlist',
+            id: playlist.externalId,
+            name: playlist.title,
+          });
+          await music.setQueue(cache.resolvedTracks, 0, {
+            sourceId: playlist.externalId,
+            sourceType: 'playlist',
+            generatedAt: Date.now(),
+          });
+          return;
+        }
+
+        let tracks = playlist.tracks;
+        if (!tracks?.length && !isLikedPlaylist) {
+          const provider = providerRegistry.get(playlist.providerId);
+          if (provider) {
+            tracks = await provider.fetchPlaylistTracks(playlist.externalId);
+          }
+        }
+
+        if (tracks && tracks.length > 0) {
+          const resolved = await trackResolverService.resolvePlaylistTracks(tracks);
+          if (resolved.length > 0) {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            store.setActiveContext({
+              type: 'playlist',
+              id: playlist.externalId,
+              name: playlist.title,
+            });
+            await music.setQueue(resolved, 0, {
+              sourceId: playlist.externalId,
+              sourceType: 'playlist',
+              generatedAt: Date.now(),
+            });
+            return;
+          }
+        }
+
+        openConnectedPlaylist(playlist);
+      } catch {
+        openConnectedPlaylist(playlist);
+      } finally {
+        if (isLikedPlaylist) setPlayingLikes(false);
+      }
+    },
+    [likedCollection?.externalId, music, openConnectedPlaylist]
+  );
+
+  const handleRefreshLikes = useCallback(async () => {
+    if (refreshingLikes) return;
+    setRefreshingLikes(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    try {
+      await refreshLikedCollection('ytmusic');
+    } finally {
+      setRefreshingLikes(false);
+    }
+  }, [refreshingLikes, refreshLikedCollection]);
+
+  if (!isConnectedOrCached) return null;
+
+  const likedCount = likedCollection
+    ? Math.max(likedCollection.trackCount || 0, likedCollection.tracks?.length || 0)
+    : 0;
+  const likedPreviewArt =
+    likedCollection?.coverUrl || likedCollection?.tracks?.[0]?.artworkUrl || '';
+
+  return (
+    <View style={s.ytSectionWrap}>
+      <SectionHeader
+        title="YouTube Music"
+        accentColor="#FF3B5C"
+        delay={140}
+        action={onManage}
+        actionLabel={ytService?.accountName ? 'Manage' : 'Connect'}
+        style={{ marginTop: 10, marginBottom: 14 }}
+      />
+
+      {status === 'auth_expired' && (
+        <Mat delay={160}>
+          <TouchableOpacity activeOpacity={0.88} onPress={onManage} style={s.ytAuthBanner}>
+            <Ionicons name="warning-outline" size={16} color="#F87171" />
+            <Text style={s.ytAuthBannerText} numberOfLines={1}>
+              YouTube session expired · Tap to reconnect
+            </Text>
+            <Ionicons name="chevron-forward" size={15} color="rgba(255,255,255,0.45)" />
+          </TouchableOpacity>
+        </Mat>
+      )}
+
+      {likedCollection && (
+        <Mat delay={170}>
+          <Glass radius={20} blur={48} tintColor="#FF3B5C" style={s.ytLikesCard}>
+            <TouchableOpacity
+              activeOpacity={0.9}
+              onPress={() => openConnectedPlaylist(likedCollection)}
+              style={s.ytLikesRow}
+              accessibilityRole="button"
+              accessibilityLabel={`Open YouTube Music Liked Songs, ${likedCount} tracks`}
+            >
+              <View style={s.ytLikesArtWrap}>
+                <AuraArtwork
+                  source={likedPreviewArt || undefined}
+                  entityName={likedCollection.title || 'YouTube Liked Songs'}
+                  entityType="playlist"
+                  fallbackIcon="heart"
+                  borderRadius={14}
+                  style={{ width: 54, height: 54 }}
+                />
+                <View style={s.ytLikesServicePip}>
+                  <YouTubeMusicIcon size={12} />
+                </View>
+              </View>
+
+              <View style={s.ytLikesMeta}>
+                <View style={s.ytLikesBadgeRow}>
+                  <Text style={s.ytLikesBadgeText}>YOUTUBE LIKES</Text>
+                  {status === 'syncing' && (
+                    <ActivityIndicator size="small" color="#FF3B5C" style={{ marginLeft: 6, transform: [{ scale: 0.7 }] }} />
+                  )}
+                </View>
+                <Text style={s.ytLikesTitle} numberOfLines={1}>
+                  {likedCollection.title || 'Liked Music'}
+                </Text>
+                <Text style={s.ytLikesSub} numberOfLines={1}>
+                  {likedCount} {likedCount === 1 ? 'song' : 'songs'}
+                  {ytService?.accountName ? ` · ${ytService.accountName}` : ''}
+                </Text>
+              </View>
+
+              <View style={s.ytLikesActions}>
+                <TouchableOpacity
+                  onPress={handleRefreshLikes}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  style={s.ytLikesIconBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Refresh YouTube Liked Songs"
+                >
+                  {refreshingLikes ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Ionicons name="refresh" size={16} color="rgba(255,255,255,0.78)" />
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => playConnectedPlaylist(likedCollection)}
+                  style={s.ytLikesPlayBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Play YouTube Liked Songs"
+                >
+                  {playingLikes ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Ionicons name="play" size={15} color="#FFFFFF" style={{ marginLeft: 2 }} />
+                  )}
+                </TouchableOpacity>
+              </View>
+            </TouchableOpacity>
+          </Glass>
+        </Mat>
+      )}
+
+      {playlists.length > 0 && (
+        <Mat delay={200}>
+          <View style={s.ytPlaylistsWrap}>
+            <View style={s.ytPlaylistsHeader}>
+              <Text style={s.ytPlaylistsLabel}>Playlists</Text>
+              <Text style={s.ytPlaylistsCount}>
+                {playlists.length} {playlists.length === 1 ? 'playlist' : 'playlists'}
+              </Text>
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={s.ytPlaylistsScroll}
+            >
+              {playlists.map((playlist) => (
+                <ConnectedPlaylistCard
+                  key={playlist.externalId}
+                  playlist={playlist}
+                  onPress={openConnectedPlaylist}
+                  onPlay={playConnectedPlaylist}
+                />
+              ))}
+            </ScrollView>
+          </View>
+        </Mat>
+      )}
+    </View>
+  );
+});
+
 
 // ─── Get recent downloads ─────────────────────────────────────────────────────
 
@@ -1129,6 +1391,16 @@ export default function LibraryScreen() {
   const [activeTab, setActiveTab] = useState("Playlists");
 
   const recentDownloads = useRecentDownloads();
+  const hasYouTubeLibrary = useConnectedLibrariesStore((st) => {
+    const yt = st.services.ytmusic;
+    return (
+      yt?.status === 'connected' ||
+      yt?.status === 'syncing' ||
+      yt?.status === 'auth_expired' ||
+      !!yt?.likedCollection ||
+      (yt?.playlists?.length ?? 0) > 0
+    );
+  });
 
   const handlePlayLikedSongs = useCallback(async () => {
     goPlaylist("liked-songs");
@@ -1162,6 +1434,9 @@ export default function LibraryScreen() {
     list.push({ id: 'hero', type: 'hero' });
     list.push({ id: 'bento', type: 'bento' });
     list.push({ id: 'connected_libraries', type: 'connected_libraries' });
+    if (hasYouTubeLibrary) {
+      list.push({ id: 'youtube_music', type: 'youtube_music' });
+    }
     list.push({ id: 'local_library', type: 'local_library' });
     list.push({ id: 'recent_downloads_header', type: 'recent_downloads_header' });
     
@@ -1176,7 +1451,7 @@ export default function LibraryScreen() {
     list.push({ id: 'my_playlists', type: 'my_playlists' });
     
     return list;
-  }, [recentDownloads]);
+  }, [recentDownloads, hasYouTubeLibrary]);
 
   const renderLibraryItem = useCallback(({ item }: any) => {
     switch (item.type) {
@@ -1208,6 +1483,12 @@ export default function LibraryScreen() {
         return (
           <View style={{ paddingHorizontal: PAD }}>
             <ConnectedAppsBanner onPress={() => router.push("/connected_apps" as any)} />
+          </View>
+        );
+      case 'youtube_music':
+        return (
+          <View style={{ paddingHorizontal: PAD }}>
+            <YouTubeLibrarySection onManage={() => router.push("/connected_apps" as any)} />
           </View>
         );
       case 'local_library':
@@ -1560,5 +1841,127 @@ const s = StyleSheet.create({
   },
   emptyPlaylistBtnText: {
     fontSize: 14, fontWeight: "800", color: "#08080D", letterSpacing: -0.1,
+  },
+
+  // ── YouTube Music Library
+  ytSectionWrap: {
+    marginBottom: 18,
+  },
+  ytAuthBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 14,
+    backgroundColor: "rgba(248, 113, 113, 0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(248, 113, 113, 0.28)",
+    marginBottom: 12,
+  },
+  ytAuthBannerText: {
+    flex: 1,
+    color: "#FECACA",
+    fontSize: 12.5,
+    fontWeight: "600",
+  },
+  ytLikesCard: {
+    marginBottom: 14,
+  },
+  ytLikesRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 13,
+    gap: 12,
+  },
+  ytLikesArtWrap: {
+    position: "relative",
+    width: 54,
+    height: 54,
+  },
+  ytLikesServicePip: {
+    position: "absolute",
+    right: -4,
+    bottom: -4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: "rgba(18, 16, 26, 0.94)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 59, 92, 0.42)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  ytLikesMeta: {
+    flex: 1,
+    minWidth: 0,
+  },
+  ytLikesBadgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 2,
+  },
+  ytLikesBadgeText: {
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.7,
+    color: "#FF6B84",
+  },
+  ytLikesTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: C.text,
+    letterSpacing: -0.2,
+  },
+  ytLikesSub: {
+    fontSize: 12,
+    color: C.muted,
+    marginTop: 2,
+  },
+  ytLikesActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  ytLikesIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    borderWidth: 0.8,
+    borderColor: "rgba(255, 255, 255, 0.14)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  ytLikesPlayBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#FF3B5C",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  ytPlaylistsWrap: {
+    marginTop: 2,
+  },
+  ytPlaylistsHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
+  ytPlaylistsLabel: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "rgba(255, 255, 255, 0.86)",
+    letterSpacing: 0.1,
+  },
+  ytPlaylistsCount: {
+    fontSize: 12,
+    color: C.muted,
+    fontWeight: "600",
+  },
+  ytPlaylistsScroll: {
+    paddingRight: 8,
   },
 });

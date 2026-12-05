@@ -35,6 +35,7 @@ class ChunkingDataSource(
     private var totalBytesToRead: Long = C.LENGTH_UNSET.toLong()
     private var totalBytesReadSoFar: Long = 0L
     private var currentChunkRemaining: Long = 0L
+    private var resolvedTotalLength: Long = C.LENGTH_UNSET.toLong()
     private var isOpened: Boolean = false
     private var uri: Uri? = null
 
@@ -57,10 +58,30 @@ class ChunkingDataSource(
         this.currentPosition = dataSpec.position
         this.totalBytesToRead = dataSpec.length
         this.totalBytesReadSoFar = 0L
+        this.resolvedTotalLength = C.LENGTH_UNSET.toLong()
         this.isOpened = true
 
         openNextChunk()
-        return if (totalBytesToRead != C.LENGTH_UNSET.toLong()) totalBytesToRead else C.LENGTH_UNSET.toLong()
+        if (totalBytesToRead != C.LENGTH_UNSET.toLong()) {
+            return totalBytesToRead
+        }
+        if (resolvedTotalLength != C.LENGTH_UNSET.toLong() && resolvedTotalLength > dataSpec.position) {
+            return resolvedTotalLength - dataSpec.position
+        }
+        return C.LENGTH_UNSET.toLong()
+    }
+
+    private fun parseTotalLengthFromHeaders(headers: Map<String, List<String>>): Long {
+        val contentRangeValues = headers.entries
+            .firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }
+            ?.value
+            ?: return C.LENGTH_UNSET.toLong()
+        val raw = contentRangeValues.firstOrNull() ?: return C.LENGTH_UNSET.toLong()
+        val slashIndex = raw.lastIndexOf('/')
+        if (slashIndex < 0 || slashIndex >= raw.length - 1) return C.LENGTH_UNSET.toLong()
+        val totalStr = raw.substring(slashIndex + 1).trim()
+        if (totalStr == "*") return C.LENGTH_UNSET.toLong()
+        return totalStr.toLongOrNull()?.takeIf { it > 0L } ?: C.LENGTH_UNSET.toLong()
     }
 
     private fun openNextChunk() {
@@ -94,8 +115,16 @@ class ChunkingDataSource(
 
         try {
             val openedLen = upstream.open(chunkDataSpec)
+            if (resolvedTotalLength == C.LENGTH_UNSET.toLong()) {
+                val headerTotal = parseTotalLengthFromHeaders(upstream.responseHeaders)
+                if (headerTotal > 0L) {
+                    resolvedTotalLength = headerTotal
+                } else if (openedLen != C.LENGTH_UNSET.toLong() && openedLen < thisChunkLength) {
+                    resolvedTotalLength = currentPosition + openedLen
+                }
+            }
             currentChunkRemaining = if (openedLen != C.LENGTH_UNSET.toLong()) openedLen else thisChunkLength
-            android.util.Log.d("ChunkingDataSource", "Opened chunk pos=$currentPosition length=$thisChunkLength openedLen=$openedLen")
+            android.util.Log.d("ChunkingDataSource", "Opened chunk pos=$currentPosition length=$thisChunkLength openedLen=$openedLen total=$resolvedTotalLength")
         } catch (e: Exception) {
             android.util.Log.e("ChunkingDataSource", "Failed to open chunk pos=$currentPosition length=$thisChunkLength", e)
             throw e
@@ -144,6 +173,9 @@ class ChunkingDataSource(
     }
 
     override fun getUri(): Uri? = uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> =
+        currentUpstream?.responseHeaders ?: emptyMap()
 
     override fun close() {
         isOpened = false

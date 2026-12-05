@@ -6,9 +6,10 @@ export type PlayerSurface =
   | 'expanded.lyrics' 
   | 'expanded.queue' 
   | 'expanded.devices' 
-  | 'expanded.menu';
+  | 'expanded.menu'
+  | 'expanded.sleep';
 
-export type LegacyPlayerSurface = 'controls' | 'lyrics' | 'queue' | 'devices' | 'menu';
+export type LegacyPlayerSurface = 'controls' | 'lyrics' | 'queue' | 'devices' | 'menu' | 'sleep';
 
 interface PlayerUIState {
   surface: PlayerSurface;
@@ -16,7 +17,7 @@ interface PlayerUIState {
   // State Machine Transitions
   expandToControls: () => void;
   collapseToMini: () => void;
-  openSubSurface: (surface: 'lyrics' | 'queue' | 'devices' | 'menu') => void;
+  openSubSurface: (surface: 'lyrics' | 'queue' | 'devices' | 'menu' | 'sleep') => void;
   closeSubSurface: () => void;
   
   // Computed (Backward Compatibility)
@@ -35,6 +36,8 @@ interface PlayerUIState {
   closeDevices: () => void;
   openMenu: () => void;
   closeMenu: () => void;
+  openSleepTimer: () => void;
+  closeSleepTimer: () => void;
   setActiveSurface: (surface: LegacyPlayerSurface) => void;
 }
 
@@ -72,6 +75,8 @@ export const usePlayerUIStore = create<PlayerUIState>((set, get) => ({
   closeDevices: () => get().closeSubSurface(),
   openMenu: () => get().openSubSurface('menu'),
   closeMenu: () => get().closeSubSurface(),
+  openSleepTimer: () => get().openSubSurface('sleep'),
+  closeSleepTimer: () => get().closeSubSurface(),
   setActiveSurface: (surface: LegacyPlayerSurface) => {
     if (get().isExpanded) {
       set({ surface: `expanded.${surface}` as PlayerSurface, activeSurface: surface });

@@ -1,8 +1,20 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { DownloadStore, DownloadedTrack, DownloadStatus, DownloadQueueItem, DownloadTask, DownloadState } from '../types/download';
-import { PlayerTrack } from '../../player/types/player';
+import type { DownloadStore, DownloadedTrack, DownloadStatus, DownloadQueueItem, DownloadTask, DownloadState, WaitingReason } from '../types/download';
+import type { PlayerTrack } from '../../player/types/player';
+
+const scheduleQueueProcess = () => {
+  import('../services/download-queue-manager').then(({ DownloadQueueManager }) => {
+    DownloadQueueManager.scheduleProcessQueue();
+  }).catch(() => {});
+};
+
+const clearRetryTimer = (trackId: string) => {
+  import('../services/download-queue-manager').then(({ DownloadQueueManager }) => {
+    DownloadQueueManager.clearRetryTimer(trackId);
+  }).catch(() => {});
+};
 
 const pruneQueue = (queue: DownloadQueueItem[]): DownloadQueueItem[] => {
   const activeOrQueued = queue.filter(item => ['queued', 'preparing', 'downloading', 'verifying', 'paused'].includes(item.status));
@@ -148,9 +160,7 @@ export const useDownloadStore = create<DownloadStore>()(
         }));
 
         // Trigger scheduler
-        import('../services/download-queue-manager').then(({ DownloadQueueManager }) => {
-          DownloadQueueManager.processQueue();
-        }).catch(() => {});
+        scheduleQueueProcess();
 
         return newItem;
       },
@@ -159,18 +169,39 @@ export const useDownloadStore = create<DownloadStore>()(
         const { downloadedTracks, queue } = get();
         if (!tracks || tracks.length === 0) return [];
 
-        let currentQueue = [...queue];
-        let currentDownloadQueue = [...get().downloadQueue];
+        const currentQueue = [...queue];
+        const currentDownloadQueue = [...get().downloadQueue];
+        const downloadQueueSet = new Set(currentDownloadQueue);
         const newActiveTasks: Record<string, DownloadTask> = { ...get().activeTasks };
         const resultItems: DownloadQueueItem[] = [];
+
+        const activeOrCompletedIds = new Map<string, DownloadQueueItem>();
+        const activeOrCompletedUrls = new Map<string, DownloadQueueItem>();
+        const completedQueueById = new Map<string, DownloadQueueItem>();
+        const activeStatuses = new Set(['queued', 'preparing', 'downloading', 'verifying', 'completed']);
+        for (const item of currentQueue) {
+          if (activeStatuses.has(item.status)) {
+            if (!activeOrCompletedIds.has(item.trackId)) {
+              activeOrCompletedIds.set(item.trackId, item);
+            }
+            if (item.downloadUrl && !activeOrCompletedUrls.has(item.downloadUrl)) {
+              activeOrCompletedUrls.set(item.downloadUrl, item);
+            }
+          }
+          if (item.status === 'completed') {
+            completedQueueById.set(item.trackId, item);
+          }
+        }
 
         let MetadataCache: any = null;
         try {
           MetadataCache = require('@/src/features/cache/services/metadata-cache.service').MetadataCache;
         } catch {}
 
+        const now = Date.now();
         for (const track of tracks) {
-          let enrichedTrack = { ...track };
+          if (!track?.id) continue;
+          const enrichedTrack = { ...track };
           if (MetadataCache) {
             try {
               const hotCache = MetadataCache.getHotEntry(track);
@@ -186,12 +217,9 @@ export const useDownloadStore = create<DownloadStore>()(
             enrichedTrack.album = enrichedTrack.artist ? `Single — ${enrichedTrack.artist}` : "Single";
           }
 
-          // Check duplicates: Queued, Preparing, Downloading, Verifying, or Completed
-          const existingItem = currentQueue.find(
-            (item) =>
-              (item.trackId === enrichedTrack.id || (item.downloadUrl && enrichedTrack.url && item.downloadUrl === enrichedTrack.url)) &&
-              ['queued', 'preparing', 'downloading', 'verifying', 'completed'].includes(item.status)
-          );
+          const existingItem =
+            activeOrCompletedIds.get(enrichedTrack.id) ||
+            (enrichedTrack.url ? activeOrCompletedUrls.get(enrichedTrack.url) : undefined);
 
           if (existingItem) {
             resultItems.push(existingItem);
@@ -200,7 +228,7 @@ export const useDownloadStore = create<DownloadStore>()(
 
           const isCompleted = !!downloadedTracks[enrichedTrack.id];
           if (isCompleted) {
-            const completedItem = currentQueue.find(item => item.trackId === enrichedTrack.id && item.status === 'completed');
+            const completedItem = completedQueueById.get(enrichedTrack.id);
             if (completedItem) {
               resultItems.push(completedItem);
               continue;
@@ -214,12 +242,14 @@ export const useDownloadStore = create<DownloadStore>()(
               status: 'completed',
               progress: 100,
               retryCount: 0,
-              queuedAt: Date.now(),
-              completedAt: Date.now(),
+              queuedAt: now,
+              completedAt: now,
               priority,
               downloadUrl: enrichedTrack.url,
             };
             currentQueue.push(newItem);
+            activeOrCompletedIds.set(enrichedTrack.id, newItem);
+            completedQueueById.set(enrichedTrack.id, newItem);
             resultItems.push(newItem);
             continue;
           }
@@ -233,7 +263,7 @@ export const useDownloadStore = create<DownloadStore>()(
             status: 'queued',
             progress: 0,
             retryCount: 0,
-            queuedAt: Date.now(),
+            queuedAt: now,
             priority,
             downloadUrl: enrichedTrack.url,
           };
@@ -246,7 +276,12 @@ export const useDownloadStore = create<DownloadStore>()(
           };
 
           currentQueue.push(newItem);
-          currentDownloadQueue.push(enrichedTrack.id);
+          activeOrCompletedIds.set(enrichedTrack.id, newItem);
+          if (enrichedTrack.url) activeOrCompletedUrls.set(enrichedTrack.url, newItem);
+          if (!downloadQueueSet.has(enrichedTrack.id)) {
+            currentDownloadQueue.push(enrichedTrack.id);
+            downloadQueueSet.add(enrichedTrack.id);
+          }
           newActiveTasks[enrichedTrack.id] = newTask;
           resultItems.push(newItem);
         }
@@ -258,9 +293,7 @@ export const useDownloadStore = create<DownloadStore>()(
         });
 
         // Trigger scheduler once for the batch
-        import('../services/download-queue-manager').then(({ DownloadQueueManager }) => {
-          DownloadQueueManager.processQueue();
-        }).catch(() => {});
+        scheduleQueueProcess();
 
         return resultItems;
       },
@@ -303,66 +336,55 @@ export const useDownloadStore = create<DownloadStore>()(
       },
 
       pauseDownload: (trackId: string) => {
-        set((state) => {
-          const updatedQueue = state.queue.map((item) =>
-            item.trackId === trackId ? { ...item, status: 'paused' as const } : item
-          );
-          const task = state.activeTasks[trackId];
-          return {
-            queue: updatedQueue,
-            activeTasks: {
-              ...state.activeTasks,
-              ...(task ? { [trackId]: { ...task, status: 'paused' as const } } : {}),
-            },
-          };
-        });
+        clearRetryTimer(trackId);
+        import('../services/download.manager').then(({ DownloadManager }) => {
+          DownloadManager.pauseDownload(trackId);
+        }).catch(() => {});
       },
 
       resumeDownload: (trackId: string) => {
-        set((state) => {
-          const updatedQueue = state.queue.map((item) =>
-            item.trackId === trackId ? { ...item, status: 'queued' as const, error: undefined } : item
-          );
-          const task = state.activeTasks[trackId];
-          return {
-            queue: updatedQueue,
-            activeTasks: {
-              ...state.activeTasks,
-              ...(task ? { [trackId]: { ...task, status: 'queued' as const, error: undefined } } : {}),
-            },
-          };
-        });
-
-        // Trigger scheduler
-        import('../services/download-queue-manager').then(({ DownloadQueueManager }) => {
-          DownloadQueueManager.processQueue();
+        clearRetryTimer(trackId);
+        import('../services/download.manager').then(({ DownloadManager }) => {
+          DownloadManager.resumeDownload(trackId);
         }).catch(() => {});
       },
 
       cancelDownload: (trackId: string) => {
+        clearRetryTimer(trackId);
+        import('../services/download.manager').then(({ DownloadManager }) => {
+          DownloadManager.cancelDownload(trackId);
+        }).catch(() => {
+          get().cancelDownloadLocally(trackId);
+        });
+      },
+
+      cancelDownloadLocally: (trackId: string) => {
+        clearRetryTimer(trackId);
         set((state) => {
-          const newQueue = state.queue.filter((item) => item.trackId !== trackId);
-          const newDownloadQueue = state.downloadQueue.filter((id) => id !== trackId);
-          const newActiveTasks = { ...state.activeTasks };
-          delete newActiveTasks[trackId];
-          
+          const hadInQueue = state.queue.some((item) => item.trackId === trackId);
+          const hadInDlQueue = state.downloadQueue.includes(trackId);
+          const hadTask = !!state.activeTasks[trackId];
+          if (!hadInQueue && !hadInDlQueue && !hadTask) return state;
+
+          const newQueue = hadInQueue ? state.queue.filter((item) => item.trackId !== trackId) : state.queue;
+          const newDownloadQueue = hadInDlQueue ? state.downloadQueue.filter((id) => id !== trackId) : state.downloadQueue;
+          const newActiveTasks = hadTask ? { ...state.activeTasks } : state.activeTasks;
+          if (hadTask) delete newActiveTasks[trackId];
+
           return {
             queue: newQueue,
             downloadQueue: newDownloadQueue,
             activeTasks: newActiveTasks,
           };
         });
-
-        // Trigger scheduler
-        import('../services/download-queue-manager').then(({ DownloadQueueManager }) => {
-          DownloadQueueManager.processQueue();
-        }).catch(() => {});
+        scheduleQueueProcess();
       },
 
       removeDownload: async (trackId: string) => {
+        clearRetryTimer(trackId);
         const state = get();
         const isInQueue = state.queue.some(item => item.trackId === trackId && item.status !== 'completed' && item.status !== 'failed');
-        
+
         if (isInQueue) {
           const { DownloadManager } = await import('../services/download.manager');
           await DownloadManager.cancelDownload(trackId);
@@ -395,86 +417,143 @@ export const useDownloadStore = create<DownloadStore>()(
         estimatedTimeRemaining?: number
       ) => {
         set((state) => {
-          const pPercent = Math.round(progressRatio * 100);
-          
-          const updatedQueue = state.queue.map((item) => {
-            if (item.trackId === trackId) {
-              const fSize = fileSize !== undefined ? fileSize : item.fileSize;
-              const dBytes = downloadedBytes !== undefined ? downloadedBytes : Math.round(progressRatio * (fSize || 0));
-              return {
-                ...item,
+          const pPercent = Math.max(0, Math.min(100, Math.round(progressRatio * 100)));
+          const qIdx = state.queue.findIndex((item) => item.trackId === trackId);
+          const task = state.activeTasks[trackId];
+
+          let nextQueue = state.queue;
+          let queueChanged = false;
+          if (qIdx !== -1) {
+            const prevItem = state.queue[qIdx];
+            const fSize = fileSize !== undefined && fileSize > 0 ? fileSize : prevItem.fileSize;
+            const dBytes = downloadedBytes !== undefined ? downloadedBytes : Math.round(progressRatio * (fSize || 0));
+            const nextSpeed = speedBytesPerSecond !== undefined ? speedBytesPerSecond : prevItem.speedBytesPerSecond;
+            const nextEta = estimatedTimeRemaining !== undefined ? estimatedTimeRemaining : prevItem.estimatedTimeRemaining;
+
+            if (
+              prevItem.progress !== pPercent ||
+              prevItem.downloadedBytes !== dBytes ||
+              prevItem.fileSize !== fSize ||
+              prevItem.speedBytesPerSecond !== nextSpeed ||
+              prevItem.estimatedTimeRemaining !== nextEta
+            ) {
+              nextQueue = state.queue.slice();
+              nextQueue[qIdx] = {
+                ...prevItem,
                 progress: pPercent,
                 downloadedBytes: dBytes,
                 fileSize: fSize,
-                speedBytesPerSecond: speedBytesPerSecond !== undefined ? speedBytesPerSecond : item.speedBytesPerSecond,
-                estimatedTimeRemaining: estimatedTimeRemaining !== undefined ? estimatedTimeRemaining : item.estimatedTimeRemaining,
+                speedBytesPerSecond: nextSpeed,
+                estimatedTimeRemaining: nextEta,
                 updatedAt: Date.now(),
               };
+              queueChanged = true;
             }
-            return item;
-          });
+          }
 
-          const task = state.activeTasks[trackId];
-          const updatedTasks = task
-            ? {
-                ...state.activeTasks,
-                [trackId]: { ...task, progress: progressRatio },
-              }
-            : state.activeTasks;
+          let nextTasks = state.activeTasks;
+          let tasksChanged = false;
+          if (task && Math.round(task.progress * 100) !== pPercent) {
+            nextTasks = {
+              ...state.activeTasks,
+              [trackId]: { ...task, progress: progressRatio },
+            };
+            tasksChanged = true;
+          }
 
+          if (!queueChanged && !tasksChanged) return state;
           return {
-            queue: updatedQueue,
-            activeTasks: updatedTasks,
+            ...(queueChanged ? { queue: nextQueue } : {}),
+            ...(tasksChanged ? { activeTasks: nextTasks } : {}),
           };
         });
       },
 
-      updateStatus: (trackId: string, status: DownloadStatus, error?: string) => {
+      updateStatus: (trackId: string, status: DownloadStatus, error?: string, waitingReason?: WaitingReason) => {
+        let shouldSchedule = false;
         set((state) => {
-          const updatedQueue = state.queue.map((item) => {
-            if (item.trackId === trackId) {
-              const update: Partial<DownloadQueueItem> = { status, error, updatedAt: Date.now() };
-              if (status === 'downloading') {
-                update.startedAt = Date.now();
-              } else if (status === 'completed') {
-                update.completedAt = Date.now();
-                update.progress = 100;
-              }
-              return { ...item, ...update };
-            }
-            return item;
-          });
-
+          const qIdx = state.queue.findIndex((item) => item.trackId === trackId);
           const task = state.activeTasks[trackId];
-          let updatedTasks = { ...state.activeTasks };
-          
-          if (task) {
-            if (status === 'completed') {
-              delete updatedTasks[trackId];
-            } else {
-              updatedTasks[trackId] = { ...task, status, error };
+          const normalizedWaiting = waitingReason === undefined ? null : waitingReason;
+
+          let nextQueue = state.queue;
+          let queueChanged = false;
+          if (qIdx !== -1) {
+            const prevItem = state.queue[qIdx];
+            const prevWaiting = prevItem.waitingReason ?? null;
+            if (
+              prevItem.status !== status ||
+              prevItem.error !== error ||
+              prevWaiting !== normalizedWaiting
+            ) {
+              const now = Date.now();
+              const update: Partial<DownloadQueueItem> = {
+                status,
+                error,
+                waitingReason: normalizedWaiting,
+                updatedAt: now,
+              };
+              if (status === 'downloading') {
+                update.startedAt = prevItem.startedAt || now;
+              } else if (status === 'completed') {
+                update.completedAt = now;
+                update.progress = 100;
+                update.waitingReason = null;
+              }
+              nextQueue = state.queue.slice();
+              nextQueue[qIdx] = { ...prevItem, ...update };
+              queueChanged = true;
             }
           }
 
-          const newDownloadQueue = status === 'completed' 
-            ? state.downloadQueue.filter(id => id !== trackId)
-            : state.downloadQueue;
+          let nextTasks = state.activeTasks;
+          let tasksChanged = false;
+          if (task) {
+            if (status === 'completed') {
+              nextTasks = { ...state.activeTasks };
+              delete nextTasks[trackId];
+              tasksChanged = true;
+            } else if (
+              task.status !== status ||
+              task.error !== error ||
+              (task.waitingReason ?? null) !== normalizedWaiting
+            ) {
+              nextTasks = {
+                ...state.activeTasks,
+                [trackId]: { ...task, status, error, waitingReason: normalizedWaiting },
+              };
+              tasksChanged = true;
+            }
+          }
 
-          const prunedQueue = (status === 'completed' || status === 'failed')
-            ? pruneQueue(updatedQueue)
-            : updatedQueue;
+          const newDownloadQueue =
+            status === 'completed' && state.downloadQueue.includes(trackId)
+              ? state.downloadQueue.filter((id) => id !== trackId)
+              : state.downloadQueue;
+
+          if (!queueChanged && !tasksChanged && newDownloadQueue === state.downloadQueue) {
+            return state;
+          }
+
+          if (status === 'queued' || status === 'completed' || status === 'failed') {
+            shouldSchedule = true;
+          }
+
+          const finalQueue =
+            queueChanged && (status === 'completed' || status === 'failed')
+              ? pruneQueue(nextQueue)
+              : nextQueue;
 
           return {
-            queue: prunedQueue,
-            activeTasks: updatedTasks,
+            queue: finalQueue,
+            activeTasks: nextTasks,
             downloadQueue: newDownloadQueue,
           };
         });
 
-        // Trigger scheduler
-        import('../services/download-queue-manager').then(({ DownloadQueueManager }) => {
-          DownloadQueueManager.processQueue();
-        }).catch(() => {});
+        if (shouldSchedule) {
+          scheduleQueueProcess();
+        }
 
         if (status === 'completed') {
           import('@/src/services/library-health.service').then(({ LibraryHealthService }) => {
@@ -489,39 +568,67 @@ export const useDownloadStore = create<DownloadStore>()(
           : (track.artist ? `Single — ${track.artist}` : "Single");
         const safeTrack: DownloadedTrack = { ...track, album: safeAlbum };
 
+        let becameCompleted = false;
         set((state) => {
-          const updatedQueue = state.queue.map((item) =>
-            item.trackId === safeTrack.id ? { ...item, status: 'completed' as const, progress: 100, completedAt: Date.now() } : item
-          );
-          
-          const newActiveTasks = { ...state.activeTasks };
-          delete newActiveTasks[safeTrack.id];
+          const prevDownloaded = state.downloadedTracks[safeTrack.id];
+          const qIdx = state.queue.findIndex((item) => item.trackId === safeTrack.id);
+          const prevQueueItem = qIdx !== -1 ? state.queue[qIdx] : undefined;
+          const hadTask = !!state.activeTasks[safeTrack.id];
+          const hadInDlQueue = state.downloadQueue.includes(safeTrack.id);
+
+          if (
+            prevDownloaded &&
+            prevDownloaded.title === safeTrack.title &&
+            prevDownloaded.art === safeTrack.art &&
+            prevDownloaded.fileSize === safeTrack.fileSize &&
+            (!prevQueueItem || prevQueueItem.status === 'completed') &&
+            !hadTask &&
+            !hadInDlQueue
+          ) {
+            return state;
+          }
+
+          becameCompleted = !prevQueueItem || prevQueueItem.status !== 'completed';
+
+          let nextQueue = state.queue;
+          if (qIdx !== -1 && prevQueueItem && prevQueueItem.status !== 'completed') {
+            nextQueue = state.queue.slice();
+            nextQueue[qIdx] = {
+              ...prevQueueItem,
+              status: 'completed' as const,
+              progress: 100,
+              completedAt: Date.now(),
+              waitingReason: null,
+              error: undefined,
+            };
+            nextQueue = pruneQueue(nextQueue);
+          }
+
+          const newActiveTasks = hadTask ? { ...state.activeTasks } : state.activeTasks;
+          if (hadTask) delete newActiveTasks[safeTrack.id];
 
           return {
             downloadedTracks: {
               ...state.downloadedTracks,
               [safeTrack.id]: safeTrack,
             },
-            queue: pruneQueue(updatedQueue),
-            downloadQueue: state.downloadQueue.filter((id) => id !== safeTrack.id),
+            queue: nextQueue,
+            downloadQueue: hadInDlQueue ? state.downloadQueue.filter((id) => id !== safeTrack.id) : state.downloadQueue,
             activeTasks: newActiveTasks,
           };
         });
 
-        // Trigger scheduler
-        import('../services/download-queue-manager').then(({ DownloadQueueManager }) => {
-          DownloadQueueManager.processQueue();
-        }).catch(() => {});
+        if (becameCompleted) {
+          scheduleQueueProcess();
 
-        // Trigger queue repair when download completes
-        import('@/src/features/player/services/queue-repair.service').then(({ QueueRepairService }) => {
-          QueueRepairService.repairQueue(true).catch(err => console.error(err));
-        }).catch(err => console.warn(err));
+          import('@/src/features/player/services/queue-repair.service').then(({ QueueRepairService }) => {
+            QueueRepairService.repairQueue(true).catch(err => console.error(err));
+          }).catch(err => console.warn(err));
 
-        // Trigger library health incremental scan
-        import('@/src/services/library-health.service').then(({ LibraryHealthService }) => {
-          LibraryHealthService.registerNewDownloadedTrack(track.id);
-        }).catch(() => {});
+          import('@/src/services/library-health.service').then(({ LibraryHealthService }) => {
+            LibraryHealthService.registerNewDownloadedTrack(track.id);
+          }).catch(() => {});
+        }
       },
 
       clearCompleted: () => {
@@ -533,6 +640,7 @@ export const useDownloadStore = create<DownloadStore>()(
       clearFailed: () => {
         set((state) => {
           const failedIds = state.queue.filter(item => item.status === 'failed').map(item => item.trackId);
+          failedIds.forEach(clearRetryTimer);
           const newActiveTasks = { ...state.activeTasks };
           failedIds.forEach(id => {
             delete newActiveTasks[id];
@@ -546,26 +654,58 @@ export const useDownloadStore = create<DownloadStore>()(
       },
 
       retryDownload: (trackId: string) => {
+        clearRetryTimer(trackId);
         set((state) => {
-          const updatedQueue = state.queue.map((item) =>
-            item.trackId === trackId ? { ...item, status: 'queued' as const, error: undefined, retryCount: 0, progress: 0 } : item
-          );
+          const qIdx = state.queue.findIndex((item) => item.trackId === trackId);
+          let nextQueue = state.queue;
+          const item = qIdx !== -1 ? state.queue[qIdx] : undefined;
+          if (qIdx !== -1 && item) {
+            nextQueue = state.queue.slice();
+            nextQueue[qIdx] = {
+              ...item,
+              status: 'queued' as const,
+              error: undefined,
+              retryCount: 0,
+              progress: 0,
+              waitingReason: null,
+              updatedAt: Date.now(),
+            };
+          }
           const task = state.activeTasks[trackId];
           const updatedTasks = { ...state.activeTasks };
           if (task) {
-            updatedTasks[trackId] = { ...task, status: 'queued' as const, error: undefined, retryCount: 0, progress: 0 };
+            updatedTasks[trackId] = {
+              ...task,
+              status: 'queued' as const,
+              error: undefined,
+              retryCount: 0,
+              progress: 0,
+              waitingReason: null,
+            };
+          } else if (item) {
+            updatedTasks[trackId] = {
+              track: {
+                id: item.trackId,
+                title: item.title,
+                artist: item.artist,
+                art: item.artwork || '',
+                url: item.downloadUrl || '',
+                duration: 0,
+              },
+              status: 'queued',
+              progress: 0,
+              retryCount: 0,
+              waitingReason: null,
+            };
           }
           return {
-            queue: updatedQueue,
+            queue: nextQueue,
             activeTasks: updatedTasks,
             downloadQueue: state.downloadQueue.includes(trackId) ? state.downloadQueue : [...state.downloadQueue, trackId],
           };
         });
 
-        // Trigger scheduler
-        import('../services/download-queue-manager').then(({ DownloadQueueManager }) => {
-          DownloadQueueManager.processQueue();
-        }).catch(() => {});
+        scheduleQueueProcess();
       },
 
       setDownloadNotification: (notification) => {
@@ -574,13 +714,17 @@ export const useDownloadStore = create<DownloadStore>()(
 
       pauseQueue: () => {
         set({ isQueuePaused: true });
+        import('@/src/services/native-core').then(({ AuraDownload }) => {
+          AuraDownload?.pauseAllDownloads?.().catch(() => {});
+        }).catch(() => {});
       },
 
       resumeQueue: () => {
         set({ isQueuePaused: false });
-        import('../services/download-queue-manager').then(({ DownloadQueueManager }) => {
-          DownloadQueueManager.processQueue();
+        import('@/src/services/native-core').then(({ AuraDownload }) => {
+          AuraDownload?.resumeAllDownloads?.().catch(() => {});
         }).catch(() => {});
+        scheduleQueueProcess();
       },
 
       updateTelemetry: (type: 'started' | 'completed' | 'failed', speed?: number, completionTime?: number) => {

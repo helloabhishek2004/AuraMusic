@@ -38,6 +38,7 @@ SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 import PlayerOverlay from '../src/components/PlayerOverlay';
 import { RestoreBanner } from '../src/components/RestoreBanner';
+import { AnimatedSplashReveal } from '../src/components/ui/AnimatedSplashReveal';
 
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -106,6 +107,13 @@ export default function RootLayout() {
     // Initialize Local Scoped Storage Backup Engine
     import('../src/services/local-backup.service').then(({ LocalBackupService }) => {
       LocalBackupService.initialize();
+    });
+
+    // Initialize Dynamic Recommendation Preloader
+    requestIdleTask(() => {
+      import('../src/features/recommendations/store/recommendations.store').then(({ useRecommendationsStore }) => {
+        useRecommendationsStore.getState().startPeriodicPreload?.();
+      }).catch(() => {});
     });
 
     // Deferred heavy store hydration to preserve startup frame budget
@@ -232,11 +240,21 @@ export default function RootLayout() {
     };
   }, []);
 
+  const [showSplashReveal, setShowSplashReveal] = React.useState(true);
+  const nativeSplashHiddenRef = React.useRef(false);
+
+  const hideNativeSplash = React.useCallback(() => {
+    if (nativeSplashHiddenRef.current) return;
+    nativeSplashHiddenRef.current = true;
+    SplashScreen.hideAsync().catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     if (fontsLoaded && isGateReady) {
-      SplashScreen.hideAsync().catch(() => undefined);
+      const timer = setTimeout(hideNativeSplash, 120);
+      return () => clearTimeout(timer);
     }
-  }, [fontsLoaded, isGateReady]);
+  }, [fontsLoaded, isGateReady, hideNativeSplash]);
 
   const navigationTheme = useMemo(
     () => ({
@@ -341,6 +359,14 @@ export default function RootLayout() {
             <PlayerOverlay expandProgress={expandProgress} />
             <RestoreBanner />
             </BackPriorityProvider>
+            {showSplashReveal && (
+              <AnimatedSplashReveal
+                visible={showSplashReveal}
+                reduceMotion={reduceMotion}
+                onReadyToHideNative={hideNativeSplash}
+                onFinish={() => setShowSplashReveal(false)}
+              />
+            )}
           </GestureHandlerRootView>
         </MusicProvider>
       </NavigationThemeProvider>

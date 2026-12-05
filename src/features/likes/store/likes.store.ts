@@ -71,6 +71,11 @@ export const useLikesStore = create<LikesState & LikesActions>()(
           const { useDownloadStore } = require('../../download/store/download.store');
           useDownloadStore.getState().addDownload(track);
         }
+
+        try {
+          const { useRecommendationsStore } = require('../../recommendations/store/recommendations.store');
+          useRecommendationsStore.getState().notifyListeningActivity?.();
+        } catch (e) {}
       },
 
       unlikeTrack: (trackId: string) => {
@@ -100,6 +105,11 @@ export const useLikesStore = create<LikesState & LikesActions>()(
             latestLikedTrackId: newLatestId,
           };
         });
+
+        try {
+          const { useRecommendationsStore } = require('../../recommendations/store/recommendations.store');
+          useRecommendationsStore.getState().notifyListeningActivity?.();
+        } catch (e) {}
       },
 
       isLiked: (trackId: string) => {

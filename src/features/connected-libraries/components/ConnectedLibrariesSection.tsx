@@ -305,12 +305,20 @@ export const ConnectedLibrariesSection = memo(function ConnectedLibrariesSection
                 </View>
 
                 {/* Playlists Horizontal Scroll */}
-                {service.playlists && service.playlists.length > 0 ? (
+                {((service.playlists && service.playlists.length > 0) || service.likedCollection) ? (
                   <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.playlistScroll}
                   >
+                    {service.likedCollection && (
+                      <ConnectedPlaylistCard
+                        key={`likes:${service.likedCollection.externalId}`}
+                        playlist={service.likedCollection}
+                        onPress={handlePlaylistPress}
+                        onPlay={handlePlaylistPlay}
+                      />
+                    )}
                     {service.playlists.map((playlist) => (
                       <ConnectedPlaylistCard
                         key={playlist.externalId}

@@ -141,9 +141,33 @@ class TrackResolverService {
   private resolutionCache = new Map<string, PlayerTrack | null>();
 
   async resolveExternalTrack(external: ExternalTrack): Promise<PlayerTrack | null> {
+    if (external.isAvailable === false) {
+      return null;
+    }
+
     const cacheKey = `${external.providerId}:${external.externalId}`;
     if (this.resolutionCache.has(cacheKey)) {
       return this.resolutionCache.get(cacheKey) || null;
+    }
+
+    // Verified YouTube API entries already carry a canonical YouTube videoId and duration.
+    if (
+      external.providerId === 'ytmusic' &&
+      /^[a-zA-Z0-9_-]{6,}$/.test(external.externalId) &&
+      typeof external.durationMs === 'number'
+    ) {
+      const directTrack: PlayerTrack = {
+        id: external.externalId,
+        title: external.title || 'Unknown Title',
+        artist: external.artist || 'Unknown Artist',
+        art: external.artworkUrl || '',
+        url: '', // Resolved on demand by AuraPlayer stream resolver
+        duration: external.durationMs,
+        album: external.album,
+        source: 'ytmusic_imported',
+      };
+      this.resolutionCache.set(cacheKey, directTrack);
+      return directTrack;
     }
 
     try {

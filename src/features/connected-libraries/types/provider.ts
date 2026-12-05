@@ -29,6 +29,9 @@ export interface ExternalTrack {
   providerId: ConnectedProviderId;
   externalUrl?: string;
   isrc?: string;
+  likedAt?: string;
+  categoryId?: string;
+  isAvailable?: boolean;
 }
 
 /**
@@ -44,6 +47,10 @@ export interface ConnectedPlaylist {
   externalUrl?: string;
   lastSyncedAt?: number;
   tracks?: ExternalTrack[];
+  kind?: 'playlist' | 'likes';
+  unavailableCount?: number;
+  sourceLabel?: string;
+  sortOrder?: 'latest_first';
 }
 
 /**
@@ -135,6 +142,7 @@ export interface ConnectedServiceState {
   lastSyncedAt?: number;
   error?: string;
   playlists: ConnectedPlaylist[];
+  likedCollection?: ConnectedPlaylist | null;
 }
 
 /**
@@ -159,6 +167,7 @@ export interface ConnectedLibraryProvider {
   refreshAuthentication(): Promise<ProviderAuthResult>;
   fetchPlaylists(): Promise<ConnectedPlaylist[]>;
   fetchPlaylistTracks(externalPlaylistId: string): Promise<ExternalTrack[]>;
+  fetchLikedCollection?(): Promise<ConnectedPlaylist | null>;
   syncLibrary(): Promise<ConnectedPlaylist[]>;
   getStatus(): Promise<ConnectionStatus>;
 }

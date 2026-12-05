@@ -13,6 +13,11 @@ import {
 import { providerRegistry } from '../providers/registry';
 import { getDevScenarioState } from '../providers/dev-mock.provider';
 import { YouTubeDataCleanupService } from '../services/youtube-data-cleanup.service';
+import {
+  filterYouTubeLikedMusic,
+  YOUTUBE_LIKED_MUSIC_SOURCE,
+  YOUTUBE_LIKED_MUSIC_TITLE,
+} from '../services/youtube-api.service';
 
 
 interface ConnectedLibrariesStoreState {
@@ -25,6 +30,7 @@ interface ConnectedLibrariesStoreActions {
   connectService: (providerId: ConnectedProviderId) => Promise<{ success: boolean; cancelled?: boolean; error?: string }>;
   disconnectService: (providerId: ConnectedProviderId) => Promise<DisconnectResult>;
   syncService: (providerId: ConnectedProviderId) => Promise<void>;
+  refreshLikedCollection: (providerId: ConnectedProviderId) => Promise<boolean>;
   reconnectService: (providerId: ConnectedProviderId) => Promise<{ success: boolean; error?: string }>;
   setDevScenario: (scenario: DevScenario) => void;
   getActiveServicesCount: () => number;
@@ -56,6 +62,45 @@ const DEFAULT_SERVICES: Record<ConnectedProviderId, ConnectedServiceState> = {
     playlists: [],
   },
 };
+
+function migrateConnectedLibraries(persisted: unknown): ConnectedLibrariesStoreState {
+  const state = persisted as ConnectedLibrariesStoreState;
+  const service = state.services?.ytmusic;
+  const likedCollection = service?.likedCollection;
+  if (!likedCollection) return state;
+
+  const cacheKey = `ytmusic:${likedCollection.externalId}`;
+  const cached = state.playlistCache?.[cacheKey];
+  const tracks = filterYouTubeLikedMusic(likedCollection.tracks ?? cached?.externalTracks ?? []);
+  const coverUrl = tracks.find((track) => track.artworkUrl)?.artworkUrl || '';
+  const musicCollection = {
+    ...likedCollection,
+    title: YOUTUBE_LIKED_MUSIC_TITLE,
+    sourceLabel: YOUTUBE_LIKED_MUSIC_SOURCE,
+    coverUrl,
+    trackCount: tracks.length,
+    tracks,
+  };
+  const playlistCache = { ...state.playlistCache };
+  if (cached) {
+    const musicIds = new Set(tracks.map((track) => track.externalId));
+    playlistCache[cacheKey] = {
+      ...cached,
+      title: musicCollection.title,
+      description: musicCollection.sourceLabel,
+      coverUrl,
+      trackCount: tracks.length,
+      externalTracks: tracks,
+      resolvedTracks: cached.resolvedTracks.filter((track) => musicIds.has(track.id)),
+    };
+  }
+
+  return {
+    ...state,
+    services: { ...state.services, ytmusic: { ...service, likedCollection: musicCollection } },
+    playlistCache,
+  };
+}
 
 export const useConnectedLibrariesStore = create<
   ConnectedLibrariesStoreState & ConnectedLibrariesStoreActions
@@ -197,7 +242,33 @@ export const useConnectedLibrariesStore = create<
         }));
 
         try {
-          const playlists = await provider.syncLibrary();
+          const [playlists, likedCollection] = await Promise.all([
+            provider.syncLibrary(),
+            provider.fetchLikedCollection ? provider.fetchLikedCollection() : Promise.resolve(undefined),
+          ]);
+
+          const now = Date.now();
+          let likedCacheEntry: CachedConnectedPlaylist | null = null;
+          if (likedCollection?.tracks) {
+            const { trackResolverService } = require('../services/track-resolver.service');
+            const resolvedTracks = await trackResolverService.resolvePlaylistTracks(
+              likedCollection.tracks
+            );
+            likedCacheEntry = {
+              cacheKey: `${providerId}:${likedCollection.externalId}`,
+              playlistId: likedCollection.externalId,
+              providerId,
+              title: likedCollection.title,
+              description: likedCollection.sourceLabel,
+              coverUrl: likedCollection.coverUrl,
+              trackCount: likedCollection.trackCount,
+              externalTracks: likedCollection.tracks,
+              resolvedTracks,
+              fetchedAt: now,
+              lastHydratedAt: now,
+            };
+          }
+
           set((state) => ({
             services: {
               ...state.services,
@@ -205,10 +276,17 @@ export const useConnectedLibrariesStore = create<
                 ...state.services[providerId],
                 status: 'connected',
                 playlists,
-                lastSyncedAt: Date.now(),
+                ...(likedCollection !== undefined ? { likedCollection } : {}),
+                lastSyncedAt: now,
                 error: undefined,
               },
             },
+            playlistCache: likedCacheEntry
+              ? {
+                  ...(state.playlistCache || {}),
+                  [likedCacheEntry.cacheKey]: likedCacheEntry,
+                }
+              : state.playlistCache,
           }));
         } catch (err: any) {
           const isAuthExpired = err?.message === 'AUTH_EXPIRED';
@@ -224,7 +302,7 @@ export const useConnectedLibrariesStore = create<
           }
 
           // Non-revocation failures (network offline, HTTP 429, 5xx server errors):
-          // Preserve previously synced playlists; do NOT destructively purge.
+          // Preserve previously synced playlists and likedCollection; do NOT destructively purge.
           set((state) => ({
             services: {
               ...state.services,
@@ -237,6 +315,76 @@ export const useConnectedLibrariesStore = create<
               },
             },
           }));
+        }
+      },
+
+      refreshLikedCollection: async (providerId: ConnectedProviderId): Promise<boolean> => {
+        const provider = providerRegistry.get(providerId);
+        if (!provider || !provider.fetchLikedCollection) return false;
+
+        try {
+          const likedCollection = await provider.fetchLikedCollection();
+          if (!likedCollection) return false;
+
+          const now = Date.now();
+          let likedCacheEntry: CachedConnectedPlaylist | null = null;
+          if (likedCollection.tracks) {
+            const { trackResolverService } = require('../services/track-resolver.service');
+            const resolvedTracks = await trackResolverService.resolvePlaylistTracks(
+              likedCollection.tracks
+            );
+            likedCacheEntry = {
+              cacheKey: `${providerId}:${likedCollection.externalId}`,
+              playlistId: likedCollection.externalId,
+              providerId,
+              title: likedCollection.title,
+              description: likedCollection.sourceLabel,
+              coverUrl: likedCollection.coverUrl,
+              trackCount: likedCollection.trackCount,
+              externalTracks: likedCollection.tracks,
+              resolvedTracks,
+              fetchedAt: now,
+              lastHydratedAt: now,
+            };
+          }
+
+          set((state) => ({
+            services: {
+              ...state.services,
+              [providerId]: {
+                ...state.services[providerId],
+                status: 'connected',
+                likedCollection,
+                lastSyncedAt: now,
+                error: undefined,
+              },
+            },
+            playlistCache: likedCacheEntry
+              ? {
+                  ...(state.playlistCache || {}),
+                  [likedCacheEntry.cacheKey]: likedCacheEntry,
+                }
+              : state.playlistCache,
+          }));
+          return true;
+        } catch (err: any) {
+          if (err?.message === 'AUTH_EXPIRED' && providerId === 'ytmusic') {
+            YouTubeDataCleanupService.purgeAuthorizedData({
+              targetStatus: 'auth_expired',
+              error: 'Google authorization expired or was revoked. Reconnect to restore your YouTube Music library.',
+            });
+            return false;
+          }
+          set((state) => ({
+            services: {
+              ...state.services,
+              [providerId]: {
+                ...state.services[providerId],
+                error: err?.message || 'Failed to refresh likes',
+              },
+            },
+          }));
+          return false;
         }
       },
 
@@ -326,6 +474,16 @@ export const useConnectedLibrariesStore = create<
                 ? { ...p, trackCount: trackCount > 0 ? trackCount : p.trackCount }
                 : p
             ) || [];
+          const updatedLiked =
+            service?.likedCollection?.externalId === data.playlistId
+              ? {
+                  ...service.likedCollection,
+                  trackCount,
+                  coverUrl: data.coverUrl,
+                  tracks: data.externalTracks,
+                  lastSyncedAt: data.lastHydratedAt || Date.now(),
+                }
+              : service?.likedCollection;
 
           return {
             services: service
@@ -334,6 +492,7 @@ export const useConnectedLibrariesStore = create<
                   [data.providerId]: {
                     ...service,
                     playlists: updatedPlaylists,
+                    likedCollection: updatedLiked,
                   },
                 }
               : state.services,
@@ -369,6 +528,8 @@ export const useConnectedLibrariesStore = create<
     }),
     {
       name: 'aura_connected_libraries_v1',
+      version: 1,
+      migrate: migrateConnectedLibraries,
       storage: createJSONStorage(() => AsyncStorage),
       // In dev mode, do not persist devScenario or mock overrides
       partialize: (state) => ({

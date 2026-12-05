@@ -6,16 +6,16 @@ import { ArtworkSize, getArtworkUrl } from "./track-identity";
  * Provides consistent fallbacks for missing media metadata.
  */
 
-// Curated palette for generated artwork
+// Muted obsidian / neutral dark tonal palette for missing-artwork fallback surfaces
 export const ARTWORK_GRADIENTS: Array<[string, string]> = [
-  ['#BF5AF2', '#6F2BBE'],  // Purple (Brand)
-  ['#2F8CFF', '#1A5CCC'],  // Blue
-  ['#46F5E0', '#1A8C7D'],  // Cyan
-  ['#FF7A8A', '#CC3355'],  // Coral
-  ['#D946EF', '#701A75'],  // Fuchsia
-  ['#47E39A', '#1A8C55'],  // Green
-  ['#FF9F0A', '#CC7000'],  // Orange
-  ['#5E5CE6', '#32319E'],  // Indigo
+  ['#1F1F29', '#111117'],  // Slate Indigo Dark
+  ['#24222A', '#131217'],  // Charcoal Plum
+  ['#1B2328', '#0E1216'],  // Deep Steel
+  ['#252320', '#141311'],  // Warm Obsidian
+  ['#1D2321', '#0F1312'],  // Sage Graphite
+  ['#241E23', '#131013'],  // Smoked Ash
+  ['#1E2129', '#101217'],  // Midnight Slate
+  ['#222327', '#121316'],  // Neutral Graphite
 ];
 
 /**

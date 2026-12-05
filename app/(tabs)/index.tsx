@@ -28,7 +28,7 @@ import * as Haptics from '@/src/utils/haptics';
 import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import AnimatedReanimated, {
   useSharedValue,
   useAnimatedStyle,
@@ -56,12 +56,15 @@ import { useMusicNavigation } from '@/src/navigation/music-navigation';
 import { usePlaybackInsets } from '@/src/hooks/use-playback-insets';
 import { useScrollToTopOnTabPress } from '@/src/hooks/use-scroll-to-top';
 import { LiquidAtmosphereBackground } from '@/src/components/ui/LiquidAtmosphereBackground';
+import { HomeSkeleton } from '@/src/components/home/HomeSkeleton';
 import { LiquidGlass } from '@/src/components/ui/liquid-glass';
 import { PressScale } from '@/src/components/ui/press-scale';
 import { DownloadButton } from '@/src/components/ui/download-button';
 import { AuraArtwork } from '@/src/components/ui/aura-artwork';
 import { getCanonicalTrackId, getArtworkUrl } from '@/src/features/player/utils/track-identity';
 import { resolveArtwork, getDeterministicGradient } from '@/src/features/player/utils/artwork-resolver';
+import { filterCollectionTracks } from "@/src/features/recommendations/services/live-collection.service";
+import { isMusicOnlyCandidate, isStaticDefaultArtwork } from '@/src/features/recommendations/utils/music-only-filter';
 import { resumeTrackFromHistory } from '@/src/features/player/utils/playback-resume';
 import { getArtistIdForName } from '@/src/data/music-catalog';
 import { useArtistEnrichment } from '@/src/hooks/use-artist-enrichment';
@@ -275,16 +278,17 @@ const IOSFeaturedMixCard = React.memo(({
   style
 }: IOSFeaturedMixCardProps) => {
   const resolvedArt = useMemo(() => {
+    const directImg = item?.image || image;
+    if (directImg && typeof directImg === 'string' && !isStaticDefaultArtwork(directImg)) {
+      return getArtworkUrl(directImg, 'album');
+    }
     if (item?.tracks && Array.isArray(item.tracks) && item.tracks.length > 0) {
       for (const t of item.tracks) {
         const a = t.art || t.artwork || t.artworkUrl || t.image;
-        if (a && typeof a === 'string' && !a.startsWith('aura://') && !a.includes('placeholder')) {
+        if (a && typeof a === 'string' && !isStaticDefaultArtwork(a)) {
           return getArtworkUrl(a, 'album');
         }
       }
-    }
-    if (image && typeof image === 'string' && !image.startsWith('aura://') && !image.includes('placeholder')) {
-      return getArtworkUrl(image, 'album');
     }
     return resolveArtwork(item || { art: image, title }, 'album');
   }, [item, image, title]);
@@ -328,7 +332,7 @@ const IOSFeaturedMixCard = React.memo(({
           <View style={s.iosHeroBottomContent}>
             <View style={s.iosHeroBadgesRow}>
               <View style={s.iosHeroGlassPill}>
-                <Ionicons name="sparkles" size={11} color={P.primary} />
+                <Ionicons name="pulse" size={11} color={P.primary} />
                 <Text style={s.iosHeroGlassPillText}>Personal Mix</Text>
               </View>
               {item.tracks && item.tracks.length > 0 && (
@@ -553,31 +557,33 @@ const RecentlyPlayedCard = React.memo(({ track, onPress }: any) => {
 const CircleArtistCard = memo(({ artist, name, image, score, onPress }: any) => {
   const artistName = name || (typeof artist === 'string' ? artist : artist?.name) || 'Unknown Artist';
   const artistScore = score ?? (typeof artist === 'object' ? artist?.score : undefined);
+  const storeCachedArt = useAnalyticsStore(
+    (st) => st.artistCache?.[artistName]?.image || st.artistProfileCache?.[artistName]?.image || null
+  );
 
-  // 1. Multi-tier synchronous resolution
+  // 1. Multi-tier synchronous resolution (reactive to healed store cache)
   const synchronousArt = useMemo(() => {
-    if (image && typeof image === 'string' && image.length > 0 && !image.includes('placeholder')) {
+    if (storeCachedArt && !isStaticDefaultArtwork(storeCachedArt)) {
+      return storeCachedArt;
+    }
+    if (image && typeof image === 'string' && !isStaticDefaultArtwork(image)) {
       return image;
     }
     if (typeof artist === 'object' && (artist?.image || artist?.art || artist?.thumbnail)) {
       const aArt = artist.image || artist.art || artist.thumbnail;
-      if (typeof aArt === 'string' && aArt.length > 0 && !aArt.includes('placeholder')) return aArt;
+      if (typeof aArt === 'string' && !isStaticDefaultArtwork(aArt)) return aArt;
     }
-    
-    // Check analytics store
-    const analytics = useAnalyticsStore.getState();
-    const cached = analytics.artistCache?.[artistName] || analytics.artistProfileCache?.[artistName];
-    if (cached?.image) return cached.image;
 
-    // Check history tracks
-    const histMatch = analytics.history?.find(h => 
-      h.artist?.toLowerCase().includes(artistName.toLowerCase()) || 
+    const analytics = useAnalyticsStore.getState();
+    const histMatch = analytics.history?.find(h =>
+      h.artist?.toLowerCase().includes(artistName.toLowerCase()) ||
       artistName.toLowerCase().includes(h.artist?.toLowerCase())
     );
-    if (histMatch?.art || histMatch?.artwork) return histMatch.art || histMatch.artwork;
+    const histArt = histMatch?.art || histMatch?.artwork;
+    if (histArt && !isStaticDefaultArtwork(histArt)) return histArt;
 
     return null;
-  }, [artist, image, artistName]);
+  }, [artist, image, artistName, storeCachedArt]);
 
   // 2. Live asynchronous YouTube Music enrichment for uncached artists
   const { enrichedArtist } = useArtistEnrichment(!synchronousArt ? artistName : undefined);
@@ -627,32 +633,34 @@ const CircleArtistCard = memo(({ artist, name, image, score, onPress }: any) => 
 const FavoriteAlbumCard = React.memo(({ album, onPress }: any) => {
   const albumTitle = typeof album === 'string' ? album : (album?.title || album?.name || 'Unknown Album');
   const albumArtist = typeof album === 'object' ? (album?.artist || '') : '';
+  const storeCachedAlbumArt = useAnalyticsStore(
+    (st) => st.albumCache?.[albumTitle]?.image || null
+  );
 
-  // 1. Multi-tier synchronous resolution
+  // 1. Multi-tier synchronous resolution (reactive to healed store cache)
   const synchronousArt = useMemo(() => {
+    if (storeCachedAlbumArt && !isStaticDefaultArtwork(storeCachedAlbumArt)) {
+      return storeCachedAlbumArt;
+    }
     if (typeof album === 'object' && (album?.image || album?.art || album?.thumbnail)) {
       const aArt = album.image || album.art || album.thumbnail;
-      if (typeof aArt === 'string' && aArt.length > 0 && !aArt.includes('placeholder')) return aArt;
+      if (typeof aArt === 'string' && !isStaticDefaultArtwork(aArt)) return aArt;
     }
 
     const cleanTitle = albumTitle.toLowerCase().trim();
-
-    // 1. Check analytics store albumCache
     const analytics = useAnalyticsStore.getState();
-    const cached = analytics.albumCache?.[albumTitle];
-    if (cached?.image && !cached.image.includes('placeholder')) return cached.image;
 
-    // 2. Find any song in history containing this album to grab its cover art
-    const histMatch = analytics.history?.find(h => 
+    // Find any song in history containing this album to grab its cover art
+    const histMatch = analytics.history?.find(h =>
       (h.album && h.album.toLowerCase().trim() === cleanTitle) ||
       (h.trackSnapshot?.album && h.trackSnapshot.album.toLowerCase().trim() === cleanTitle) ||
       (h.title && h.title.toLowerCase().trim() === cleanTitle)
     );
     const histArt = histMatch?.art || histMatch?.artwork || histMatch?.trackSnapshot?.art;
-    if (histArt && !histArt.includes('placeholder')) return histArt;
+    if (histArt && !isStaticDefaultArtwork(histArt)) return histArt;
 
     return null;
-  }, [album, albumTitle, albumArtist]);
+  }, [album, albumTitle, albumArtist, storeCachedAlbumArt]);
 
   // 2. Live asynchronous YouTube Music enrichment for uncached albums
   const { enrichedAlbum } = useAlbumEnrichment(!synchronousArt ? albumTitle : undefined, albumArtist);
@@ -704,10 +712,13 @@ const FavoriteAlbumCard = React.memo(({ album, onPress }: any) => {
 // ── DAILY MIX CARD ────────────────────────────────────────────────────────
 const DailyMixCard = React.memo(({ seed, onPress }: any) => {
   const cardArt = useMemo(() => {
+    if (seed?.image && typeof seed.image === 'string' && !isStaticDefaultArtwork(seed.image)) {
+      return getArtworkUrl(seed.image, 'card');
+    }
     if (seed?.tracks && Array.isArray(seed.tracks) && seed.tracks.length > 0) {
       for (const t of seed.tracks) {
         const a = t.art || t.artwork || t.artworkUrl || t.image;
-        if (a && typeof a === 'string' && !a.startsWith('aura://') && !a.includes('placeholder')) {
+        if (a && typeof a === 'string' && !isStaticDefaultArtwork(a)) {
           return getArtworkUrl(a, 'card');
         }
       }
@@ -737,8 +748,8 @@ const DailyMixCard = React.memo(({ seed, onPress }: any) => {
             cachePolicy="memory-disk" 
           />
           <View style={s.dmBadge}>
-            <Ionicons name="sparkles" size={10} color={P.primary} />
-            <Text style={s.dmBadgeText}>MIX</Text>
+            <Ionicons name="musical-notes" size={10} color={P.primary} />
+            <Text style={s.dmBadgeText}>{seed?.badge || 'MIX'}</Text>
           </View>
         </View>
       </LiquidGlass>
@@ -755,10 +766,13 @@ const DailyMixCard = React.memo(({ seed, onPress }: any) => {
 // ── BECAUSE YOU LIKE CARD ──────────────────────────────────────────────────
 const BecauseYouLikeCard = React.memo(({ seed, onPress }: any) => {
   const cardArt = useMemo(() => {
+    if (seed?.image && typeof seed.image === 'string' && !isStaticDefaultArtwork(seed.image)) {
+      return getArtworkUrl(seed.image, 'album');
+    }
     if (seed?.tracks && Array.isArray(seed.tracks) && seed.tracks.length > 0) {
       for (const t of seed.tracks) {
         const a = t.art || t.artwork || t.artworkUrl || t.image;
-        if (a && typeof a === 'string' && !a.startsWith('aura://') && !a.includes('placeholder')) {
+        if (a && typeof a === 'string' && !isStaticDefaultArtwork(a)) {
           return getArtworkUrl(a, 'album');
         }
       }
@@ -858,16 +872,14 @@ const LazyFlashList = memo(({ children }: { children: React.ReactNode, delay?: n
 const ContinueListeningSection = memo(({ handlePlay }: any) => {
   const tracks = useAnalyticsStore(getContinueListeningCandidates);
   const continueListeningTracks = useMemo(() => {
-      // Soften filtering: allow items without high-quality remote artwork
-      // resolveArtwork will handle the visual representation
-      return tracks.slice(0, 6);
+    return (tracks || []).filter(isMusicOnlyCandidate).slice(0, 6);
   }, [tracks]);
 
   if (continueListeningTracks.length === 0) return null;
 
   return (
     <View style={s.section}>
-      <SectionHeader title="Continue Listening" />
+      <SectionHeader title="Listen Again" subtitle="Jump back into tracks in your rotation" />
       <LazyFlashList delay={0}>
         <FlashList
           // @ts-ignore
@@ -888,13 +900,17 @@ const ContinueListeningSection = memo(({ handlePlay }: any) => {
 });
 
 const RecentlyPlayedSection = memo(({ handlePlay }: any) => {
-  const recentlyPlayedTracks = useAnalyticsStore(getRecentlyPlayedCandidates);
+  const rawRecentlyPlayedTracks = useAnalyticsStore(getRecentlyPlayedCandidates);
+  const recentlyPlayedTracks = useMemo(
+    () => (rawRecentlyPlayedTracks || []).filter(isMusicOnlyCandidate),
+    [rawRecentlyPlayedTracks]
+  );
   
   if (recentlyPlayedTracks.length === 0) return null;
 
   return (
     <View style={s.section}>
-      <SectionHeader title="Recently Played" />
+      <SectionHeader title="Keep Listening" subtitle="Picked up from your recent sessions" />
       <LazyFlashList delay={150}>
         <FlashList
           // @ts-ignore
@@ -1339,6 +1355,7 @@ export default function HomeScreen() {
 
   // Real data
   const historyCount = useAnalyticsStore(s => s.history?.length || 0);
+  const analyticsVersion = useAnalyticsStore(s => s.analyticsVersion || 0);
   const continueListening = useAnalyticsStore(s => s.computed?.continueListening ?? EMPTY_ARRAY);
   const topTracks = useAnalyticsStore(s => s.computed?.topTracks ?? EMPTY_ARRAY);
   const topAlbums = useAnalyticsStore(s => s.computed?.topAlbums ?? EMPTY_ARRAY);
@@ -1352,7 +1369,15 @@ export default function HomeScreen() {
   const dailyMixes = useRecommendationsStore(s => s.dailyMixes ?? EMPTY_ARRAY);
   const becauseYouLike = useRecommendationsStore(s => s.becauseYouLike ?? EMPTY_ARRAY);
   const trendingSeeds = useRecommendationsStore(s => s.trendingSeeds ?? EMPTY_ARRAY);
-  const recsReadiness = useRecommendationsStore(s => s.readiness);
+  const hiddenGems = useRecommendationsStore(s => s.hiddenGems ?? EMPTY_ARRAY);
+  const rediscover = useRecommendationsStore(s => s.rediscover ?? EMPTY_ARRAY);
+  const forgottenFavorites = useRecommendationsStore(s => s.forgottenFavorites ?? EMPTY_ARRAY);
+  const songMixes = useRecommendationsStore(s => s.songMixes ?? EMPTY_ARRAY);
+  const moodAndVibeMixes = useRecommendationsStore(s => s.moodAndVibeMixes ?? EMPTY_ARRAY);
+  const newReleases = useRecommendationsStore(s => s.newReleases ?? EMPTY_ARRAY);
+  const hitsAndFormats = useRecommendationsStore(s => s.hitsAndFormats ?? EMPTY_ARRAY);
+  const similarArtistGroups = useRecommendationsStore(s => s.similarArtistGroups ?? EMPTY_ARRAY);
+  const lastRecommendationBuild = useRecommendationsStore(s => s.lastRecommendationBuild || 0);
   const refreshDiscover = useRecommendationsStore(s => s.refreshDiscover);
   const generateRecommendations = useRecommendationsStore(s => s.generateRecommendations);
   const evolveDailyFeedIfNeeded = useRecommendationsStore(s => s.evolveDailyFeedIfNeeded);
@@ -1384,7 +1409,7 @@ export default function HomeScreen() {
       if (evolveDailyFeedIfNeeded) {
         await evolveDailyFeedIfNeeded(true);
       } else {
-        await generateRecommendations();
+        await generateRecommendations({ forceRotation: true });
       }
     } catch (err) {
       console.warn('[HomeScreen] Refresh error:', err);
@@ -1393,19 +1418,31 @@ export default function HomeScreen() {
     }
   }, [refreshDiscover, evolveDailyFeedIfNeeded, generateRecommendations]);
 
+  // Evolve feed whenever screen gains focus or user listening analytics change
+  useFocusEffect(
+    useCallback(() => {
+      const id = requestIdleTask(() => {
+        const recs = useRecommendationsStore.getState();
+        recs.evolveDailyFeedIfNeeded?.(false).catch(() => undefined);
+        recs.refreshTrendingIfNeeded?.().catch(() => undefined);
+      });
+      return () => {
+        // idle task cleanup handled gracefully
+        void id;
+      };
+    }, [])
+  );
+
   useEffect(() => {
-    console.info('[HomeScreen] Mounted and interactive');
-    requestIdleTask(() => {
+    if (!analyticsVersion) return;
+    const timer = setTimeout(() => {
       const recs = useRecommendationsStore.getState();
-      if (recs.evolveDailyFeedIfNeeded) {
-        recs.evolveDailyFeedIfNeeded(false).catch(() => undefined);
-      } else if (!recs.trendingSeeds || recs.trendingSeeds.length === 0) {
-        if (recs.refreshDiscover) {
-          recs.refreshDiscover(false).catch(() => undefined);
-        }
+      if (recs.analyticsVersion !== analyticsVersion) {
+        recs.evolveDailyFeedIfNeeded?.(false).catch(() => undefined);
       }
-    });
-  }, []);
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [analyticsVersion]);
 
   const handlePlayTrack = useCallback((track: any) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -1415,18 +1452,18 @@ export default function HomeScreen() {
 
   const handleQuickPlaySeed = useCallback(async (seed: any) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (seed.tracks && seed.tracks.length > 0) {
-      setActiveContext({ type: 'playlist' as any, id: seed.id });
-      setQueue(seed.tracks);
-    } else {
-      const { hydrateRecommendationSeed } = require('@/src/features/recommendations/services/recommendation-hydrator');
-      const hydrated = await hydrateRecommendationSeed(seed);
-      if (hydrated && hydrated.length > 0) {
-        setActiveContext({ type: 'playlist' as any, id: seed.id });
-        setQueue(hydrated);
-      }
+    let tracks = filterCollectionTracks<PlayerTrack>(seed.tracks);
+    if (!tracks.length) {
+      const { hydrateRecommendationSeed } = require("@/src/features/recommendations/services/recommendation-hydrator");
+      tracks = filterCollectionTracks(await hydrateRecommendationSeed(seed));
     }
-  }, [setActiveContext, setQueue]);
+    if (!tracks.length) {
+      goPlaylist(seed.id);
+      return;
+    }
+    setActiveContext({ type: "playlist", id: seed.id });
+    setQueue(tracks);
+  }, [goPlaylist, setActiveContext, setQueue]);
 
   const handleResumeContinueListening = useCallback((track: any) => {
     resumeTrackFromHistory(
@@ -1444,90 +1481,215 @@ export default function HomeScreen() {
     );
   }, []);
 
-  // STABLE SECTIONS DATA - Dynamic "Push" Model with Authoritative Readiness Gating
+  // DYNAMIC SECTIONS DATA - Music-Only, Behavior-Driven & Auto-Evolving
   const sectionsData = useMemo(() => {
-    const sections = [];
-    sections.push({ id: 'welcome', type: 'welcome' });
-    
-    // Check authoritative data readiness
-    const isDataReady = recsReadiness?.isReady || (madeForYou.length > 0 && dailyMixes.length > 0);
+    if (!isAnalyticsHydrated || !isRecommendationsHydrated) {
+      return [];
+    }
 
-    // 1. Featured Mix / Hero (Contextual & Behavior-Driven)
-    const effectiveHeroMix = isDataReady ? (featuredHeroMix || (madeForYou.length > 0 ? madeForYou[0] : (dailyMixes.length > 0 ? dailyMixes[0] : null))) : null;
+    const sections: any[] = [];
+    sections.push({ id: 'welcome', type: 'welcome' });
+
+    const hasPersonalizedMixes = madeForYou.length > 0 || dailyMixes.length > 0;
+    const cleanTopTracks = (topTracks || []).filter(isMusicOnlyCandidate);
+
+    // 1. Featured Playlists for You (Contextual Hero)
+    const effectiveHeroMix = featuredHeroMix || (dailyMixes.length > 0 ? dailyMixes[0] : (madeForYou.length > 0 ? madeForYou[0] : null));
     if (effectiveHeroMix) {
       sections.push({ id: 'hero', type: 'hero', heroType: 'mix', data: effectiveHeroMix });
-    } else if (topTracks.length > 0) {
-      sections.push({ id: 'hero', type: 'hero', heroType: 'track', data: topTracks[0] });
+    } else if (cleanTopTracks.length > 0) {
+      sections.push({ id: 'hero', type: 'hero', heroType: 'track', data: cleanTopTracks[0] });
     } else if (continueListening.length > 0) {
       sections.push({ id: 'hero', type: 'hero', heroType: 'track', data: continueListening[0] });
     } else if (trendingSeeds.length > 0) {
       sections.push({ id: 'hero', type: 'hero', heroType: 'mix', data: trendingSeeds[0] });
     }
 
+    // 2. Listen Again
     if (continueListening.length > 0) sections.push({ id: 'continue_listening', type: 'continue_listening' });
 
-    // 2. Made For You & Personal Mixes (Strictly omitted if behavioral data is not yet ready)
-    if (isDataReady && madeForYou.length > 0) {
+    // 3. Music Mixes for You (Daily Mixes + Made For You + On Repeat + Repeat Rewind)
+    if (hasPersonalizedMixes) {
       const allPersonalMixes = [
         ...dailyMixes,
         ...madeForYou.filter(m => !dailyMixes.some(dm => dm.id === m.id)),
-      ].filter(Boolean);
+      ].filter((m) => m && isMusicOnlyCandidate(m));
 
       if (allPersonalMixes.length > 0) {
         sections.push({ id: 'daily_mixes', type: 'daily_mixes', data: allPersonalMixes });
       }
     }
 
-    // 3. Discover Music
+    // 4. Your Daily Discover (Dynamic & Rotatable)
     if (trendingSeeds.length > 0) {
-      sections.push({ id: 'discover_music', type: 'discover_music', data: trendingSeeds });
+      sections.push({ id: 'discover_music', type: 'discover_music', data: trendingSeeds.filter(isMusicOnlyCandidate) });
     }
 
-    // 4. Because You Like
-    if (becauseYouLike.length > 0) {
-      sections.push({ id: 'because_you_like', type: 'because_you_like', data: becauseYouLike });
-    }
-    
-    // 5. Top Tracks (Strictly based on real listening affinity)
-    if (topTracks.length > 0) {
-      sections.push({ id: 'top_tracks', type: 'top_tracks', data: topTracks });
-    }
-
-    // 6. Favorite Artists (Derived from real play counts & affinities or onboarding profile)
-    const effectiveFavoriteArtists = (favoriteArtists.length > 0 ? favoriteArtists : (profileFavoriteArtists.length > 0 ? profileFavoriteArtists : topArtists)).filter(Boolean);
-    if (effectiveFavoriteArtists.length > 0) {
-      sections.push({ id: 'favorite_artists', type: 'favorite_artists', data: effectiveFavoriteArtists });
+    // 5. Song Mixes (Supermix, Acoustic & Unplugged, Artist Collaborations)
+    if (songMixes.length > 0) {
+      sections.push({
+        id: 'song_mixes',
+        type: 'mix_shelf',
+        title: 'Song Mixes',
+        subtitle: 'Refreshed blends built from your library and likes',
+        data: songMixes.filter(isMusicOnlyCandidate),
+      });
     }
 
-    // 7. Favorite Albums (Derived from real play counts & affinities)
+    // 6. Feel Good Song Mixes & Moods (Kicking Back, Feeling Happy, Feeling Confident, Bollywood & Indian, etc.)
+    if (moodAndVibeMixes.length > 0) {
+      sections.push({
+        id: 'mood_mixes',
+        type: 'mix_shelf',
+        title: 'Feel Good Song Mixes',
+        subtitle: 'Kicking back, feeling happy, confident & Indian vibes',
+        data: moodAndVibeMixes.filter(isMusicOnlyCandidate),
+      });
+    }
+
+    // 7. Forgotten Favorites (combining forgottenFavorites and rediscover)
+    const forgottenSeen = new Set<string>();
+    const combinedForgotten = [...(forgottenFavorites || []), ...(rediscover || [])].filter((item) => {
+      if (!item?.id || forgottenSeen.has(item.id) || !isMusicOnlyCandidate(item)) return false;
+      forgottenSeen.add(item.id);
+      return true;
+    });
+    if (combinedForgotten.length > 0) {
+      sections.push({ id: 'forgotten_favorites', type: 'forgotten_favorites', data: combinedForgotten.slice(0, 14) });
+    }
+
+    // 8. Similar to Artist #1 (Dynamically titled with user's #1 affinity artist)
+    if (similarArtistGroups[0]?.items?.length > 0) {
+      sections.push({
+        id: similarArtistGroups[0].id,
+        type: 'mix_shelf',
+        title: similarArtistGroups[0].title,
+        subtitle: similarArtistGroups[0].subtitle,
+        data: similarArtistGroups[0].items.filter(isMusicOnlyCandidate),
+      });
+    }
+
+    // 9. New Releases
+    if (newReleases.length > 0) {
+      sections.push({
+        id: 'new_releases',
+        type: 'mix_shelf',
+        title: 'New Releases',
+        subtitle: 'Fresh music picks matching your taste',
+        data: newReleases.filter(isMusicOnlyCandidate),
+      });
+    }
+
+    // 10. Albums for You
     const effectiveFavoriteAlbums = (favoriteAlbums.length > 0 ? favoriteAlbums : topAlbums).filter(Boolean);
     if (effectiveFavoriteAlbums.length > 0) {
       sections.push({ id: 'favorite_albums', type: 'favorite_albums', data: effectiveFavoriteAlbums });
     }
 
+    // 11. Today's Hit, Classic Hit & Long Listen
+    if (hitsAndFormats.length > 0) {
+      sections.push({
+        id: 'hits_and_formats',
+        type: 'mix_shelf',
+        title: "Today's Hit, Classics & Long Listen",
+        subtitle: 'Current chartbusters, evergreen hits & extended sessions',
+        data: hitsAndFormats.filter(isMusicOnlyCandidate),
+      });
+    }
+
+    // 12. Similar to Artist #2 (Dynamically titled with user's #2 affinity artist)
+    if (similarArtistGroups[1]?.items?.length > 0) {
+      sections.push({
+        id: similarArtistGroups[1].id,
+        type: 'mix_shelf',
+        title: similarArtistGroups[1].title,
+        subtitle: similarArtistGroups[1].subtitle,
+        data: similarArtistGroups[1].items.filter(isMusicOnlyCandidate),
+      });
+    }
+
+    // 13. Because You Like
+    if (becauseYouLike.length > 0) {
+      sections.push({ id: 'because_you_like', type: 'because_you_like', data: becauseYouLike.filter(isMusicOnlyCandidate) });
+    }
+
+    // 14. Top Tracks
+    if (cleanTopTracks.length > 0) {
+      sections.push({ id: 'top_tracks', type: 'top_tracks', data: cleanTopTracks });
+    }
+
+    // 15. Hidden Gems
+    const cleanHiddenGems = (hiddenGems || []).filter(isMusicOnlyCandidate);
+    if (cleanHiddenGems.length > 0) {
+      sections.push({ id: 'hidden_gems', type: 'hidden_gems', data: cleanHiddenGems.slice(0, 12) });
+    }
+
+    // 16. Your Favorite Artists
+    const effectiveFavoriteArtists = (favoriteArtists.length > 0 ? favoriteArtists : (topArtists.length > 0 ? topArtists : profileFavoriteArtists)).filter(Boolean);
+    if (effectiveFavoriteArtists.length > 0) {
+      sections.push({ id: 'favorite_artists', type: 'favorite_artists', data: effectiveFavoriteArtists });
+    }
+
+    // 17. Keep Listening
     if (recentlyPlayed.length > 0) sections.push({ id: 'recently_played', type: 'recently_played' });
 
     sections.push({ id: 'cleanup', type: 'cleanup' });
 
     return sections;
-  }, [isAnalyticsHydrated, isRecommendationsHydrated, historyCount, featuredHeroMix, madeForYou, dailyMixes, topTracks, continueListening, becauseYouLike, favoriteArtists, favoriteAlbums, recentlyPlayed, trendingSeeds, topArtists, topAlbums, profileFavoriteArtists]);
+  }, [
+    isAnalyticsHydrated,
+    isRecommendationsHydrated,
+    historyCount,
+    analyticsVersion,
+    lastRecommendationBuild,
+    featuredHeroMix,
+    madeForYou,
+    dailyMixes,
+    songMixes,
+    moodAndVibeMixes,
+    newReleases,
+    hitsAndFormats,
+    similarArtistGroups,
+    forgottenFavorites,
+    topTracks,
+    continueListening,
+    becauseYouLike,
+    hiddenGems,
+    rediscover,
+    favoriteArtists,
+    favoriteAlbums,
+    recentlyPlayed,
+    trendingSeeds,
+    topArtists,
+    topAlbums,
+    profileFavoriteArtists,
+  ]);
+
+  const isHomeSkeletonActive = useMemo(() => {
+    if (!isAnalyticsHydrated || !isRecommendationsHydrated) return true;
+    const hasRichContent = sectionsData.some(
+      (sec: any) =>
+        sec.type !== 'welcome' &&
+        sec.type !== 'cleanup'
+    );
+    return !hasRichContent && !lastRecommendationBuild;
+  }, [isAnalyticsHydrated, isRecommendationsHydrated, sectionsData, lastRecommendationBuild]);
 
   const renderSectionItem = useCallback(({ item }: any) => {
     switch (item.type) {
       case 'welcome':
         return (
-          <MaterialEntrance delay={0}>
-            <View style={s.welcomeSection}>
-              <Text style={s.welcomeTitle}>{greetingData.title}</Text>
-              <Text style={s.welcomeSubtitle}>{greetingData.sub}</Text>
-            </View>
-          </MaterialEntrance>
+          <View style={s.welcomeSection}>
+            <Text style={s.welcomeTitle}>{greetingData.title}</Text>
+            <Text style={s.welcomeSubtitle}>{greetingData.sub}</Text>
+          </View>
         );
       case 'discover_music':
         return (
             <View style={s.section}>
                 <SectionHeader 
-                  title="Discover Music" 
+                  title="Your Daily Discover"
+                  subtitle="Rotated music picks & radio mixes for today"
                   rightAction={
                     <TouchableOpacity 
                       onPress={handleRefreshDiscoverOnly} 
@@ -1550,6 +1712,7 @@ export default function HomeScreen() {
                     estimatedItemSize={160}
                     horizontal
                     data={item.data}
+                    extraData={lastRecommendationBuild}
                     renderItem={({ item: seed }: any) => (
                         <DailyMixCard seed={seed} onPress={() => goPlaylist(seed.id)} />
                     )}
@@ -1565,23 +1728,21 @@ export default function HomeScreen() {
                         item.data.id === 'time-morning' ? 'MORNING ENERGY' :
                         item.data.id === 'mix-on-repeat' ? 'ON REPEAT' :
                         item.data.id === 'mix-repeat-rewind' ? 'REPEAT REWIND' :
-                        item.data.id === 'mix-discover-weekly' ? 'DISCOVER WEEKLY' :
+                        item.data.id === 'mix-discover-weekly' ? 'YOUR DAILY DISCOVER' :
                         item.data.id === 'mix-deep-cuts' ? 'DEEP CUTS' :
-                        item.data.id === 'mix-made-for-you' ? 'MADE FOR YOU' :
-                        item.heroType === 'mix' ? 'FEATURED PLAYLIST' : 'FEATURED TRACK');
+                        item.data.id === 'mix-made-for-you' ? 'MUSIC MIXES FOR YOU' :
+                        item.heroType === 'mix' ? 'FEATURED PLAYLIST FOR YOU' : 'FEATURED TRACK');
         const heroSubtitle = item.data.reason || (item.heroType === 'mix' ? "A personalized mix crafted for your taste." : (item.data.artist || 'A track you might love.'));
         return (
-            <MaterialEntrance delay={80}>
-                <IOSFeaturedMixCard 
-                    item={item.data}
-                    tag={heroTag}
-                    image={getArtworkUrl(item.data, 'card')}
-                    title={item.data.title || item.data.name}
-                    subtitle={heroSubtitle}
-                    onPress={() => item.heroType === 'mix' ? goPlaylist(item.data.id) : handlePlayTrack(item.data)}
-                    onQuickPlay={() => item.heroType === 'mix' ? handleQuickPlaySeed(item.data) : handlePlayTrack(item.data)}
-                />
-            </MaterialEntrance>
+            <IOSFeaturedMixCard
+                item={item.data}
+                tag={heroTag}
+                image={getArtworkUrl(item.data, 'card')}
+                title={item.data.title || item.data.name}
+                subtitle={heroSubtitle}
+                onPress={() => item.heroType === 'mix' ? goPlaylist(item.data.id) : handlePlayTrack(item.data)}
+                onQuickPlay={() => item.heroType === 'mix' ? handleQuickPlaySeed(item.data) : handlePlayTrack(item.data)}
+            />
         );
       }
       case 'cleanup':
@@ -1594,16 +1755,36 @@ export default function HomeScreen() {
       case 'daily_mixes':
         return (
             <View style={s.section}>
-                <SectionHeader title="Made For You" />
+                <SectionHeader title="Music Mixes for You" subtitle="Tailored mixes evolved from your listening habits" />
                 <FlashList
                     // @ts-ignore
                     estimatedItemSize={160}
                     horizontal
                     data={item.data}
+                    extraData={lastRecommendationBuild}
                     renderItem={({ item: mix }: any) => (
                         <DailyMixCard seed={mix} onPress={() => goPlaylist(mix.id)} />
                     )}
                     keyExtractor={(mix: any) => mix.id}
+                    contentContainerStyle={s.hzScrollContent}
+                    {...ScrollPhysics.SNAPPY}
+                />
+            </View>
+        );
+      case 'mix_shelf':
+        return (
+            <View style={s.section}>
+                <SectionHeader title={item.title} subtitle={item.subtitle} />
+                <FlashList
+                    // @ts-ignore
+                    estimatedItemSize={160}
+                    horizontal
+                    data={item.data}
+                    extraData={lastRecommendationBuild}
+                    renderItem={({ item: seed }: any) => (
+                        <DailyMixCard seed={seed} onPress={() => goPlaylist(seed.id)} />
+                    )}
+                    keyExtractor={(seed: any) => `${item.id}-${seed.id}`}
                     contentContainerStyle={s.hzScrollContent}
                     {...ScrollPhysics.SNAPPY}
                 />
@@ -1618,10 +1799,73 @@ export default function HomeScreen() {
                     estimatedItemSize={300}
                     horizontal
                     data={item.data}
+                    extraData={lastRecommendationBuild}
                     renderItem={({ item: seed }: any) => (
                         <BecauseYouLikeCard seed={seed} onPress={() => goPlaylist(seed.id)} />
                     )}
                     keyExtractor={(seed: any) => seed.id}
+                    contentContainerStyle={s.hzScrollContent}
+                    {...ScrollPhysics.SNAPPY}
+                />
+            </View>
+        );
+      case 'hidden_gems':
+        return (
+            <View style={s.section}>
+                <SectionHeader title="Hidden Gems" subtitle="Overlooked favorites with high completion" />
+                <FlashList
+                    // @ts-ignore
+                    estimatedItemSize={150}
+                    horizontal
+                    data={item.data}
+                    extraData={lastRecommendationBuild}
+                      renderItem={({ item: seed }: any) => (
+                        <SeedTrackCard
+                          seed={seed}
+                          onPress={() => seed.type === 'playlist'
+                            ? goPlaylist(seed.id)
+                            : handlePlayTrack({
+                                id: seed.id,
+                                title: seed.title,
+                                artist: seed.artistName || 'Unknown Artist',
+                                art: seed.image || '',
+                                url: '',
+                                duration: 240,
+                              })}
+                        />
+                      )}
+                    keyExtractor={(seed: any) => `gem-${seed.id}`}
+                    contentContainerStyle={s.hzScrollContent}
+                    {...ScrollPhysics.SNAPPY}
+                />
+            </View>
+        );
+      case 'forgotten_favorites':
+        return (
+            <View style={s.section}>
+                <SectionHeader title="Forgotten Favorites" subtitle="Tracks you loved in earlier sessions" />
+                <FlashList
+                    // @ts-ignore
+                    estimatedItemSize={150}
+                    horizontal
+                    data={item.data}
+                    extraData={lastRecommendationBuild}
+                      renderItem={({ item: seed }: any) => (
+                        <SeedTrackCard
+                          seed={seed}
+                          onPress={() => seed.type === 'playlist'
+                            ? goPlaylist(seed.id)
+                            : handlePlayTrack({
+                                id: seed.id,
+                                title: seed.title,
+                                artist: seed.artistName || 'Unknown Artist',
+                                art: seed.image || '',
+                                url: '',
+                                duration: 240,
+                              })}
+                        />
+                      )}
+                    keyExtractor={(seed: any) => `forgotten-${seed.id}`}
                     contentContainerStyle={s.hzScrollContent}
                     {...ScrollPhysics.SNAPPY}
                 />
@@ -1638,10 +1882,11 @@ export default function HomeScreen() {
                     estimatedItemSize={120}
                     horizontal
                     data={item.data}
-                    renderItem={({ item: artist, index }: any) => {
+                    extraData={lastRecommendationBuild}
+                    renderItem={({ item: artist }: any) => {
                       const artistName = typeof artist === 'string' ? artist : (artist?.name || 'Unknown Artist');
                       const artistId = (typeof artist === 'object' && artist.id) ? artist.id : getArtistIdForName(artistName);
-                      const artistImg = typeof artist === 'object' ? (artist.image || artist.art || getArtworkUrl(artist, 'card')) : '';
+                      const artistImg = typeof artist === 'object' ? (artist.image || artist.art || artist.artworkUrl || getArtworkUrl(artist, 'card')) : '';
                       return (
                         <CircleArtistCard 
                           artist={artist} 
@@ -1661,13 +1906,14 @@ export default function HomeScreen() {
       case 'favorite_albums':
         return (
             <View style={s.section}>
-                <SectionHeader title="Favorite Albums" />
+                <SectionHeader title="Albums for You" subtitle="Collections tuned to your heavy rotation" />
                 <FlashList
                     // @ts-ignore
                     estimatedItemSize={160}
                     horizontal
                     data={item.data}
-                    renderItem={({ item: album, index }: any) => {
+                    extraData={lastRecommendationBuild}
+                    renderItem={({ item: album }: any) => {
                       const albumTitle = typeof album === 'string' ? album : (album.title || album.name || 'Unknown Album');
                       const albumId = (typeof album === 'object' && album.id) ? album.id : albumTitle;
                       return (
@@ -1686,7 +1932,7 @@ export default function HomeScreen() {
       default:
         return null;
     }
-  }, [greetingData, handlePlayTrack, goPlaylist, goArtist, goAlbum, handleRefreshDiscoverOnly, isRotatingDiscover]);
+  }, [greetingData, handlePlayTrack, handleQuickPlaySeed, handleResumeContinueListening, goPlaylist, goArtist, goAlbum, handleRefreshDiscoverOnly, isRotatingDiscover, lastRecommendationBuild]);
 
   useEffect(() => {
     if (!onboardingCompleted) {
@@ -1706,31 +1952,33 @@ export default function HomeScreen() {
         backgroundColor="transparent"
       />
       <LiquidAtmosphereBackground targetRoute={['/', '/(tabs)', '/(tabs)/']} />
-      {sectionsData.length > 0 ? (
-        <ScrollView
-          ref={scrollRef}
-          contentContainerStyle={[s.scrollContent, { paddingTop: insets.top + 10, paddingBottom: bottomPadding }]}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor={P.primary}
-              colors={[P.primary]}
-              progressBackgroundColor="rgba(28, 28, 30, 0.95)"
-            />
-          }
-          {...ScrollPhysics.STANDARD}
-        >
-          {sectionsData.map((item: any) => (
-            <React.Fragment key={item.id}>
-              {renderSectionItem({ item })}
-            </React.Fragment>
-          ))}
-        </ScrollView>
+      {!isHomeSkeletonActive ? (
+        <AnimatedReanimated.View entering={FadeIn.duration(260)} style={{ flex: 1 }}>
+          <FlashList
+            ref={scrollRef}
+            data={sectionsData}
+            // @ts-ignore
+            estimatedItemSize={250}
+            drawDistance={800}
+            extraData={lastRecommendationBuild}
+            getItemType={(item: any) => item.type}
+            keyExtractor={(item: any) => item.id}
+            renderItem={renderSectionItem}
+            contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: bottomPadding }}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor={P.primary}
+                colors={[P.primary]}
+                progressBackgroundColor="rgba(28, 28, 30, 0.95)"
+              />
+            }
+            {...ScrollPhysics.STANDARD}
+          />
+        </AnimatedReanimated.View>
       ) : (
-        <View style={{flex: 1, justifyContent: 'center', alignItems: 'center'}}>
-          <ActivityIndicator size="large" color={P.primary} />
-        </View>
+        <HomeSkeleton />
       )}
       <TrackActionSheet
         visible={longPressTrack !== null}

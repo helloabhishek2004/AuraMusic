@@ -10,7 +10,7 @@ assignees: ''
 Describe the performance bottleneck, lag, dropped frames, or high latency you are experiencing.
 
 ## Environment
-- **AuraMusic Version**: [e.g., 3.0.0]
+- **AuraMusic Version**: [e.g., 5.0.0]
 - **Device Model**: [e.g., Google Pixel 7, Samsung Galaxy A54, Vivo I2202]
 - **Android Version**: [e.g., Android 14, Android 12]
 - **Refresh Rate**: [e.g., 60Hz, 90Hz, 120Hz]
@@ -21,6 +21,8 @@ Describe the performance bottleneck, lag, dropped frames, or high latency you ar
 - [ ] Search Query Latency
 - [ ] Track Start Buffering Latency
 - [ ] Player Modal Expand/Collapse Animation
+- [ ] Screen Lock / Unlock
+- [ ] Downloads or Download Queue During Active Transfers
 - [ ] Memory / Battery Consumption
 
 ## Observed Delay & Frame Drops

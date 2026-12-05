@@ -94,7 +94,11 @@ Before opening a pull request, you must verify:
    * App boots cleanly without crashing.
    * Search queries return relevant tracks.
    * Playback starts and seek controls respond.
-   * Lock screen / background notification displays properly.
+   * Lock and unlock the device while audio plays with Now Playing expanded. Verify that system media controls work, the app regains focus, progress advances, and play/pause remains responsive.
+   * Open Downloads and Download Queue with active transfers. Check scrolling, local search, section expansion and collapse, and progress updates through completion.
+   * For unlock or download-closure reports, record the build, Android version, and active transfer count. Use `adb logcat -b crash -d` and `adb shell dumpsys activity exit-info com.anonymous.AuraMusic` to distinguish an app crash from a system process kill.
+
+When testing a separately signed APK alongside an installed release, use a distinct application ID and a separate local backup filename and directory. Record the device transfer count and identify any simulated queue checks.
 
 ---
 

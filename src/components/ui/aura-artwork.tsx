@@ -13,17 +13,21 @@ import { palette, radius } from '@/src/design/tokens';
 
 export type AuraArtworkProps = Omit<ImageProps, 'source'> & {
   source?: string | { uri: string } | null;
+  placeholderUri?: string | null;
   entityName?: string;
   entityType?: 'song' | 'artist' | 'album' | 'playlist';
   fallbackIcon?: keyof typeof Ionicons.prototype.props.name;
+  hideFallbackGlyph?: boolean;
   borderRadius?: number;
 };
 
 const AuraArtworkComponent = ({
   source,
+  placeholderUri,
   entityName,
   entityType = 'song',
   fallbackIcon,
+  hideFallbackGlyph = false,
   borderRadius = radius.md,
   style,
   contentFit = 'cover',
@@ -73,10 +77,19 @@ const AuraArtworkComponent = ({
 
   // ── CASE 1: Valid Remote / Local Artwork ──────────────────────────────────
   if (uri && !isGeneratedArtwork(uri)) {
+    const validPlaceholder =
+      placeholderUri &&
+      !isGeneratedArtwork(placeholderUri) &&
+      !placeholderUri.includes('placeholder') &&
+      placeholderUri !== uri
+        ? { uri: placeholderUri }
+        : undefined;
     return (
       <Image
         {...props}
         source={{ uri }}
+        placeholder={validPlaceholder}
+        placeholderContentFit={contentFit}
         style={containerStyle}
         contentFit={contentFit}
         transition={transition}
@@ -91,10 +104,21 @@ const AuraArtworkComponent = ({
     );
   }
 
-  // ── CASE 2: Generated Fallback (Initials + Gradient) ───────────────────────
+  // ── CASE 2: Muted Tonal Fallback with Music Symbol ────────────────────────
   if (generated) {
-    const isArtist = generated.type === 'artist';
-    const isSmall = (style as any)?.width < 60;
+    const flatStyle = StyleSheet.flatten(style) as any;
+    const dim = typeof flatStyle?.width === 'number' ? flatStyle.width : 120;
+    const isSmall = dim < 64;
+    const defaultGlyph =
+      fallbackIcon ||
+      (generated.type === 'artist'
+        ? 'person-outline'
+        : generated.type === 'album'
+        ? 'disc-outline'
+        : generated.type === 'playlist'
+        ? 'albums-outline'
+        : 'musical-notes');
+    const iconSize = isSmall ? Math.max(16, Math.round(dim * 0.42)) : Math.min(48, Math.round(dim * 0.28));
 
     return (
       <View style={containerStyle}>
@@ -104,33 +128,36 @@ const AuraArtworkComponent = ({
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
         />
-        <View style={styles.initialsContainer}>
-          {fallbackIcon ? (
-            <Ionicons name={fallbackIcon as any} size={isSmall ? 18 : 32} color="rgba(255,255,255,0.8)" />
-          ) : (
-            <Text style={[
-              styles.initialsText, 
-              { fontSize: isSmall ? 14 : 28 },
-              isArtist && styles.artistInitials
-            ]}>
-              {generated.initials}
-            </Text>
-          )}
-        </View>
-        
+        {!hideFallbackGlyph && (
+          <View style={styles.initialsContainer}>
+            <View
+              style={[
+                styles.emblemRing,
+                {
+                  width: Math.round(iconSize * 1.9),
+                  height: Math.round(iconSize * 1.9),
+                  borderRadius: Math.round(iconSize * 0.95),
+                },
+              ]}
+            >
+              <Ionicons name={defaultGlyph as any} size={iconSize} color="rgba(226, 221, 238, 0.56)" />
+            </View>
+          </View>
+        )}
+
         {/* Subtle glass overlay for depth */}
         <View style={[StyleSheet.absoluteFill, styles.overlay]} pointerEvents="none" />
       </View>
     );
   }
 
-  // ── CASE 3: Absolute Fallback (Should rarely happen) ───────────────────────
+  // ── CASE 3: Absolute Fallback (Muted Obsidian + Music Symbol) ─────────────
   if (__DEV__) {
     console.log(`[ARTWORK TRACE ERROR] Empty output returned for: ${entityName}`);
   }
   return (
     <View style={[containerStyle, styles.absoluteFallback]}>
-      <Ionicons name="musical-note" size={24} color="rgba(255,255,255,0.2)" />
+      <Ionicons name="musical-notes" size={24} color="rgba(226, 221, 238, 0.42)" />
     </View>
   );
 };
@@ -139,7 +166,7 @@ const styles = StyleSheet.create({
   container: {
     width: '100%',
     height: '100%',
-    backgroundColor: palette.backgroundRaised,
+    backgroundColor: '#121219',
     overflow: 'hidden',
   },
   initialsContainer: {
@@ -147,23 +174,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  initialsText: {
-    color: '#FFFFFF',
-    fontWeight: '900',
-    letterSpacing: -0.5,
-    textShadowColor: 'rgba(0,0,0,0.2)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
-  },
-  artistInitials: {
-    fontStyle: 'italic',
+  emblemRing: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.045)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.10)',
   },
   overlay: {
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    borderWidth: 1,
+    backgroundColor: 'rgba(255,255,255,0.025)',
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.08)',
   },
   absoluteFallback: {
+    backgroundColor: '#14141C',
     alignItems: 'center',
     justifyContent: 'center',
   }

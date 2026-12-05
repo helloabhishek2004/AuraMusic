@@ -6,6 +6,8 @@ import { useMusic } from "@/src/context/MusicContext";
 import { usePlayerStore } from "@/src/features/player/store/player.store";
 import { DownloadManager } from "@/src/features/download/services/download.manager";
 import { useDownloadStore } from "@/src/features/download/store/download.store";
+import type { PlayerTrack } from "@/src/features/player/types/player";
+import { useShallow } from "zustand/react/shallow";
 import { usePlaylistStore } from "@/src/features/playlist/store/playlist.store";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
@@ -49,8 +51,7 @@ import AddToPlaylistSheet from "@/src/features/playlist/components/AddToPlaylist
 import AnimatedReanimated, {
   useSharedValue,
   useAnimatedStyle,
-  useAnimatedProps,
-  useAnimatedScrollHandler,
+  cancelAnimation,
   interpolate,
   Extrapolation,
   withSpring,
@@ -58,26 +59,7 @@ import AnimatedReanimated, {
   withRepeat,
   Easing as EasingReanimated,
   runOnJS,
-  SharedValue,
 } from "react-native-reanimated";
-
-const AnimatedTextInput = AnimatedReanimated.createAnimatedComponent(TextInput) as any;
-
-const ProgressText = memo(({ progress }: { progress: SharedValue<number> }) => {
-  const animatedProps = useAnimatedProps(() => {
-    return {
-      text: `${Math.round(progress.value * 100)}%`,
-    } as any;
-  });
-  return (
-    <AnimatedTextInput
-      editable={false}
-      style={s.pct}
-      animatedProps={animatedProps}
-      value=""
-    />
-  );
-});
 
 const { width: SW, height: SH } = Dimensions.get("window");
 
@@ -120,31 +102,28 @@ interface SInfo {
   songs: number;
   albums: number;
 }
-function useStorage(): SInfo {
-  const [info, setInfo] = useState<SInfo>({
+function useStorage(songs: number): SInfo {
+  const [info, setInfo] = useState<Omit<SInfo, "songs">>({
     totalGB: 128,
     freeGB: 84.2,
     usedGB: 43.8,
-    songs: 0,
     albums: 0,
   });
-  const downloadedTracks = useDownloadStore((s) => s.downloadedTracks);
   useEffect(() => {
-    (async () => {
-      try {
-        const free = await FileSystem.getFreeDiskStorageAsync();
-        const total = await FileSystem.getTotalDiskCapacityAsync();
-        setInfo((p) => ({
-          ...p,
-          freeGB: parseFloat((free / 1e9).toFixed(1)),
-          totalGB: parseFloat((total / 1e9).toFixed(0)),
-          usedGB: parseFloat(((total - free) / 1e9).toFixed(1)),
-          songs: Object.keys(downloadedTracks).length,
+    let cancelled = false;
+    Promise.all([FileSystem.getFreeDiskStorageAsync(), FileSystem.getTotalDiskCapacityAsync()])
+      .then(([free, total]) => {
+        if (cancelled || !Number.isFinite(free) || !Number.isFinite(total) || total <= 0) return;
+        setInfo((previous) => ({
+          ...previous,
+          freeGB: Number((free / 1e9).toFixed(1)),
+          totalGB: Number((total / 1e9).toFixed(0)),
+          usedGB: Number(((total - free) / 1e9).toFixed(1)),
         }));
-      } catch (_) {}
-    })();
-  }, [downloadedTracks]);
-  return info;
+      }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [songs]);
+  return { ...info, songs };
 }
 
 // ── Shimmer skeleton hook ──────────────────────────────────────────────────────
@@ -157,7 +136,8 @@ function useShimmer() {
       -1,
       false
     );
-  }, []);
+    return () => cancelAnimation(anim);
+  }, [anim]);
   const shimmerStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: interpolate(anim.value, [0, 1], [-SW, SW]) }],
   }));
@@ -290,7 +270,7 @@ const Ring = memo(({
   size = 48,
   status,
 }: {
-  progress: SharedValue<number>;
+  progress: number;
   size?: number;
   status: string;
 }) => {
@@ -311,7 +291,11 @@ const Ring = memo(({
     } else {
       spin.value = 0;
     }
-  }, [status]);
+    return () => {
+      cancelAnimation(spin);
+      cancelAnimation(scale);
+    };
+  }, [scale, spin, status]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     width: size,
@@ -323,10 +307,9 @@ const Ring = memo(({
 
   const rotateStyle = useAnimatedStyle(() => {
     const rotate = interpolate(spin.value, [0, 1], [0, 360]);
-    const p = progress.value;
     return {
-      borderRightColor: p > 0.5 ? C.accent : "transparent",
-      borderBottomColor: p > 0.75 ? C.accent : "transparent",
+      borderRightColor: progress > 50 ? C.accent : "transparent",
+      borderBottomColor: progress > 75 ? C.accent : "transparent",
       transform: [{ rotate: `${rotate}deg` }],
     };
   });
@@ -582,49 +565,47 @@ const TrackRow = React.memo(
 // ── Downloading row ───────────────────────────────────────────────────────────
 const DownloadingRow = React.memo(
   ({
-    task,
+    track,
     onCancel,
-    index,
   }: {
-    task: any;
+    track: PlayerTrack;
     onCancel: (id: string) => void;
-    index: number;
   }) => {
-    const taskTrackId = task.track.id;
-    // Non-reactively fetch initial progress from store to avoid full render on progress tick
-    const initialProgress = useRef(
-      useDownloadStore.getState().activeTasks[taskTrackId]?.progress || 0
-    ).current;
+    const status = useDownloadStore((state) => state.activeTasks[track.id]?.status);
+    const waitingReason = useDownloadStore((state) => state.activeTasks[track.id]?.waitingReason);
+    const progress = useDownloadStore((state) =>
+      Math.round((state.activeTasks[track.id]?.progress ?? 0) * 100)
+    );
+    if (!status) return null;
 
-    const progressShared = useSharedValue(initialProgress);
-
-    useEffect(() => {
-      const unsubscribe = useDownloadStore.subscribe((state) => {
-        const activeTask = state.activeTasks[taskTrackId];
-        if (activeTask) {
-          progressShared.value = activeTask.progress;
-        }
-      });
-      return unsubscribe;
-    }, [taskTrackId]);
+    const statusLabel =
+      waitingReason === "wifi"
+        ? "Waiting for Wi-Fi"
+        : waitingReason === "network"
+        ? "Waiting for network"
+        : status === "paused"
+        ? "Paused"
+        : status === "preparing"
+        ? "Preparing"
+        : `${progress}%`;
 
     return (
       <View style={s.dlRow}>
-        <Ring progress={progressShared} status={task.status} />
+        <Ring progress={progress} status={status} />
         <View style={s.dlInfo}>
           <Text style={s.dlTitle} numberOfLines={1}>
-            {task.track.title}
+            {track.title}
           </Text>
           <Text style={s.dlArtist} numberOfLines={1}>
-            {task.track.artist}
+            {track.artist}
           </Text>
         </View>
         <View style={{ alignItems: "flex-end" }}>
-          <ProgressText progress={progressShared} />
+          <Text style={s.pct}>{statusLabel}</Text>
           <TouchableOpacity
-            onPress={() => onCancel(task.track.id)}
+            onPress={() => onCancel(track.id)}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            accessibilityLabel={`Cancel download of ${task.track.title}`}
+            accessibilityLabel={`Cancel download of ${track.title}`}
             accessibilityRole="button"
           >
             <Text style={s.cancelBtn}>CANCEL</Text>
@@ -682,7 +663,7 @@ const EmptyState = ({ message = "No downloads yet" }: { message?: string }) => {
   const entrance = useEntrance(100);
   const floatAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    Animated.loop(
+    const animation = Animated.loop(
       Animated.sequence([
         Animated.timing(floatAnim, {
           toValue: 1,
@@ -697,7 +678,9 @@ const EmptyState = ({ message = "No downloads yet" }: { message?: string }) => {
           useNativeDriver: true,
         }),
       ]),
-    ).start();
+    );
+    animation.start();
+    return () => animation.stop();
   }, []);
   const floatY = floatAnim.interpolate({
     inputRange: [0, 1],
@@ -808,7 +791,6 @@ const StorageCard = ({ storage }: { storage: SInfo }) => {
 
 // ── QUEUE SUMMARY CARD ────────────────────────────────────────────────────────
 const QueueSummaryCard = React.memo(() => {
-  const queue = useDownloadStore((s) => s.queue);
   const isQueuePaused = useDownloadStore((s) => s.isQueuePaused);
   const pauseQueue = useDownloadStore((s) => s.pauseQueue);
   const resumeQueue = useDownloadStore((s) => s.resumeQueue);
@@ -816,10 +798,20 @@ const QueueSummaryCard = React.memo(() => {
   const clearFailed = useDownloadStore((s) => s.clearFailed);
   const router = useRouter();
 
-  const downloadingCount = queue.filter((item) => item.status === "downloading" || item.status === "preparing" || item.status === "verifying").length;
-  const queuedCount = queue.filter((item) => item.status === "queued").length;
-  const completedCount = queue.filter((item) => item.status === "completed").length;
-  const failedCount = queue.filter((item) => item.status === "failed").length;
+  const { downloadingCount, queuedCount, completedCount, failedCount } = useDownloadStore(useShallow((state) => {
+    const counts = { downloadingCount: 0, queuedCount: 0, completedCount: 0, failedCount: 0 };
+    for (const { status } of state.queue) {
+      switch (status) {
+        case "downloading":
+        case "preparing":
+        case "verifying": counts.downloadingCount++; break;
+        case "queued": counts.queuedCount++; break;
+        case "completed": counts.completedCount++; break;
+        case "failed": counts.failedCount++; break;
+      }
+    }
+    return counts;
+  }));
 
   return (
     <Glass style={summaryStyles.card} r={28}>
@@ -998,7 +990,6 @@ export default function DownloadsScreen() {
   useScrollToTopOnTabPress(flashListRef);
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const storage = useStorage();
   const { setQueue } = useMusic();
   const setActiveContext = usePlayerStore(s => s.setActiveContext);
   const activeContext = usePlayerStore(s => s.activeContext);
@@ -1008,36 +999,30 @@ export default function DownloadsScreen() {
   const tabs = ["Songs", "Albums", "Playlists", "Downloading"];
 
   const downloadedTracks = useDownloadStore((s) => s.downloadedTracks);
-  
-  // Custom selector with equality check to prevent re-renders on active tasks progress increments
-  const { useStoreWithEqualityFn } = require("zustand/traditional");
-  const downloading = useStoreWithEqualityFn(
-    useDownloadStore,
-    (s: any) =>
-      Object.values(s.activeTasks)
-        .filter((t: any) => s.downloadQueue.includes(t.track.id))
-        .map((t: any) => ({
-          track: {
-            id: t.track.id,
-            title: t.track.title,
-            artist: t.track.artist,
-            art: t.track.art,
-          },
-          status: t.status,
-        })),
-    (prev: any[], next: any[]) => {
-      if (prev.length !== next.length) return false;
-      return prev.every((item, i) => {
-        const nextItem = next[i];
-        return (
-          item.track.id === nextItem.track.id &&
-          item.status === nextItem.status
-        );
-      });
-    }
-  );
+  const downloadCount = useMemo(() => Object.keys(downloadedTracks).length, [downloadedTracks]);
+  const storage = useStorage(downloadCount);
 
-  const downloadQueue = useDownloadStore((s) => s.downloadQueue);
+  const downloading = useDownloadStore(useShallow((state) => {
+    if (activeTab !== "Downloading") return [];
+    return (state.queue || [])
+      .filter((item) =>
+        item.status === "downloading" ||
+        item.status === "preparing" ||
+        item.status === "verifying" ||
+        item.status === "queued" ||
+        item.status === "paused"
+      )
+      .map((item) =>
+        state.activeTasks[item.trackId]?.track || {
+          id: item.trackId,
+          title: item.title,
+          artist: item.artist,
+          art: item.artwork || "",
+          url: item.downloadUrl || "",
+          duration: 0,
+        }
+      );
+  }));
   const playlists = usePlaylistStore((s) => s.playlists);
 
   // Simulate initial load skeleton & sync from native
@@ -1142,7 +1127,7 @@ export default function DownloadsScreen() {
         );
       if (activeTab === "Downloading")
         return (
-          <DownloadingRow task={item} onCancel={handleCancel} index={index} />
+          <DownloadingRow track={item} onCancel={handleCancel} />
         );
       if (activeTab === "Playlists")
         return (
@@ -1193,9 +1178,9 @@ export default function DownloadsScreen() {
   const filteredDownloading = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return downloading;
-    return downloading.filter((d: any) => {
-      const title = (d.track?.title || "").toLowerCase();
-      const artist = (d.track?.artist || "").toLowerCase();
+    return downloading.filter((track) => {
+      const title = (track.title || "").toLowerCase();
+      const artist = (track.artist || "").toLowerCase();
       return title.includes(q) || artist.includes(q);
     });
   }, [downloading, searchQuery]);
@@ -1210,6 +1195,9 @@ export default function DownloadsScreen() {
   }, [activeTab, filteredTracks, filteredAlbums, filteredPlaylists, filteredDownloading, isLoading]);
 
   const headerEntrance = useEntrance(0);
+  const categoryEntrance = useEntrance(80);
+  const searchEntrance = useEntrance(90);
+  const sectionEntrance = useEntrance(100);
 
   const isSearching = searchQuery.trim().length > 0;
   const emptyMessage = isSearching
@@ -1239,9 +1227,9 @@ export default function DownloadsScreen() {
         keyExtractor={(item: any, i) =>
           item._skeleton
             ? `skel-${i}`
-            : item.id || item.track?.id || `item-${i}`
+            : `${activeTab}-${item.id ?? i}`
         }
-        removeClippedSubviews={true}
+        getItemType={(item) => item._skeleton ? "skeleton" : activeTab}
         ListHeaderComponent={
           <View style={[s.content, { paddingTop: insets.top + 12 }]}>
             {/* Header */}
@@ -1265,7 +1253,7 @@ export default function DownloadsScreen() {
             <StorageCard storage={storage} />
 
             {/* Category tabs */}
-            <AnimatedReanimated.View style={useEntrance(80)}>
+            <AnimatedReanimated.View style={categoryEntrance}>
               <CategoryTabs
                 categories={tabs}
                 activeCategory={activeTab}
@@ -1275,7 +1263,7 @@ export default function DownloadsScreen() {
             </AnimatedReanimated.View>
 
             {/* Local Search Field */}
-            <AnimatedReanimated.View style={[s.searchBarContainer, useEntrance(90)]}>
+            <AnimatedReanimated.View style={[s.searchBarContainer, searchEntrance]}>
               <View style={s.searchBarGlass}>
                 <Ionicons name="search" size={17} color={searchQuery ? C.primary : "rgba(255,255,255,0.4)"} style={{ marginLeft: 12, marginRight: 8 }} />
                 <TextInput
@@ -1312,7 +1300,7 @@ export default function DownloadsScreen() {
                   alignItems: "center",
                   marginBottom: 10,
                 },
-                useEntrance(100),
+                sectionEntrance,
               ]}
             >
               <Text style={s.secTitle}>{activeTab}</Text>

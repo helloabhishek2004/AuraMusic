@@ -80,9 +80,9 @@ class LocalBackupManager(private val context: Context) {
     private fun getAppVersion(): String {
         return try {
             val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-            pInfo.versionName ?: "3.1.0"
+            pInfo.versionName.orEmpty()
         } catch (_: Exception) {
-            "3.1.0"
+            ""
         }
     }
 
@@ -137,7 +137,8 @@ class LocalBackupManager(private val context: Context) {
             if (dataObj != null) {
                 val likedSongs = dataObj.optJSONArray("likedSongs")
                 val allTracks = dataObj.optJSONArray("tracks")
-                songCount = likedSongs?.length() ?: allTracks?.length() ?: 0
+                val likedIdsCount = dataObj.optJSONObject("clientPayload")?.optJSONObject("likedTrackIds")?.length() ?: 0
+                songCount = maxOf(likedSongs?.length() ?: allTracks?.length() ?: 0, likedIdsCount)
 
                 val playlists = dataObj.optJSONArray("playlists")
                 playlistCount = playlists?.length() ?: 0
@@ -201,38 +202,44 @@ class LocalBackupManager(private val context: Context) {
                 MediaStore.MediaColumns.SIZE,
                 MediaStore.MediaColumns.RELATIVE_PATH
             )
-            val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
-            val selectionArgs = arrayOf(BACKUP_FILE_NAME)
+            val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} IN (?, ?) AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
+            val selectionArgs = arrayOf(BACKUP_FILE_NAME, stagingBackupFileName())
 
             val volumeUris = listOf(
                 MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
                 MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
             )
 
-            for (queryUri in volumeUris) {
-                try {
-                    contentResolver.query(queryUri, projection, selection, selectionArgs, "${MediaStore.MediaColumns.DATE_MODIFIED} DESC")?.use { cursor ->
-                        val relPathIdx = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
-                        while (cursor.moveToNext()) {
-                            val relPath = if (relPathIdx >= 0) cursor.getString(relPathIdx) ?: "" else ""
-                            if (relPath.contains(APP_DOCS_SUBDIR, ignoreCase = true) || relPath.contains("Documents", ignoreCase = true)) {
-                                val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
-                                val size = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE))
-                                val fileUri = Uri.withAppendedPath(queryUri, id.toString())
-                                try {
-                                    val stream = contentResolver.openInputStream(fileUri)
-                                    if (stream != null) {
-                                        Log.i(TAG, "[openBackupInputStream] Opened backup via MediaStore URI: $fileUri")
-                                        return Triple(stream, size, fileUri.toString())
+            val candidateNames = listOf(BACKUP_FILE_NAME, stagingBackupFileName())
+            for (targetName in candidateNames) {
+                for (queryUri in volumeUris) {
+                    try {
+                        contentResolver.query(queryUri, projection, selection, selectionArgs, "${MediaStore.MediaColumns.DATE_MODIFIED} DESC")?.use { cursor ->
+                            val relPathIdx = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                            val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                            while (cursor.moveToNext()) {
+                                val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "" else ""
+                                if (name != targetName) continue
+                                val relPath = if (relPathIdx >= 0) cursor.getString(relPathIdx) ?: "" else ""
+                                if (relPath.contains(APP_DOCS_SUBDIR, ignoreCase = true) || relPath.contains("Documents", ignoreCase = true)) {
+                                    val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
+                                    val size = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE))
+                                    val fileUri = Uri.withAppendedPath(queryUri, id.toString())
+                                    try {
+                                        val stream = contentResolver.openInputStream(fileUri)
+                                        if (stream != null) {
+                                            Log.i(TAG, "[openBackupInputStream] Opened backup via MediaStore URI ($targetName): $fileUri")
+                                            return Triple(stream, size, fileUri.toString())
+                                        }
+                                    } catch (se: Exception) {
+                                        Log.w(TAG, "[openBackupInputStream] MediaStore openInputStream failed for $fileUri: ${se.message}")
                                     }
-                                } catch (se: Exception) {
-                                    Log.w(TAG, "[openBackupInputStream] MediaStore openInputStream failed for $fileUri: ${se.message}")
                                 }
                             }
                         }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "[openBackupInputStream] MediaStore query failed on $queryUri: ${e.message}")
                     }
-                } catch (e: Exception) {
-                    Log.w(TAG, "[openBackupInputStream] MediaStore query failed on $queryUri: ${e.message}")
                 }
             }
         }
@@ -339,22 +346,26 @@ class LocalBackupManager(private val context: Context) {
             historyArray.put(hJson)
         }
 
-        // SharedPreferences settings
+        // SharedPreferences settings (strictly excluding any credential/token keys)
         val prefs = context.getSharedPreferences("aura_player_prefs", Context.MODE_PRIVATE)
         val prefsJson = JSONObject()
         prefs.all.forEach { (k, v) ->
-            if (v != null) prefsJson.put(k, v)
+            if (v != null && !isSensitivePreferenceKey(k)) {
+                prefsJson.put(k, v)
+            }
         }
 
         // Parse any additional client settings passed from React Native (e.g., Zustand store states)
         val mergedSettings = if (!clientSettingsJson.isNullOrBlank()) {
             try {
                 val clientObj = JSONObject(clientSettingsJson)
-                // Merge prefs
+                // Merge prefs (defensively skipping credential/token keys)
                 val keys = clientObj.keys()
                 while (keys.hasNext()) {
                     val k = keys.next()
-                    prefsJson.put(k, clientObj.get(k))
+                    if (!isSensitivePreferenceKey(k)) {
+                        prefsJson.put(k, clientObj.get(k))
+                    }
                 }
                 prefsJson
             } catch (_: Exception) {
@@ -367,6 +378,8 @@ class LocalBackupManager(private val context: Context) {
         val clientPayloadObj = if (!clientSettingsJson.isNullOrBlank()) {
             try { JSONObject(clientSettingsJson) } catch (_: Exception) { null }
         } else null
+        val likedIdsCount = clientPayloadObj?.optJSONObject("likedTrackIds")?.length() ?: 0
+        val effectiveSongCount = maxOf(tracks.size, likedIdsCount)
 
         // 2. Assemble Data Object
         val dataObject = JSONObject().apply {
@@ -407,7 +420,7 @@ class LocalBackupManager(private val context: Context) {
             exportedAt = exportedAt,
             timestamp = System.currentTimeMillis(),
             appVersion = appVersion,
-            songCount = tracks.size,
+            songCount = effectiveSongCount,
             playlistCount = playlists.size,
             historyCount = historyEntries.size,
             hasSettings = true,
@@ -416,76 +429,162 @@ class LocalBackupManager(private val context: Context) {
         )
     }
 
+    private fun isSensitivePreferenceKey(key: String): Boolean {
+        val normalized = key.lowercase(Locale.US)
+        return normalized.contains("token") ||
+            normalized.contains("secret") ||
+            normalized.contains("password") ||
+            normalized.contains("cookie") ||
+            normalized.contains("credential") ||
+            normalized.contains("oauth") ||
+            normalized.contains("auth_") ||
+            normalized == "auth"
+    }
+
+    private fun stagingBackupFileName(): String {
+        val base = if (BACKUP_FILE_NAME.endsWith(".json", ignoreCase = true)) {
+            BACKUP_FILE_NAME.dropLast(5)
+        } else {
+            BACKUP_FILE_NAME
+        }
+        return "$base.staging.json"
+    }
+
+    private fun findMediaStoreUris(displayName: String): List<Uri> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyList()
+        val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.RELATIVE_PATH)
+        val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+        val selectionArgs = arrayOf(displayName, "%$APP_DOCS_SUBDIR%")
+        val queryUri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val result = mutableListOf<Uri>()
+        contentResolver.query(queryUri, projection, selection, selectionArgs, "${MediaStore.MediaColumns.DATE_MODIFIED} DESC")?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
+                result.add(Uri.withAppendedPath(queryUri, id.toString()))
+            }
+        }
+        return result
+    }
+
     /**
-     * Atomically writes payload to Documents/AuraMusic/backup.json via MediaStore or File.
+     * Atomically writes payload to Documents/AuraMusic/backup.json via staged MediaStore or temp File,
+     * preserving the previous valid backup if writing or verification is interrupted.
      */
     private fun writePayloadToDocuments(payloadBytes: ByteArray) {
+        if (payloadBytes.isEmpty()) {
+            error("Refusing to write empty backup payload")
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val relativePath = "${Environment.DIRECTORY_DOCUMENTS}/$APP_DOCS_SUBDIR/"
-
-            // Check if existing file exists to overwrite or update
-            val projection = arrayOf(MediaStore.MediaColumns._ID)
-            val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
-            val selectionArgs = arrayOf(BACKUP_FILE_NAME, "%$APP_DOCS_SUBDIR%")
             val queryUri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val stagingName = stagingBackupFileName()
 
-            var existingUri: Uri? = null
-            contentResolver.query(queryUri, projection, selection, selectionArgs, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
-                    existingUri = Uri.withAppendedPath(queryUri, id.toString())
-                }
+            // Remove any leftover interrupted staging files before creating a fresh one.
+            findMediaStoreUris(stagingName).forEach { staleUri ->
+                try {
+                    contentResolver.delete(staleUri, null, null)
+                } catch (_: Exception) {}
             }
 
-            if (existingUri != null) {
-                // Overwrite existing content
-                contentResolver.openOutputStream(existingUri!!, "wt")?.use { output ->
+            val existingUris = findMediaStoreUris(BACKUP_FILE_NAME)
+            val contentValues = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, stagingName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+
+            val stagingUri = contentResolver.insert(queryUri, contentValues)
+                ?: error("Failed to create MediaStore staging entry in Documents/$APP_DOCS_SUBDIR")
+
+            try {
+                contentResolver.openOutputStream(stagingUri, "w")?.use { output ->
                     output.write(payloadBytes)
                     output.flush()
-                } ?: error("Failed to open output stream for existing backup URI")
-                Log.i(TAG, "[writePayloadToDocuments] Overwrote existing backup MediaStore file: $existingUri")
-            } else {
-                // Create new MediaStore entry
-                val contentValues = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, BACKUP_FILE_NAME)
-                    put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    if (output is FileOutputStream) {
+                        output.fd.sync()
+                    }
+                } ?: error("Failed to open output stream for staging backup URI")
+
+                val verifiedSize = contentResolver.openInputStream(stagingUri)?.use { input ->
+                    val bytes = input.readBytes()
+                    if (bytes.size != payloadBytes.size) {
+                        error("Staging backup size mismatch: expected=${payloadBytes.size}, actual=${bytes.size}")
+                    }
+                    bytes.size
+                } ?: error("Failed to verify staged backup readability")
+
+                // Delete previous backups ONLY after staging file is 100% written, synced, and verified.
+                existingUris.forEach { oldUri ->
+                    try {
+                        contentResolver.delete(oldUri, null, null)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "[writePayloadToDocuments] Failed deleting previous URI $oldUri: ${e.message}")
+                    }
                 }
 
-                val newUri = contentResolver.insert(queryUri, contentValues)
-                    ?: error("Failed to create MediaStore entry in Documents/$APP_DOCS_SUBDIR")
+                val publishValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, BACKUP_FILE_NAME)
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                val updatedRows = contentResolver.update(stagingUri, publishValues, null, null)
+                if (updatedRows <= 0) {
+                    val finalizeOnly = ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    contentResolver.update(stagingUri, finalizeOnly, null, null)
+                    error("Failed to promote staged backup $stagingUri to $BACKUP_FILE_NAME")
+                }
 
-                contentResolver.openOutputStream(newUri, "w")?.use { output ->
-                    output.write(payloadBytes)
-                    output.flush()
-                } ?: error("Failed to write data to newly created backup URI")
-
-                contentValues.clear()
-                contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                contentResolver.update(newUri, contentValues, null, null)
-                Log.i(TAG, "[writePayloadToDocuments] Created new backup MediaStore file: $newUri")
+                Log.i(TAG, "[writePayloadToDocuments] Atomically committed staged backup ($verifiedSize bytes): $stagingUri")
+            } catch (e: Exception) {
+                try {
+                    contentResolver.delete(stagingUri, null, null)
+                } catch (_: Exception) {}
+                throw e
             }
         } else {
-            // Direct File write for older Android versions
+            // Direct atomic temp-file swap for older Android versions
             val docsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
             val auraDir = File(docsDir, APP_DOCS_SUBDIR)
             if (!auraDir.exists()) auraDir.mkdirs()
 
             val tempFile = File(auraDir, "$BACKUP_FILE_NAME.tmp")
             val targetFile = File(auraDir, BACKUP_FILE_NAME)
+            val backupCopy = File(auraDir, "$BACKUP_FILE_NAME.bak")
 
-            FileOutputStream(tempFile).use { fos ->
-                fos.write(payloadBytes)
-                fos.flush()
-            }
+            try {
+                FileOutputStream(tempFile).use { fos ->
+                    fos.write(payloadBytes)
+                    fos.flush()
+                    fos.fd.sync()
+                }
+                if (tempFile.length() != payloadBytes.size.toLong()) {
+                    error("Staged backup file size mismatch: expected=${payloadBytes.size}, actual=${tempFile.length()}")
+                }
 
-            if (targetFile.exists()) targetFile.delete()
-            if (!tempFile.renameTo(targetFile)) {
-                tempFile.copyTo(targetFile, overwrite = true)
-                tempFile.delete()
+                if (!tempFile.renameTo(targetFile)) {
+                    if (targetFile.exists()) {
+                        targetFile.copyTo(backupCopy, overwrite = true)
+                    }
+                    try {
+                        tempFile.copyTo(targetFile, overwrite = true)
+                        tempFile.delete()
+                        if (backupCopy.exists()) backupCopy.delete()
+                    } catch (copyErr: Exception) {
+                        if (backupCopy.exists()) {
+                            backupCopy.copyTo(targetFile, overwrite = true)
+                            backupCopy.delete()
+                        }
+                        throw copyErr
+                    }
+                }
+                Log.i(TAG, "[writePayloadToDocuments] Atomically wrote backup file directly to ${targetFile.absolutePath}")
+            } catch (e: Exception) {
+                if (tempFile.exists()) tempFile.delete()
+                throw e
             }
-            Log.i(TAG, "[writePayloadToDocuments] Wrote backup file directly to ${targetFile.absolutePath}")
         }
     }
 

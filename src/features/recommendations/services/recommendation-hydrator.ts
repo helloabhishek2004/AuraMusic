@@ -3,6 +3,7 @@ import { PlayerTrack } from '../../player/types/player';
 import { musicService } from '../../../services/api/music';
 import { catalogTracks } from '../../../data/music-catalog';
 import { useAnalyticsStore, splitArtistNames } from '../../analytics/store/analytics.store';
+import { isMusicOnlyCandidate } from '../utils/music-only-filter';
 
 /**
  * Parses duration string to seconds
@@ -41,6 +42,7 @@ export function applyDiversityFilter(tracks: any[], targetSize: number = 25): Pl
 
   for (const item of tracks) {
     if (selectedTracks.length >= targetSize) break;
+    if (!isMusicOnlyCandidate(item)) continue;
 
     const trackId = item.id || item.videoId;
     if (!trackId || seenIds.has(trackId)) continue;

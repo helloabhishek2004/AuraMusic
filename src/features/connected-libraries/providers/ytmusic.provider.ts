@@ -84,7 +84,21 @@ export class YouTubeMusicProvider implements ConnectedLibraryProvider {
     if (res.isAuthExpired) {
       throw new Error('AUTH_EXPIRED');
     }
+    if (res.error && res.tracks.length === 0) {
+      throw new Error(res.error);
+    }
     return res.tracks;
+  }
+
+  async fetchLikedCollection(): Promise<ConnectedPlaylist | null> {
+    const res = await YouTubeApiService.fetchLikedCollection();
+    if (res.isAuthExpired) {
+      throw new Error('AUTH_EXPIRED');
+    }
+    if (res.error && !res.playlist) {
+      throw new Error(res.error);
+    }
+    return res.playlist;
   }
 
   async syncLibrary(): Promise<ConnectedPlaylist[]> {

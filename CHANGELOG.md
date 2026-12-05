@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [Unreleased]
+
+## [5.0.0] - 2026-12-06
+
+### Production candidate
+
+- **Liked Music** shows tracks YouTube categorizes as Music from the connected account’s YouTube and YouTube Music likes. The filter also applies on refresh and removes regular videos from previously saved likes.
+- Home album and playlist details render cached or seeded tracks while revalidating stale collections. Pull to refresh requests live results. Empty responses preserve the last playable list, and unavailable collections offer a retry.
+- Native collection browse follows continuation pages with a bounded loop, ignores duplicate video IDs, and preserves media-type metadata for the music-only filter. Home quick play opens the collection retry path when hydration returns no playable tracks.
+- Added regression coverage for old cache entries, offline fallback, rejected non-music tracks, and YouTube OAuth token invalidation and retry.
+
+### Added
+
+- **V5 Phase 3, native sleep timer & screen-off.** Implement a native-owned Sleep Timer in `AuraPlayer.kt` and `AuraPlayerModule.kt` (`5`, `15`, `30`, `45`, `60` min presets, `-`/`+`/numeric custom minutes, `End of Track` with repeat/AOT deferral, `1500ms` volume fade-out pausing once and restoring volume for manual resume, restart persistence in `aura_sleep_timer` prefs, and optional `AuraDeviceAdminReceiver` screen lock on expiry), surfaced via `sleep-timer.store.ts`, `MoreMenuSurface`, an active control chip, and `SleepTimerSheet.tsx`.
+- **V5 Phase 4, Connected Apps Liked Music.** Add `fetchLikedCollection()` (with `/videos?myRating=like` fallback in `YouTubeApiService` and `GoogleAuthService.verifyYouTubeScope` for accounts without a personal YouTube channel) and multi-page `fetchPlaylistTracks` availability checks (`youtube.readonly`), add `likedCollection` to `YouTubeMusicProvider` and `ConnectedLibrariesStore`, wire `Liked Music` and **User Playlists** in `app/connected_apps.tsx`, `ConnectedLibrariesSection.tsx`, `app/playlist/[id].tsx`, and `YouTubeLibrarySection` inside `app/(tabs)/library.tsx`, and include `likedCollection` in `YouTubeDataCleanupService` expiry/disconnect purges.
+- **V5 Phase 5–6, pure-black transparent splash reveal & dynamic music-only Home.** Set `windowSplashScreenIconBackgroundColor` to `@android:color/transparent` on `#000000` (`styles.xml`, `colors.xml`) paired with an SVG radial feather glow (`AnimatedSplashReveal.tsx`) so only one transparent white icon appears and fades into Home without any dark backing circle; add Liquid Glass `HomeSkeleton.tsx`, strictly music-only personalized Home categories (`home-categories.service.ts`), two-phase non-blocking `recommendations.store.ts`, virtualized Home `FlashList` (`app/(tabs)/index.tsx`), and playlist seed metadata lookup (`app/playlist/[id].tsx`).
+
+### Removed
+
+- **Gemini AI & OS voice assistant integrations.** Removed `src/features/gemini-assistant/`, `AuraSpeechModule.kt`, `shortcuts.xml`, `MEDIA_PLAY_FROM_SEARCH` handlers, and all in-app/OS voice assistant triggers across TypeScript, Kotlin, and XML.
+
+### Fixed
+
+- **V5 Phase 5, player scrubber, download animation & Local Library polish.** Added optimistic seek-lock in `PlayerOverlay.tsx` so progress scrubbing never snaps back before native ExoPlayer seeks complete; replaced jittery `DownloadButton` progress ring steps with monotonic spring smoothing; added muted dark obsidian geometric fallback artwork (`AuraArtwork`); expanded the initial permission & empty-grant modals and filtered audio-file-URI artwork paths in `app/local_library.tsx` and `local-music.service.ts`.
+- **V5 Phase 1, Android resume.** Reapply the preferred display mode only when it changes, defer stale recommendation refreshes until the app is idle, and avoid player store writes for progress-only events.
+- **V5 Phase 1, download screens.** Virtualize the detailed queue, limit progress updates to the affected row, and stop repeating row and placeholder animations when their components unmount.
+- **V5 Phase 2, cached playback.** Verify readable byte-span completeness and representation quality (`playerCacheMeta`) before playing `playerCache` or completed downloads offline without resolving a stream URL; pass local `file://`/`content://` URIs cleanly and fall back safely to online resolution when partial/evicted entries are encountered online.
+- **V5 Phase 2, download throughput & batch reliability.** Deduplicate concurrent stream resolution (`resolveStreamDeduplicated`), keep bounded 1 MB Googlevideo chunks with resolved `User-Agent` propagation and `cacheWriteDataSinkFactory(null)` on `playerCache` reads, share `UnifiedStreamResolver.getInstance`, eliminate the `QUEUED` -> duplicate `START` loop, add `O(N)` batch enqueue (`enqueueDownloads`), resume native `DownloadManager` on process restart when persisted `QUEUED`/`RESTARTING` entries exist (`ensureDownloadServiceActive`), bound transient retries with offline deferral, and hydrate `Downloads` / `DownloadQueue` consistently on restart.
+- **V5 Phase 2, notification parity.** Align `AuraDownloadService` foreground notification titles (`Waiting for Wi-Fi`, `Waiting for network`, `Downloads paused`, `Downloading N tracks • X%`, `Preparing`), throttle 500ms progress updates with smoothed speed/ETA, fix positive terminal notification IDs, and guard missing `POST_NOTIFICATIONS` permission safely.
+- **V5 Phase 3, Now Playing transitions & Local Library polish.** Drive Now Playing artwork, backdrop, metadata (`confirmedTrack` / `confirmedTransitionSeq`), and progress resets from native confirmation (`PlaybackController`), guard stale `PLAY_STARTED` events, eliminate key-based `Image` unmounting with `NowPlayingArtworkStage` / `NowPlayingBackdropStage`, synchronize card/backdrop/metadata swipe gestures (`SWIPE_STRIDE`), suppress fallback glyphs (`hideFallbackGlyph`) on backdrop layers, remove the buffering pill, and upgrade `app/local_library.tsx` pre-permission and permission-denied Liquid Glass surfaces/modals (`flex: 0` sizing fix + Settings link).
+- **V5 Phase 4, dependable automatic local backup.** Gate `LocalBackupService` subscriptions behind Zustand `persist` hydration barriers, coalesce debounced store/AppState exports through a serialized single-flight queue that captures mid-write changes with a trailing export instead of dropping concurrent writes, strip sensitive token keys from both JS client payloads and Kotlin `aura_player_prefs` dumps, replace destructive `"wt"` MediaStore overwrites in `LocalBackupManager.kt` with `.staging.json` `IS_PENDING` staged commits (plus `<Q` atomic temp-file swap) to preserve the prior valid backup on interruption, and surface live `lastLocalBackupAt` / status updates in `app/(tabs)/settings.tsx`. Suspend automatic exports until setup or restore is complete to preserve the previous installation’s backup.
+
+The QA build retained version `3.1.0` and Android version code `5`. See the [engineering ledger](MEMORY.md#39-v5-phase-1-android-resume-and-download-screens), [Phase 2 entry](MEMORY.md#310-v5-phase-2-cached-playback-and-download-reliability), [Phase 3 entry](MEMORY.md#311-v5-phase-3-now-playing-transitions-and-sleep-timer), [Phase 4 entry](MEMORY.md#312-v5-phase-4-youtube-likes-and-automatic-local-backup-pc-verified-device-qa-pending), [voice removal entry](MEMORY.md#313-gemini-ai-and-voice-assistant-removal), and [splash/home/YouTube entry](MEMORY.md#314-pure-black-splash-dynamic-home-categories-and-youtube-library-integration) for details.
+
+---
+
 ## [3.1.0] - 2026-10-18
 
 ### The Autonomous Resilience & Daily Evolution Release

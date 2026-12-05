@@ -147,27 +147,19 @@ NOT like a CRUD music app.
 
 ## Playback
 
-Current:
-
-* Expo AV
-
-Migration Path:
-
-* react-native-track-player
-* Media3 integration later
+* Kotlin Android core with AndroidX Media3 and ExoPlayer.
+* React Native subscribes to playback state from the native bridge.
 
 ## Persistence
 
-* AsyncStorage
-* SQLite (planned)
-* Scoped Storage Android APIs
+* Room SQLite for playlists, history, and native lyrics cache.
+* AsyncStorage for app settings and persisted UI state.
+* Android scoped storage for user-visible local backups.
 
-## Backend (Planned)
+## Backend
 
-* FastAPI
-* ytmusicapi
-* Last.fm integration
-* Jamendo/FMA integration
+* The Android runtime handles music discovery, playback, and lyrics on device.
+* The historical FastAPI service lives in the backend/ directory.
 
 ## Forbidden Stack Replacements
 
@@ -189,23 +181,21 @@ DO NOT introduce:
   /(tabs)
   /album
   /artist
-  now_playing.tsx
+  downloads.tsx
+  download-queue.tsx
 
 /src
-  /components
+  /components  # Shared UI and PlayerOverlay.tsx
   /design
   /services
-  /stores
   /hooks
   /utils
-  /features
+  /features    # Feature-owned stores and services
   /types
   /constants
-  /lib
 
-/components
-/constants
-/hooks
+/android/app/src/main/java
+/website
 ```
 
 ---
@@ -606,19 +596,11 @@ NEVER:
 
 ---
 
-# 16. KNOWN CURRENT ISSUES
+# 16. CURRENT PROJECT STATUS
 
-| Area        | Issue                          |
-| ----------- | ------------------------------ |
-| Home        | Card alignment inconsistencies |
-| Now Playing | Static progress state          |
-| Playback    | Volume sync incomplete         |
-| Navigation  | Android back behavior unstable |
-| Downloads   | UI only                        |
-| Library     | Local scan not integrated      |
-| Performance | Frame drops during transitions |
+Use [CONTEXT.md](CONTEXT.md) for runtime ownership, the [Unreleased changelog](CHANGELOG.md#unreleased) for changes in development, and the [engineering ledger](MEMORY.md#39-v5-phase-1-android-resume-and-download-screens) for QA results. The native Android core owns playback progress and downloads. Local music scanning has an active app route.
 
-Claude Code should prioritize fixing root causes instead of cosmetic patches.
+Use the lock/unlock and active-transfer checks in [CONTRIBUTING.md](CONTRIBUTING.md#5-testing-expectations) for changes to these flows.
 
 ---
 

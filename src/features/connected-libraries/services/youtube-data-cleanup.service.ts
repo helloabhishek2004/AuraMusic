@@ -35,9 +35,12 @@ export class YouTubeDataCleanupService {
       const { useConnectedLibrariesStore } = require('../store/connected-libraries.store');
       const store = useConnectedLibrariesStore.getState();
 
-      // Collect known YouTube playlist IDs before clearing state
+      // Collect known YouTube playlist IDs (including Liked collection) before clearing state
       const ytPlaylistIds = new Set<string>();
       const ytService = store.services?.ytmusic;
+      if (ytService?.likedCollection?.externalId) {
+        ytPlaylistIds.add(ytService.likedCollection.externalId);
+      }
       if (ytService?.playlists && Array.isArray(ytService.playlists)) {
         for (const pl of ytService.playlists) {
           if (pl.externalId) {
@@ -58,6 +61,7 @@ export class YouTubeDataCleanupService {
             status: targetStatus,
             displayName: state.services?.ytmusic?.displayName || 'YouTube Music',
             playlists: [],
+            likedCollection: null,
             lastSyncedAt: undefined,
             accountName: undefined,
             error: error !== undefined ? error : undefined,
@@ -242,9 +246,9 @@ export class YouTubeDataCleanupService {
         }
       }
 
-      // 2. Prune playlist summaries from services.ytmusic.playlists (>30 days)
+      // 2. Prune playlist summaries and liked collection from services.ytmusic (>30 days)
       const ytService = store.services?.ytmusic;
-      if (ytService && ytService.playlists && ytService.playlists.length > 0) {
+      if (ytService && ((ytService.playlists && ytService.playlists.length > 0) || ytService.likedCollection)) {
         const lastSyncedAt = ytService.lastSyncedAt || 0;
         if (lastSyncedAt > 0 && now - lastSyncedAt >= YOUTUBE_API_DATA_MAX_CACHE_TTL_MS) {
           useConnectedLibrariesStore.setState((state: any) => ({
@@ -253,16 +257,17 @@ export class YouTubeDataCleanupService {
               ytmusic: {
                 ...state.services?.ytmusic,
                 playlists: [],
+                likedCollection: null,
                 lastSyncedAt: undefined,
               },
             },
           }));
           if (__DEV__) {
             console.log(
-              `[YouTubeDataCleanup] Pruned ${ytService.playlists.length} expired YouTube playlist summaries (>30 days)`
+              `[YouTubeDataCleanup] Pruned ${ytService.playlists?.length || 0} expired YouTube playlist summaries and likes (>30 days)`
             );
           }
-          prunedCount += ytService.playlists.length;
+          prunedCount += (ytService.playlists?.length || 0) + (ytService.likedCollection ? 1 : 0);
         }
       }
 

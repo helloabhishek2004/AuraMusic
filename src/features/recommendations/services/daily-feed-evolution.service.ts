@@ -39,6 +39,11 @@ import {
 } from './recommendation-engine';
 import { resolveArtwork, hashString } from '../../player/utils/artwork-resolver';
 import { DISCOVERY_CATALOGUE, DiscoveryPoolItem, TrendingSeed } from '../store/recommendations.store';
+import {
+  isMusicOnlyCandidate,
+  isStaticDefaultArtwork,
+  pickDynamicSeedArtwork,
+} from '../utils/music-only-filter';
 
 export interface DailyEvolutionContext {
   dateString: string; // "YYYY-MM-DD"
@@ -154,7 +159,7 @@ export class DailyFeedEvolutionService {
     for (const [id, isLiked] of Object.entries(likedTrackIds)) {
       if (!isLiked) continue;
       const meta = likedMetadata[id];
-      if (meta && meta.title) {
+      if (meta && meta.title && isMusicOnlyCandidate(meta)) {
         const artist = meta.artist || 'Unknown Artist';
         likedTracks.push({
           id,
@@ -171,6 +176,66 @@ export class DailyFeedEvolutionService {
         const normArtist = artist.toLowerCase().trim();
         likedArtistCounts.set(normArtist, (likedArtistCounts.get(normArtist) || 0) + 1);
       }
+    }
+
+    // 1b. Real user library & connected YouTube likes pool (enables rich dynamic mixes & thumbnails even offline or early usage)
+    const libraryPool: PlayerTrack[] = [];
+    const libraryArtistBoosts = new Map<string, number>();
+    const seenLibIds = new Set<string>(likedTracks.map((t) => t.id));
+
+    try {
+      const { useConnectedLibrariesStore } = require('../../connected-libraries/store/connected-libraries.store');
+      const ytTracks = useConnectedLibrariesStore.getState()?.services?.ytmusic?.likedCollection?.tracks || [];
+      for (const yt of ytTracks) {
+        const mapped: PlayerTrack = {
+          id: yt.externalId || yt.id,
+          title: yt.title,
+          artist: yt.artist || 'Unknown Artist',
+          art: yt.artworkUrl || yt.art || '',
+          duration: yt.durationMs ? Math.round(yt.durationMs / 1000) : 240,
+          url: '',
+          source: 'ytmusic' as any,
+        };
+        if (mapped.id && !seenLibIds.has(mapped.id) && isMusicOnlyCandidate(mapped)) {
+          seenLibIds.add(mapped.id);
+          libraryPool.push(mapped);
+          const cleanArtist = mapped.artist.toLowerCase().trim();
+          if (cleanArtist && cleanArtist !== 'unknown artist') {
+            libraryArtistBoosts.set(cleanArtist, (libraryArtistBoosts.get(cleanArtist) || 0) + 4);
+          }
+        }
+      }
+    } catch {
+      // ignore if connected libraries unavailable
+    }
+
+    try {
+      const { useDownloadStore } = require('../../download/store/download.store');
+      const downloadedMap = useDownloadStore.getState()?.downloadedTracks || {};
+      for (const d of Object.values(downloadedMap) as any[]) {
+        if (!d?.id || seenLibIds.has(d.id)) continue;
+        const mapped: PlayerTrack = {
+          id: d.id,
+          title: d.title,
+          artist: d.artist || 'Unknown Artist',
+          art: d.localArtPath || d.art || d.artwork || '',
+          duration: d.duration || 240,
+          url: d.localUri || d.url || '',
+          album: d.album,
+          source: 'local' as any,
+          isLocal: true,
+        };
+        if (isMusicOnlyCandidate(mapped)) {
+          seenLibIds.add(mapped.id);
+          libraryPool.push(mapped);
+          const cleanArtist = mapped.artist.toLowerCase().trim();
+          if (cleanArtist && cleanArtist !== 'unknown artist') {
+            libraryArtistBoosts.set(cleanArtist, (libraryArtistBoosts.get(cleanArtist) || 0) + 3);
+          }
+        }
+      }
+    } catch {
+      // ignore if downloads unavailable
     }
 
     // 2. Identify suppressed tracks (Skips & Dislikes)
@@ -244,9 +309,28 @@ export class DailyFeedEvolutionService {
       }
     }
 
+    // Apply Connected Libraries / Local Downloads Boost
+    for (const [normArtist, pts] of libraryArtistBoosts.entries()) {
+      const existing = boostedArtistAffinities[normArtist];
+      if (existing) {
+        existing.score += Math.min(24, pts);
+      } else {
+        boostedArtistAffinities[normArtist] = {
+          playCount: 1,
+          completionCount: 1,
+          skipCount: 0,
+          totalListenMs: 180000,
+          score: Math.min(24, pts),
+        };
+      }
+    }
+
+    const filteredHistory = history.filter(isMusicOnlyCandidate);
+
     return {
-      history,
+      history: filteredHistory,
       likedTracks,
+      libraryPool,
       suppressedTrackIds,
       suppressedArtists,
       recentlyPlayedIds,
@@ -265,10 +349,12 @@ export class DailyFeedEvolutionService {
     context: DailyEvolutionContext,
     signals: ReturnType<typeof DailyFeedEvolutionService.collectPersonalizedSignals>,
     clusters: TasteCluster[],
-    globalSeenTrackIds: Set<string>
+    globalSeenTrackIds: Set<string>,
+    rotationOffset: number = 0,
+    previousImage: string | null = null
   ): RecommendationSeed {
     const { dayOfWeek, hour, daySeed } = context;
-    const { history, likedTracks, boostedArtistAffinities, suppressedTrackIds, artistCache } = signals;
+    const { history, likedTracks, libraryPool = [], suppressedTrackIds, artistCache } = signals;
 
     const theme = DAY_THEMES[dayOfWeek] || DAY_THEMES[1];
     const isLateNight = hour >= 22 || hour < 4;
@@ -276,21 +362,21 @@ export class DailyFeedEvolutionService {
     const topCluster = clusters[0];
     const topArtist = topCluster?.artists?.[0] || 'You';
 
-    // 1. Build high-affinity candidate track pool
+    // 1. Build high-affinity music-only candidate track pool
     const candidateTracks: PlayerTrack[] = [];
     const candidateTrackIds = new Set<string>();
 
-    // Add liked tracks matching top cluster or general liked tracks
+    // Add liked tracks first
     for (const lt of likedTracks) {
-      if (suppressedTrackIds.has(lt.id) || candidateTrackIds.has(lt.id)) continue;
+      if (suppressedTrackIds.has(lt.id) || candidateTrackIds.has(lt.id) || !isMusicOnlyCandidate(lt)) continue;
       candidateTracks.push(lt);
       candidateTrackIds.add(lt.id);
     }
 
     // Add high-completion history tracks
     for (const h of history) {
-      if (suppressedTrackIds.has(h.id) || candidateTrackIds.has(h.id)) continue;
-      if (h.completionRatio >= 0.8 || !h.skipped) {
+      if (suppressedTrackIds.has(h.id) || candidateTrackIds.has(h.id) || !isMusicOnlyCandidate(h)) continue;
+      if (h.completionRatio >= 0.75 || !h.skipped) {
         candidateTracks.push({
           id: h.id,
           title: h.title,
@@ -305,10 +391,17 @@ export class DailyFeedEvolutionService {
       }
     }
 
+    // Supplement with libraryPool (connected YouTube likes / offline downloads)
+    for (const libTrack of libraryPool) {
+      if (suppressedTrackIds.has(libTrack.id) || candidateTrackIds.has(libTrack.id) || !isMusicOnlyCandidate(libTrack)) continue;
+      candidateTracks.push(libTrack);
+      candidateTrackIds.add(libTrack.id);
+    }
+
     // Fallback to catalog if sparse
     if (candidateTracks.length < 10) {
       for (const t of catalogTracks) {
-        if (!candidateTrackIds.has(t.id)) {
+        if (!candidateTrackIds.has(t.id) && isMusicOnlyCandidate(t)) {
           candidateTracks.push({
             id: t.id,
             title: t.title,
@@ -323,14 +416,14 @@ export class DailyFeedEvolutionService {
       }
     }
 
-    // 2. Deterministic Daily Rotation: rotate candidates by day seed
-    const rotationOffset = candidateTracks.length > 0 ? daySeed % candidateTracks.length : 0;
+    // 2. Dynamic Deterministic Rotation: rotate candidates by daySeed + rotationOffset
+    const rotationStep = daySeed + rotationOffset * 3;
+    const startIdx = candidateTracks.length > 0 ? Math.abs(rotationStep) % candidateTracks.length : 0;
     const rotated = [
-      ...candidateTracks.slice(rotationOffset),
-      ...candidateTracks.slice(0, rotationOffset),
+      ...candidateTracks.slice(startIdx),
+      ...candidateTracks.slice(0, startIdx),
     ];
 
-    // Filter out already globally consumed tracks where possible, while keeping at least 15 tracks
     const heroTracks: PlayerTrack[] = [];
     for (const t of rotated) {
       if (heroTracks.length >= 20) break;
@@ -347,9 +440,13 @@ export class DailyFeedEvolutionService {
       : theme.subtitleTemplate(topArtist);
 
     const coverArt =
-      separatedTracks[0]?.art ||
-      artistCache?.[topArtist]?.image ||
-      `aura://generated?name=${encodeURIComponent(heroTitle)}&type=playlist`;
+      pickDynamicSeedArtwork({
+        tracks: separatedTracks,
+        fallbackUrls: [artistCache?.[topArtist]?.image],
+        rotationSeed: rotationStep,
+        previousImage,
+        size: 'album',
+      }) || `aura://generated?name=${encodeURIComponent(heroTitle)}&type=playlist`;
 
     return {
       type: 'playlist',
@@ -359,7 +456,7 @@ export class DailyFeedEvolutionService {
       score: 10.0,
       reason: heroSubtitle,
       confidence: 99,
-      seedArtists: topCluster?.artists || [topArtist],
+      seedArtists: topCluster?.artists || (topArtist !== 'You' ? [topArtist] : []),
       trackIds: separatedTracks.map(t => t.id),
       tracks: separatedTracks,
       heroTag,
@@ -373,12 +470,15 @@ export class DailyFeedEvolutionService {
     context: DailyEvolutionContext,
     signals: ReturnType<typeof DailyFeedEvolutionService.collectPersonalizedSignals>,
     clusters: TasteCluster[],
-    globalSeenTrackIds: Set<string>
+    globalSeenTrackIds: Set<string>,
+    rotationOffset: number = 0,
+    previousImages: Record<string, string> = {}
   ): RecommendationSeed[] {
     const { daySeed } = context;
     const {
       history,
       likedTracks,
+      libraryPool = [],
       suppressedTrackIds,
       recentlyPlayedIds,
       artistCache,
@@ -395,7 +495,7 @@ export class DailyFeedEvolutionService {
       let isLanguageSpotlight = false;
       let spotlightLangName = '';
       if (mixIndex === 1 && preferredLanguages.length > 0) {
-        const langIndex = daySeed % preferredLanguages.length;
+        const langIndex = (daySeed + rotationOffset) % preferredLanguages.length;
         const selectedLangId = preferredLanguages[langIndex];
         const langMeta = MUSIC_LANGUAGES.find(l => l.id.toLowerCase() === selectedLangId.toLowerCase());
         if (langMeta) {
@@ -410,9 +510,9 @@ export class DailyFeedEvolutionService {
 
       // 1. Liked tracks matching cluster artists
       for (const lt of likedTracks) {
-        if (suppressedTrackIds.has(lt.id) || seenInMix.has(lt.id)) continue;
+        if (suppressedTrackIds.has(lt.id) || seenInMix.has(lt.id) || !isMusicOnlyCandidate(lt)) continue;
         const normArtist = lt.artist.toLowerCase().trim();
-        if (clusterArtists.has(normArtist)) {
+        if (clusterArtists.size === 0 || clusterArtists.has(normArtist)) {
           pool.push(lt);
           seenInMix.add(lt.id);
         }
@@ -420,12 +520,11 @@ export class DailyFeedEvolutionService {
 
       // 2. History tracks matching cluster artists
       for (const h of history) {
-        if (suppressedTrackIds.has(h.id) || seenInMix.has(h.id)) continue;
+        if (suppressedTrackIds.has(h.id) || seenInMix.has(h.id) || !isMusicOnlyCandidate(h)) continue;
         const names = splitArtistNames(h.artist).map(s => s.toLowerCase().trim());
-        if (names.some(n => clusterArtists.has(n))) {
-          // De-prioritize recently played in the last 8 hours to avoid re-repetition
+        if (clusterArtists.size === 0 || names.some(n => clusterArtists.has(n))) {
           const isFresh = !recentlyPlayedIds.has(h.id);
-          if (isFresh || pool.length < 8) {
+          if (isFresh || pool.length < 10) {
             pool.push({
               id: h.id,
               title: h.title,
@@ -441,44 +540,53 @@ export class DailyFeedEvolutionService {
         }
       }
 
-      // 3. Fallback matching catalog tracks
-      for (const ct of catalogTracks) {
-        if (seenInMix.has(ct.id)) continue;
-        const normArtist = ct.artist.toLowerCase().trim();
-        if (clusterArtists.has(normArtist)) {
-          pool.push({
-            id: ct.id,
-            title: ct.title,
-            artist: ct.artist,
-            art: ct.art,
-            duration: ct.durationSec || 240,
-            url: '',
-            source: 'local' as any,
-          });
-          seenInMix.add(ct.id);
+      // 3. Connected YouTube Likes & Downloads matching cluster or supplementing pool
+      for (const libTrack of libraryPool) {
+        if (suppressedTrackIds.has(libTrack.id) || seenInMix.has(libTrack.id)) continue;
+        const names = splitArtistNames(libTrack.artist).map(s => s.toLowerCase().trim());
+        if (clusterArtists.size === 0 || names.some(n => clusterArtists.has(n))) {
+          pool.push(libTrack);
+          seenInMix.add(libTrack.id);
         }
       }
 
-      // If pool is still small, add general liked tracks
+      // 4. Fallback matching catalog & general liked/library tracks if pool < 15
       if (pool.length < 15) {
-        for (const lt of likedTracks) {
-          if (!seenInMix.has(lt.id)) {
-            pool.push(lt);
-            seenInMix.add(lt.id);
+        for (const h of history) {
+          if (suppressedTrackIds.has(h.id) || seenInMix.has(h.id) || h.skipped) continue;
+          pool.push({
+            id: h.id,
+            title: h.title,
+            artist: h.artist,
+            art: h.art || h.artwork || h.trackSnapshot?.art || '',
+            duration: (h.durationMs ? h.durationMs / 1000 : h.duration) || 240,
+            url: h.trackSnapshot?.url || '',
+            album: h.album || h.trackSnapshot?.album,
+            source: (h.trackSnapshot?.source || 'youtube') as any,
+          });
+          seenInMix.add(h.id);
+          if (pool.length >= 20) break;
+        }
+      }
+      if (pool.length < 15) {
+        for (const extra of [...likedTracks, ...libraryPool]) {
+          if (!seenInMix.has(extra.id) && !suppressedTrackIds.has(extra.id)) {
+            pool.push(extra);
+            seenInMix.add(extra.id);
           }
+          if (pool.length >= 22) break;
         }
       }
 
-      // 4. Deterministic Daily Track Rotation:
-      // Shift tracks by (daySeed + mixIndex * 5) % pool.length so each day has a fresh order!
+      // 5. Deterministic + Interactive Rotation
+      const rotationStep = daySeed + mixIndex * 7 + rotationOffset * 5;
       let selectedTracks: PlayerTrack[] = [];
       if (pool.length > 0) {
-        const offset = (daySeed + mixIndex * 7) % pool.length;
+        const offset = Math.abs(rotationStep) % pool.length;
         const rotatedPool = [...pool.slice(offset), ...pool.slice(0, offset)];
 
         for (const t of rotatedPool) {
           if (selectedTracks.length >= 25) break;
-          // Prefer tracks not already consumed by Hero
           if (!globalSeenTrackIds.has(t.id) || selectedTracks.length < 10) {
             selectedTracks.push(t);
             globalSeenTrackIds.add(t.id);
@@ -495,7 +603,9 @@ export class DailyFeedEvolutionService {
       if (mixIndex === 0) {
         const leadArtist = cluster?.artists?.[0];
         mixTitle = leadArtist ? `Daily Mix 1 • ${leadArtist} Flow` : 'Daily Mix 1 • Heavy Rotation';
-        mixReason = `Heavy rotation tracks and your most completed favorites from ${cluster?.artists?.slice(0, 3).join(', ')}.`;
+        mixReason = cluster?.artists?.length
+          ? `Heavy rotation tracks and your most completed favorites from ${cluster.artists.slice(0, 3).join(', ')}.`
+          : mixReason;
       } else if (mixIndex === 1) {
         if (isLanguageSpotlight) {
           mixTitle = `Daily Mix 2 • ${spotlightLangName} Spotlight`;
@@ -507,17 +617,22 @@ export class DailyFeedEvolutionService {
         }
       } else {
         mixTitle = `Daily Mix 3 • Chill & Discovery`;
-        mixReason = `Relaxing sounds and fresh acoustic/ambient discoveries.`;
+        mixReason = `Relaxing sounds and fresh discoveries tuned to your listening habits.`;
       }
 
+      const mixId = `daily-mix-${mixIndex + 1}`;
       const topArt =
-        separated[0]?.art ||
-        artistCache?.[cluster?.artists?.[0] || '']?.image ||
-        `aura://generated?name=${encodeURIComponent(mixTitle)}&type=playlist`;
+        pickDynamicSeedArtwork({
+          tracks: separated,
+          fallbackUrls: [artistCache?.[cluster?.artists?.[0] || '']?.image],
+          rotationSeed: rotationStep,
+          previousImage: previousImages[mixId],
+          size: 'card',
+        }) || `aura://generated?name=${encodeURIComponent(mixTitle)}&type=playlist`;
 
       mixes.push({
         type: 'playlist',
-        id: `daily-mix-${mixIndex + 1}`,
+        id: mixId,
         title: mixTitle,
         image: topArt,
         score: cluster?.score || (10 - mixIndex),
@@ -533,50 +648,102 @@ export class DailyFeedEvolutionService {
   }
 
   /**
-   * Rotates discovery / trending seeds based on daily seed and preferred languages.
+   * Rotates discovery / trending seeds dynamically based on daily seed, user history artists,
+   * preferred languages/genres, and interactive rotationOffset.
    */
   public static rotateDailyDiscovery(
     context: DailyEvolutionContext,
-    preferredLanguages: string[]
+    preferredLanguages: string[],
+    rotationOffset: number = 0,
+    topArtists: string[] = [],
+    preferredGenres: string[] = []
   ): TrendingSeed[] {
     const { daySeed } = context;
     const catalogueLen = DISCOVERY_CATALOGUE.length;
-    const startIndex = daySeed % catalogueLen;
+    const startIndex = Math.abs(daySeed + rotationOffset * 3) % catalogueLen;
+    const now = Date.now();
+    const result: TrendingSeed[] = [];
+    const seenIds = new Set<string>();
 
-    const slice: DiscoveryPoolItem[] = [];
-    for (let i = 0; i < 4; i++) {
-      slice.push(DISCOVERY_CATALOGUE[(startIndex + i) % catalogueLen]);
+    // 1. Inject rotating personal artist radio seed from listening history (if any)
+    if (topArtists.length > 0) {
+      const artistIdx = Math.abs(daySeed + rotationOffset) % topArtists.length;
+      const focusArtist = topArtists[artistIdx];
+      if (focusArtist && focusArtist !== 'Unknown Artist') {
+        const artistId = `discover-artist-${focusArtist.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+        seenIds.add(artistId);
+        result.push({
+          type: 'playlist',
+          id: artistId,
+          title: `${focusArtist} Mix`,
+          image: '',
+          source: 'global',
+          fetchedAt: now,
+          query: `${focusArtist} songs`,
+          reason: `Fresh tracks & related music for fans of ${focusArtist}`,
+        });
+      }
     }
 
-    const now = Date.now();
-    const result: TrendingSeed[] = slice.map(item => ({
-      type: 'playlist',
-      id: item.id,
-      title: item.title,
-      image: item.defaultArtwork,
-      source: item.source,
-      fetchedAt: now,
-      query: item.query,
-      reason: item.reason,
-    }));
-
-    // If user has language preferences, inject the day's language mix
+    // 2. Inject rotating language spotlight if configured
     if (preferredLanguages.length > 0) {
-      const langIdx = daySeed % preferredLanguages.length;
+      const langIdx = Math.abs(daySeed + rotationOffset) % preferredLanguages.length;
       const langId = preferredLanguages[langIdx];
       const langMeta = MUSIC_LANGUAGES.find(l => l.id.toLowerCase() === langId.toLowerCase());
       if (langMeta) {
-        result.unshift({
+        const seedId = `seed-lang-${langMeta.id}`;
+        seenIds.add(seedId);
+        result.push({
           type: 'playlist',
-          id: `seed-lang-${langMeta.id}`,
+          id: seedId,
           title: `${langMeta.name} Top Hits`,
-          image: 'https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg',
+          image: '',
           source: 'india',
           fetchedAt: now,
           query: langMeta.searchTag,
-          reason: `Trending ${langMeta.name} hits matching your language preference`,
+          reason: `Trending ${langMeta.name} hits matching your taste`,
         });
       }
+    }
+
+    // 3. Inject rotating genre spotlight if configured
+    if (preferredGenres.length > 0) {
+      const gIdx = Math.abs(daySeed + rotationOffset) % preferredGenres.length;
+      const genreId = preferredGenres[gIdx];
+      const genreMeta = MUSIC_GENRES.find(g => g.id.toLowerCase() === genreId.toLowerCase());
+      if (genreMeta) {
+        const seedId = `seed-genre-${genreMeta.id}`;
+        if (!seenIds.has(seedId)) {
+          seenIds.add(seedId);
+          result.push({
+            type: 'playlist',
+            id: seedId,
+            title: genreMeta.name,
+            image: '',
+            source: 'global',
+            fetchedAt: now,
+            query: genreMeta.searchQuery,
+            reason: genreMeta.description,
+          });
+        }
+      }
+    }
+
+    // 4. Fill remaining slots up to 5 with rotated DISCOVERY_CATALOGUE moods
+    for (let i = 0; i < catalogueLen && result.length < 5; i++) {
+      const item = DISCOVERY_CATALOGUE[(startIndex + i) % catalogueLen];
+      if (seenIds.has(item.id)) continue;
+      seenIds.add(item.id);
+      result.push({
+        type: 'playlist',
+        id: item.id,
+        title: item.title,
+        image: item.defaultArtwork,
+        source: item.source,
+        fetchedAt: now,
+        query: item.query,
+        reason: item.reason,
+      });
     }
 
     return result.slice(0, 5);

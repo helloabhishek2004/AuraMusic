@@ -1,3 +1,6 @@
+import { refreshLiveCollection } from "@/src/features/recommendations/services/live-collection.service";
+import { useNetworkStore } from "@/src/features/network/store/network.store";
+import { musicService as collectionMusicService } from "@/src/services/api/music";
 import { LiquidGlass } from "@/src/components/ui/liquid-glass";
 import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
@@ -490,10 +493,17 @@ export default function PlaylistScreen() {
   const connectedPlaylist = useConnectedLibrariesStore((s) => {
     if (!playlistId) return null;
     if (providerId && (s.services as Record<string, any>)[providerId]) {
-      const match = (s.services as Record<string, any>)[providerId].playlists.find((p: any) => p.externalId === playlistId);
+      const targetService = (s.services as Record<string, any>)[providerId];
+      if (targetService.likedCollection?.externalId === playlistId) {
+        return targetService.likedCollection;
+      }
+      const match = targetService.playlists.find((p: any) => p.externalId === playlistId);
       if (match) return match;
     }
     for (const service of Object.values(s.services)) {
+      if (service.likedCollection?.externalId === playlistId) {
+        return service.likedCollection;
+      }
       const found = service.playlists.find((p) => p.externalId === playlistId);
       if (found) return found;
     }
@@ -1178,7 +1188,21 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
 
   const isSeedPlaylist = useMemo(() => !isLikedPlaylist && !storePlaylist, [isLikedPlaylist, storePlaylist]);
 
-  const { featuredHeroMix, dailyMixes, madeForYou, becauseYouLike, rediscover, recentlyLoved, trendingSeeds, generatedAtTime } = useRecommendationsStore(
+  const {
+    featuredHeroMix,
+    dailyMixes,
+    madeForYou,
+    becauseYouLike,
+    rediscover,
+    recentlyLoved,
+    trendingSeeds,
+    songMixes,
+    moodAndVibeMixes,
+    newReleases,
+    hitsAndFormats,
+    similarArtistGroups,
+    generatedAtTime,
+  } = useRecommendationsStore(
     useShallow((s: any) => ({
       featuredHeroMix: s.featuredHeroMix,
       dailyMixes: s.dailyMixes || [],
@@ -1187,12 +1211,18 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
       rediscover: s.rediscover || [],
       recentlyLoved: s.recentlyLoved || [],
       trendingSeeds: s.trendingSeeds || [],
+      songMixes: s.songMixes || [],
+      moodAndVibeMixes: s.moodAndVibeMixes || [],
+      newReleases: s.newReleases || [],
+      hitsAndFormats: s.hitsAndFormats || [],
+      similarArtistGroups: s.similarArtistGroups || [],
       generatedAtTime: s.generatedAt,
     }))
   );
 
   const seed = useMemo(() => {
     if (!isSeedPlaylist) return null;
+    const similarSeeds = (similarArtistGroups || []).flatMap((g: any) => g?.items || []);
     const allSeeds = [
       ...(featuredHeroMix ? [featuredHeroMix] : []),
       ...dailyMixes,
@@ -1201,78 +1231,82 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
       ...rediscover,
       ...recentlyLoved,
       ...trendingSeeds,
+      ...songMixes,
+      ...moodAndVibeMixes,
+      ...newReleases,
+      ...hitsAndFormats,
+      ...similarSeeds,
     ];
     return allSeeds.find(s => s.id === playlistId) || null;
-  }, [isSeedPlaylist, playlistId, featuredHeroMix, dailyMixes, madeForYou, becauseYouLike, rediscover, recentlyLoved, trendingSeeds]);
+  }, [
+    isSeedPlaylist,
+    playlistId,
+    featuredHeroMix,
+    dailyMixes,
+    madeForYou,
+    becauseYouLike,
+    rediscover,
+    recentlyLoved,
+    trendingSeeds,
+    songMixes,
+    moodAndVibeMixes,
+    newReleases,
+    hitsAndFormats,
+    similarArtistGroups,
+  ]);
 
   const [seedTracks, setSeedTracks] = useState<PlayerTrack[]>([]);
-  const [isSeedLoading, setIsSeedLoading] = useState(false);
-  const [onlinePlaylist, setOnlinePlaylist] = useState<any | null>(null);
-  const [isOnlineLoading, setIsOnlineLoading] = useState(false);
+  const [onlinePlaylist, setOnlinePlaylist] = useState<Awaited<ReturnType<typeof collectionMusicService.getPlaylistDetails>>>(null);
+  const [isOnlineLoading, setIsOnlineLoading] = useState(isSeedPlaylist);
+  const [refreshingCollection, setRefreshingCollection] = useState(false);
+  const requestNumber = useRef(0);
+  const latestSeed = useRef(seed);
+  useEffect(() => { latestSeed.current = seed; }, [seed]);
 
-  useEffect(() => {
-    if (isLikedPlaylist || storePlaylist || seed || !playlistId) return;
-    let active = true;
-    setIsOnlineLoading(true);
-    (async () => {
-      try {
-        const { musicService } = await import("@/src/services/api/music");
-        const details = await musicService.getPlaylistDetails(playlistId);
-        if (active && details) {
-          setOnlinePlaylist(details);
-        }
-      } catch (e) {
-        console.warn("[PlaylistView] Error fetching online playlist:", e);
-      } finally {
-        if (active) setIsOnlineLoading(false);
+  const refreshCollection = useCallback(async (force = false) => {
+    if (!isSeedPlaylist || !playlistId) return;
+    const sequence = ++requestNumber.current;
+    const isCurrent = () => sequence === requestNumber.current;
+    const selectedSeed = latestSeed.current;
+    const seedFallback = selectedSeed ? { tracks: selectedSeed.tracks || [] } : null;
+    if (force) setRefreshingCollection(true);
+
+    try {
+      await refreshLiveCollection({
+        key: 'live_playlist_' + playlistId,
+        seed: seedFallback,
+        online: !useNetworkStore.getState().isOffline,
+        force,
+        isCurrent,
+        publish: (data) => {
+          if (!isCurrent()) return;
+          if (selectedSeed) setSeedTracks(data.tracks || []);
+          else setOnlinePlaylist(data);
+          setIsOnlineLoading(false);
+        },
+        load: async () => {
+          if (!selectedSeed) return collectionMusicService.getPlaylistDetails(playlistId);
+          if (/^(PL|VL|RD)/.test(selectedSeed.id)) return collectionMusicService.getPlaylistDetails(selectedSeed.id);
+          const tracks = await hydrateRecommendationSeed({ ...selectedSeed, tracks: undefined });
+          return { tracks };
+        },
+      });
+    } finally {
+      if (isCurrent()) {
+        setIsOnlineLoading(false);
+        setRefreshingCollection(false);
       }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [isLikedPlaylist, storePlaylist, seed, playlistId]);
-
-  useEffect(() => {
-    if (!seed) return;
-    let active = true;
-    
-    // 1. If the seed already has concrete tracks, display immediately
-    if (seed.tracks && seed.tracks.length > 0) {
-      setSeedTracks(seed.tracks);
-      setIsSeedLoading(false);
-      return;
     }
+  }, [isSeedPlaylist, playlistId]);
 
-    // 2. Otherwise dynamically hydrate with matching songs
-    setIsSeedLoading(true);
-    (async () => {
-      try {
-        const hydrated = await hydrateRecommendationSeed(seed);
-        if (active && hydrated && hydrated.length > 0) {
-          setSeedTracks(hydrated);
-          // Persist hydrated tracks in recommendation store so next open is instant
-          try {
-            const state = useRecommendationsStore.getState();
-            const updateSeedInList = (list: any[]) => (list || []).map(item => item.id === seed.id ? { ...item, tracks: hydrated, trackIds: hydrated.map(t => t.id) } : item);
-            useRecommendationsStore.setState({
-              dailyMixes: updateSeedInList(state.dailyMixes),
-              madeForYou: updateSeedInList(state.madeForYou),
-              becauseYouLike: updateSeedInList(state.becauseYouLike),
-              trendingSeeds: updateSeedInList(state.trendingSeeds),
-            });
-          } catch (e) {}
-        }
-      } catch (err) {
-        console.error('[PlaylistView] Error hydrating seed:', err);
-      } finally {
-        if (active) setIsSeedLoading(false);
-      }
-    })();
-
-    return () => {
-      active = false;
-    };
-  }, [seed?.id, seed?.trackIds, seed?.tracks]);
+  useEffect(() => {
+    setSeedTracks([]);
+    setOnlinePlaylist(null);
+    setRefreshingCollection(false);
+    setIsOnlineLoading(isSeedPlaylist);
+    void refreshCollection();
+    return () => { requestNumber.current++; };
+  }, [isSeedPlaylist, refreshCollection, seed?.id]);
 
   const playlist = useMemo(() => {
     if (isLikedPlaylist) return { id: "liked-songs", name: "Liked Songs", description: "Your favorite tracks.", trackIds: [], gradientColors: [COLORS.primary, "#7B2FBE"] as [string, string], mood: "LIKES" };
@@ -1321,7 +1355,7 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
 
   useEffect(() => {
     if (!playlist) {
-      if (!isOnlineLoading && !isSeedLoading) {
+      if (!isOnlineLoading) {
         setResolvedTracks([]);
         setIsResolving(false);
       }
@@ -1339,14 +1373,14 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
       setResolvedTracks(resolved); setIsResolving(false);
     });
     return () => task.cancel();
-  }, [playlist?.id, playlist?.trackIds, seedTracks.length, onlinePlaylist, isOnlineLoading, isSeedLoading, downloadedTracks, isLikedPlaylist, likedTracks]);
+  }, [playlist?.id, playlist?.trackIds, seedTracks, onlinePlaylist, isOnlineLoading, seed, isSeedPlaylist, downloadedTracks, isLikedPlaylist, likedTracks]);
 
   useEffect(() => {
     const isPlaylistActive = activeContextType === "playlist" && activeContextId === playlistId;
     if (isPlaylistActive && resolvedTracks.length > 0) {
       const store = usePlayerStore.getState();
       const storeQueue = store.queue;
-      if (storeQueue.length === resolvedTracks.length) {
+      if (storeQueue.length === resolvedTracks.length && storeQueue.every((track: PlayerTrack, index: number) => track.id === resolvedTracks[index]?.id)) {
         let changed = false;
         const newQueue = [...storeQueue];
         resolvedTracks.forEach((rt, i) => { if (rt.url !== storeQueue[i].url) { newQueue[i] = rt; changed = true; if (!store.isTransitioning) PlaybackService.updateMediaItem(i, rt); } });
@@ -1524,7 +1558,7 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
   const renderFlashItem = useCallback(({ item, index }: any) => <TrackRowItem item={item} handlePlayTrack={handlePlayTrack} index={index} handleDeleteTrack={handleDeleteTrack} playlistId={playlistId} />, [handlePlayTrack, handleDeleteTrack, playlistId]);
   const renderDraggableItem = useCallback(({ item, drag, isActive }: any) => { const idx = filteredTracks.findIndex(t => t.id === item.id); return <TrackRowItem item={item} drag={drag} isActive={isActive} handlePlayTrack={handlePlayTrack} index={idx} handleDeleteTrack={handleDeleteTrack} playlistId={playlistId} />; }, [filteredTracks, handlePlayTrack, handleDeleteTrack, playlistId]);
 
-  if (isOnlineLoading || (isSeedPlaylist && isSeedLoading && resolvedTracks.length === 0)) {
+  if (isOnlineLoading && !playlist && resolvedTracks.length === 0) {
     return (
       <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
         <ActivityIndicator size="large" color={COLORS.primary} />
@@ -1538,8 +1572,8 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
       <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
         <Ionicons name="albums-outline" size={48} color="#ffffff80" />
         <Text style={{ color: '#fff', fontSize: 20, marginTop: 16, fontWeight: '600', fontFamily: 'Manrope-Bold' }}>Playlist unavailable</Text>
-        <TouchableOpacity onPress={handleBack} style={{ marginTop: 24, paddingVertical: 12, paddingHorizontal: 24, backgroundColor: '#ffffff20', borderRadius: 24 }}>
-          <Text style={{ color: '#fff', fontSize: 16, fontFamily: 'Inter-Medium' }}>Return Home</Text>
+        <TouchableOpacity onPress={() => refreshCollection(true)} style={{ marginTop: 24, paddingVertical: 12, paddingHorizontal: 24, backgroundColor: '#ffffff20', borderRadius: 24 }}>
+          <Text style={{ color: '#fff', fontSize: 16, fontFamily: 'Inter-Medium' }}>Retry</Text>
         </TouchableOpacity>
       </View>
     );
@@ -1603,7 +1637,7 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
             />
           }
           ListEmptyComponent={
-            isSeedLoading ? (
+            isOnlineLoading ? (
               <View style={{ paddingVertical: 48, alignItems: 'center', justifyContent: 'center' }}>
                 <ActivityIndicator size="large" color={gradientColors[0]} />
                 <Text style={{ color: 'rgba(255,255,255,0.7)', marginTop: 14, fontSize: 14, fontWeight: '600' }}>
@@ -1624,6 +1658,8 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
       ) : (
         <AnimatedDraggableFlatList
           data={filteredTracks}
+          refreshing={refreshingCollection}
+          onRefresh={isSeedPlaylist ? () => refreshCollection(true) : undefined}
           onDragEnd={({ from, to }) => {
             reorderTracks(playlistId, from, to);
             if (activeContextId === playlistId) usePlayerStore.getState().reorderQueue(from, to);
@@ -1659,7 +1695,7 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
             />
           }
           ListEmptyComponent={
-            isSeedLoading ? (
+            isOnlineLoading ? (
               <View style={{ paddingVertical: 48, alignItems: 'center', justifyContent: 'center' }}>
                 <ActivityIndicator size="large" color={gradientColors[0]} />
                 <Text style={{ color: 'rgba(255,255,255,0.7)', marginTop: 14, fontSize: 14, fontWeight: '600' }}>
@@ -1674,6 +1710,10 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
                   No songs match "{searchQuery.trim()}"
                 </Text>
               </View>
+            ) : isSeedPlaylist ? (
+              <TouchableOpacity onPress={() => refreshCollection(true)} style={{ padding: 24, alignItems: "center" }}>
+                <Text style={{ color: "#FFF" }}>No playable tracks available. Tap to retry.</Text>
+              </TouchableOpacity>
             ) : null
           }
         />

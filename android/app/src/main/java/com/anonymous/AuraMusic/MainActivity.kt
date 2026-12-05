@@ -52,33 +52,27 @@ class MainActivity : ReactActivity() {
 
   private fun enableOptimalRefreshRate() {
     try {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        val currentDisplay = this.display ?: return
-        val currentMode = currentDisplay.mode
-        val maxMode = currentDisplay.supportedModes
-          ?.filter { it.physicalWidth == currentMode.physicalWidth && it.physicalHeight == currentMode.physicalHeight }
-          ?.maxByOrNull { it.refreshRate } ?: return
-
-        val layoutParams = window.attributes
-        layoutParams.preferredDisplayModeId = maxMode.modeId
-        layoutParams.preferredRefreshRate = maxMode.refreshRate
-        window.attributes = layoutParams
+      val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        display
       } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
         @Suppress("DEPRECATION")
         val windowManager = getSystemService(android.content.Context.WINDOW_SERVICE) as? android.view.WindowManager
         @Suppress("DEPRECATION")
-        val currentDisplay = windowManager?.defaultDisplay ?: return
-        @Suppress("DEPRECATION")
-        val currentMode = currentDisplay.mode
-        val maxMode = currentDisplay.supportedModes
-          ?.filter { it.physicalWidth == currentMode.physicalWidth && it.physicalHeight == currentMode.physicalHeight }
-          ?.maxByOrNull { it.refreshRate } ?: return
+        windowManager?.defaultDisplay
+      } else null
+      currentDisplay ?: return
 
-        val layoutParams = window.attributes
-        layoutParams.preferredDisplayModeId = maxMode.modeId
-        layoutParams.preferredRefreshRate = maxMode.refreshRate
-        window.attributes = layoutParams
-      }
+      val currentMode = currentDisplay.mode
+      val preferredMode = currentDisplay.supportedModes
+        .filter { it.physicalWidth == currentMode.physicalWidth && it.physicalHeight == currentMode.physicalHeight }
+        .maxByOrNull { it.refreshRate } ?: return
+      val attributes = window.attributes
+      if (attributes.preferredDisplayModeId == preferredMode.modeId &&
+          attributes.preferredRefreshRate == preferredMode.refreshRate) return
+
+      attributes.preferredDisplayModeId = preferredMode.modeId
+      attributes.preferredRefreshRate = preferredMode.refreshRate
+      window.attributes = attributes
     } catch (_: Throwable) {
       // Gracefully fall back to system defaults
     }

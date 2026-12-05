@@ -2,7 +2,7 @@ import * as logger from "@/src/utils/logger";
 import * as FileSystem from "expo-file-system/legacy";
 import { musicService } from "../../../services/api/music";
 import { useDownloadStore } from "../store/download.store";
-import { DownloadTask, DownloadedTrack } from "../types/download";
+import type { DownloadTask, DownloadedTrack } from "../types/download";
 import { DownloadNotificationService } from "./notification.service";
 import { StorageService } from "./storage.service";
 
@@ -15,6 +15,7 @@ const resolvedStreamCache: Record<string, string> = {};
 export class DownloadManager {
   private static isInitialized = false;
   private static activeDownloadCount = 0;
+  private static notificationPermissionChecked = false;
   private static downloadResumables: Record<
     string,
     FileSystem.DownloadResumable
@@ -29,9 +30,51 @@ export class DownloadManager {
     await DownloadQueueManager.initialize();
   }
 
-  private static async processQueue() {
-    const { DownloadQueueManager } = await import("./download-queue-manager");
-    DownloadQueueManager.processQueue();
+  private static ensureNotificationPermissionOnce() {
+    if (this.notificationPermissionChecked) return;
+    this.notificationPermissionChecked = true;
+    try {
+      const Notifications = require('expo-notifications');
+      Notifications.getPermissionsAsync()
+        .then(({ status }: { status: string }) => {
+          if (status === 'undetermined') {
+            return Notifications.requestPermissionsAsync();
+          }
+        })
+        .catch(() => {});
+    } catch {
+      // Non-blocking: downloads always proceed regardless of notification permission
+    }
+  }
+
+  private static enrichMetadataInBackground(task: DownloadTask) {
+    const trackId = task.track.id;
+    Promise.resolve().then(async () => {
+      try {
+        const { MetadataCache } = await import("@/src/features/cache/services/metadata-cache.service");
+        const cached = await MetadataCache.getEntry(task.track);
+        if (cached?.album && cached.album !== "Unknown Album") {
+          return;
+        }
+        const { useNetworkStore } = await import("@/src/features/network/store/network.store");
+        if (!useNetworkStore.getState().isOnline) return;
+        const { AuraYouTube, isNativeCoreAvailable } = await import("@/src/services/native-core");
+        if (!isNativeCoreAvailable() || !AuraYouTube || typeof AuraYouTube.getTrack !== "function") return;
+        const details: any = await Promise.race([
+          AuraYouTube.getTrack(trackId),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+        ]);
+        if (details?.album && details.album !== "Unknown Album") {
+          MetadataCache.mergeEntry(task.track, {
+            album: details.album,
+            albumId: details.albumId || null,
+            artistId: details.artistId || null,
+          });
+        }
+      } catch {
+        // Non-blocking background metadata enrichment
+      }
+    });
   }
 
   public static async startDownload(task: DownloadTask) {
@@ -39,37 +82,16 @@ export class DownloadManager {
     const store = useDownloadStore.getState();
     const downloadStartTime = Date.now();
 
-    // Bounded metadata enrichment (max 2500ms) to ensure album & artist metadata are populated
+    // Synchronous hot-cache metadata check only — never block transfer start on network
+    let hasRichAlbum = !!(task.track.album && task.track.album !== "Unknown Album" && task.track.album !== "Unknown");
     try {
       const { MetadataCache } = await import("@/src/features/cache/services/metadata-cache.service");
-      const cached = MetadataCache.getHotEntry(task.track) || await MetadataCache.getEntry(task.track);
+      const cached = MetadataCache.getHotEntry(task.track);
       if (cached?.album && cached.album !== "Unknown Album") {
         task.track.album = cached.album;
         if (cached.albumId) task.track.albumId = cached.albumId;
         if (cached.artistId && !task.track.artistId) task.track.artistId = cached.artistId;
-      } else {
-        const { useNetworkStore } = await import("@/src/features/network/store/network.store");
-        if (useNetworkStore.getState().isOnline) {
-          const enrichPromise = (async () => {
-            const { AuraYouTube, isNativeCoreAvailable } = await import("@/src/services/native-core");
-            if (isNativeCoreAvailable() && AuraYouTube && typeof AuraYouTube.getTrack === "function") {
-              return await AuraYouTube.getTrack(trackId);
-            }
-            return null;
-          })();
-          const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500));
-          const details: any = await Promise.race([enrichPromise, timeoutPromise]);
-          if (details?.album && details.album !== "Unknown Album") {
-            task.track.album = details.album;
-            if (details.albumId) task.track.albumId = details.albumId;
-            if (details.artistId && !task.track.artistId) task.track.artistId = details.artistId;
-            MetadataCache.mergeEntry(task.track, {
-              album: details.album,
-              albumId: details.albumId || null,
-              artistId: details.artistId || null,
-            });
-          }
-        }
+        hasRichAlbum = true;
       }
     } catch {
       // Non-blocking: proceed with best available metadata
@@ -81,21 +103,12 @@ export class DownloadManager {
       : (task.track.artist ? `Single — ${task.track.artist}` : "Single");
     task.track.album = safeAlbum;
 
-    // Ensure notifications permission dynamically before starting download
-    try {
-      const Notifications = require('expo-notifications');
-      const { status } = await Notifications.getPermissionsAsync();
-      if (status !== 'granted') {
-        await Notifications.requestPermissionsAsync();
-      }
-    } catch (e) {
-      console.warn("[DownloadManager] Failed to request notification permission:", e);
-    }
+    // Non-blocking, one-time notification permission check
+    this.ensureNotificationPermissionOnce();
 
     const { AuraDownload } = await import("@/src/services/native-core");
     if (AuraDownload) {
       try {
-        store.updateStatus(trackId, "downloading");
         store.updateTelemetry("started");
         await AuraDownload.startDownload({
           id: task.track.id,
@@ -107,10 +120,14 @@ export class DownloadManager {
           duration: task.track.duration,
           artworkUrl: task.track.art || (task.track as any).artworkUrl,
         });
+        if (!hasRichAlbum) {
+          this.enrichMetadataInBackground(task);
+        }
         return;
       } catch (e: any) {
         logger.error(`[DownloadManager] Native startDownload failed for ${trackId}:`, e);
-        store.updateStatus(trackId, "failed", e.message || "Native download failed");
+        const { DownloadQueueManager } = await import("./download-queue-manager");
+        DownloadQueueManager.handleDownloadFailure(trackId, e?.message || "Native download failed");
         return;
       }
     }
@@ -363,17 +380,21 @@ export class DownloadManager {
     const { AuraDownload } = await import("@/src/services/native-core");
     if (AuraDownload) {
       await AuraDownload.resumeDownload(trackId);
-      useDownloadStore.getState().updateStatus(trackId, "downloading");
+      const state = useDownloadStore.getState();
+      const item = state.queue.find((q) => q.trackId === trackId);
+      if (item) {
+        state.updateStatus(trackId, "preparing");
+      }
       return;
     }
-    useDownloadStore.getState().resumeDownload(trackId);
+    useDownloadStore.getState().updateStatus(trackId, "queued");
   }
 
   static async cancelDownload(trackId: string) {
+    useDownloadStore.getState().cancelDownloadLocally(trackId);
     const { AuraDownload } = await import("@/src/services/native-core");
     if (AuraDownload) {
       await AuraDownload.removeDownload(trackId);
-      useDownloadStore.getState().cancelDownload(trackId);
       return;
     }
     const resumable = this.downloadResumables[trackId];
@@ -382,7 +403,6 @@ export class DownloadManager {
         await resumable.pauseAsync();
       } catch (e) {}
     }
-    useDownloadStore.getState().cancelDownload(trackId);
 
     // Cleanup partial file
     const audioPath = StorageService.getAudioPath(trackId);

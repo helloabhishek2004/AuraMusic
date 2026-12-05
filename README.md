@@ -11,7 +11,7 @@
 
   <!-- Badges -->
   <p align="center">
-    <a href="#-tech-stack"><img src="https://img.shields.io/badge/Version-v3.1.0-8A2BE2?style=for-the-badge&logo=android&logoColor=white" alt="Version" /></a>
+    <a href="#-tech-stack"><img src="https://img.shields.io/badge/Version-v5.0.0-8A2BE2?style=for-the-badge&logo=android&logoColor=white" alt="Version" /></a>
     <a href="#-tech-stack"><img src="https://img.shields.io/badge/Platform-Android%20First-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Platform" /></a>
     <a href="#-architecture"><img src="https://img.shields.io/badge/Core-Kotlin%20%7C%20Media3-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Native Core" /></a>
     <a href="#-tech-stack"><img src="https://img.shields.io/badge/Framework-Expo%20SDK%2055-000020?style=for-the-badge&logo=expo&logoColor=white" alt="Expo" /></a>
@@ -38,9 +38,11 @@
     <a href="#-ai-engineering-tooling"><b>AI Tools</b></a>
   </p>
 
-  <sub>🚀 <b>v3.1.0 — Official Release</b> | Distributed as source code & standalone signed APK builds.</sub>
+  <sub>🚀 <b>V5 · v5.0.0</b> | Distributed as source code & standalone signed APK builds.</sub>
 
 </div>
+
+Download the signed Android APK from [GitHub Releases](https://github.com/helloabhishek2004/AuraMusic/releases). If you already use AuraMusic 3.1.0 or earlier, read the [V5 migration steps](RELEASE_NOTES.md#installing-v5) before installing.
 
 ---
 
@@ -150,7 +152,7 @@ AuraMusic includes only verified, actively implemented functionality:
 
 ### 🎨 Liquid Glass UI & Display Fidelity
 * 🪟 **Atmospheric Glass Surfaces:** Refractive blur hierarchy (38–54 blur radius) with translucent borders and soft atmospheric lighting.
-* 🏎️ **120Hz Max Refresh Rate:** Hardware-synchronized display mode configuration ensuring fluid 120 FPS animations on supported AMOLED/OLED displays.
+* 🏎️ **Display refresh rate.** Android requests the highest supported refresh rate for the current resolution.
 * 🎨 **Dynamic Artwork Theming:** Real-time extraction of ambient gradient hues from album covers.
 * 💫 **Kinetic Gestures & Motion:** Reanimated v4 gesture-driven modals, collapsible now-playing sheets, and fluid spring animations.
 * ⚡ **High-Density Virtualized Lists:** Uses `@shopify/flash-list` for smooth 60–120 FPS scrolling across large playlists and search queries.
@@ -417,16 +419,17 @@ AuraMusic/
 │   │       └── youtube/       # YouTube/InnerTube client engine
 │   └── build.gradle           # Root Gradle configuration
 ├── app/                       # Expo Router file-based screens & navigation
-│   ├── (tabs)/                # Main tab navigation (Home, Search, Library, Explore)
+│   ├── (tabs)/                # Main tab navigation (Home, Search, Library, Settings)
 │   ├── album/                 # Dynamic album view routes
 │   ├── artist/                # Dynamic artist view routes
 │   ├── playlist/              # Dynamic playlist view routes
-│   └── now_playing.tsx        # Full-screen Now Playing modal
+│   ├── downloads.tsx          # Offline library and transfer summary
+│   └── download-queue.tsx     # Detailed, virtualized transfer queue
 ├── assets/                    # Icons, splash screens, and static images
 ├── patches/                   # Dependency patches managed by patch-package
 ├── plugins/                   # Custom Expo Config Plugins (withAuraNative)
 ├── src/                       # Application TypeScript source
-│   ├── components/            # Reusable UI primitives (Glass, Cards, Buttons)
+│   ├── components/            # Shared UI and root-level PlayerOverlay
 │   ├── design/                # Design tokens (blur, spacing, typography, colors)
 │   ├── features/              # Modular domain features
 │   │   ├── audio/             # Native audio session & equalizer helpers
@@ -482,7 +485,7 @@ Contributions to AuraMusic are welcome. To maintain architectural stability and 
 If you encounter bugs, unexpected crashes, or playback errors, please open an issue on the [GitHub Issues](https://github.com/helloabhishek2004/AuraMusic/issues) page.
 
 Please include the following details in your report:
-* **AuraMusic Version:** (e.g., `v3.1.0`)
+* **AuraMusic Version:** (e.g., `v5.0.0`)
 * **Device Model:** (e.g., `Google Pixel 7`, `Samsung Galaxy S22`, `Vivo I2202`)
 * **Android OS Version:** (e.g., `Android 14 / API 34`)
 * **Steps to Reproduce:** Clear, sequential steps leading to the issue.
@@ -493,7 +496,7 @@ Please include the following details in your report:
 
 ## 🗺 Roadmap
 
-### Current (v3.1.0)
+### Features carried forward from v3.1.0
 - [x] Offline Scoped Storage Backup & Recovery Engine (`Documents/AuraMusic/backup.json`) with cold-start detection and auto-sync.
 - [x] Forensic Download Engine: Media3 event listener integration and slot recovery preventing queue lockups.
 - [x] Genuine native Android download notifications with active progress, completion, and failure channels (`FOREGROUND_SERVICE_DATA_SYNC`).
@@ -513,9 +516,17 @@ Please include the following details in your report:
 - [x] Personal connected libraries (YouTube Music, Spotify, Apple Music) with automated data purging on disconnect.
 - [x] 120Hz high refresh rate hardware render synchronization.
 
+### V5 release
+
+- [x] **Phase 1.** Reduce work during Android unlock and while opening download screens during transfers. On the iQOO Neo6, both screens opened with three active transfers. Playback continued through a secure unlock with Now Playing expanded.
+- [x] **Phase 2.** Play fully cached audio directly, harden large download batches, improve transfer speeds, and make download notifications more reliable. On the iQOO Neo6, offline playback ran directly from completed downloads, complete `playerCache` entries, and local files without resolving stream URLs, cold 9-track downloads completed `9/9` in `35.77 s` (`10.21 s` to 1st completion vs `120.1 s` before), and `Waiting for Wi-Fi`, cancel, restart recovery, and notification-denied transfers were verified.
+- [x] **Phase 3.** Smooth Now Playing track transitions driven by native confirmation and a native-owned Sleep Timer. On the iQOO Neo6, rapid skips, horizontal card/backdrop/metadata swipes, auto-advance, Android media keys, local fallback gradients, Queue/Lyrics/Back navigation, `-`/`+`/numeric custom Sleep Timer inputs, `End of Track`, restart persistence, `1500ms` fade-out pause, and Device Admin screen-off on expiry were verified.
+- [x] **Phase 4.** Show music-only YouTube likes in Library and Connected Apps. Verified a live refresh and automatic local backup on the iQOO Neo6.
+
+See the [V5 release notes](RELEASE_NOTES.md) for installation and migration from older APKs. [GitHub Releases](https://github.com/helloabhishek2004/AuraMusic/releases) lists published downloads.
+
 ### Planned (Near-Term)
 - [ ] Enhanced local library tag editing and embedded ID3 artwork extraction.
-- [ ] Sleep timer integration directly linked to native playback service.
 - [ ] Custom playback speed and pitch controls via Media3 audio parameters.
 
 ### Long-Term Research

@@ -5,6 +5,8 @@ import {
   getBestThumbnail 
 } from "../../utils/search-utils";
 import { AlbumDetails, ArtistDetails, MusicTrack } from "../../types/music";
+import { filterCollectionTracks } from "../../features/recommendations/services/live-collection.service";
+import { isMusicOnlyCandidate } from "../../features/recommendations/utils/music-only-filter";
 
 const streamUrlCache = new Map<string, { url: string; timestamp: number }>();
 const STREAM_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
@@ -149,44 +151,54 @@ export const musicService = {
       if (isNativeCoreAvailable() && AuraYouTube && typeof AuraYouTube.searchUnified === 'function') {
         const nativeResult = await AuraYouTube.searchUnified(query);
         if (nativeResult) {
-          const songs: SearchEntity[] = (nativeResult.songs || []).map((t: any) => ({
-            type: 'song' as const,
-            id: t.id,
-            title: t.title,
-            artist: t.artistName || t.artist || 'Unknown Artist',
-            art: t.thumbnail || t.artworkUrl || '',
-            duration: t.duration || '--:--',
-            album: t.albumName || t.album || undefined,
-            albumId: t.albumId || undefined,
-            source: 'ytmusic' as const,
-          }));
+          const songs: SearchEntity[] = (nativeResult.songs || [])
+            .map((t: any) => ({
+              type: 'song' as const,
+              id: t.id,
+              title: t.title,
+              artist: t.artistName || t.artist || 'Unknown Artist',
+              art: t.thumbnail || t.artworkUrl || '',
+              duration: t.duration || '--:--',
+              album: t.albumName || t.album || undefined,
+              albumId: t.albumId || undefined,
+              musicVideoType: t.musicVideoType,
+              subtitle: t.subtitle,
+              source: 'ytmusic' as const,
+            }))
+            .filter(isMusicOnlyCandidate);
 
-          const artists: SearchEntity[] = (nativeResult.artists || []).map((a: any) => ({
-            type: 'artist' as const,
-            id: a.id || a.browseId,
-            title: a.title || a.name || 'Unknown Artist',
-            artist: a.title || a.name || 'Unknown Artist',
-            art: a.thumbnail || a.art || '',
-            subscribers: a.subscribers || '',
-          }));
+          const artists: SearchEntity[] = (nativeResult.artists || [])
+            .map((a: any) => ({
+              type: 'artist' as const,
+              id: a.id || a.browseId,
+              title: a.title || a.name || 'Unknown Artist',
+              artist: a.title || a.name || 'Unknown Artist',
+              art: a.thumbnail || a.art || '',
+              subscribers: a.subscribers || '',
+            }))
+            .filter(isMusicOnlyCandidate);
 
-          const albums: SearchEntity[] = (nativeResult.albums || []).map((al: any) => ({
-            type: 'album' as const,
-            id: al.id || al.browseId,
-            title: al.title || 'Unknown Album',
-            artist: al.artistName || al.artist || 'Unknown Artist',
-            art: al.thumbnail || al.art || '',
-            year: al.year || '',
-          }));
+          const albums: SearchEntity[] = (nativeResult.albums || [])
+            .map((al: any) => ({
+              type: 'album' as const,
+              id: al.id || al.browseId,
+              title: al.title || 'Unknown Album',
+              artist: al.artistName || al.artist || 'Unknown Artist',
+              art: al.thumbnail || al.art || '',
+              year: al.year || '',
+            }))
+            .filter(isMusicOnlyCandidate);
 
-          const playlists: SearchEntity[] = (nativeResult.playlists || []).map((pl: any) => ({
-            type: 'playlist' as const,
-            id: pl.id || pl.browseId,
-            title: pl.title || 'Playlist',
-            artist: pl.artistName || pl.author || 'Unknown',
-            art: pl.thumbnail || pl.art || '',
-            trackCount: pl.trackCount || '',
-          }));
+          const playlists: SearchEntity[] = (nativeResult.playlists || [])
+            .map((pl: any) => ({
+              type: 'playlist' as const,
+              id: pl.id || pl.browseId,
+              title: pl.title || 'Playlist',
+              artist: pl.artistName || pl.author || 'Unknown',
+              art: pl.thumbnail || pl.art || '',
+              trackCount: pl.trackCount || '',
+            }))
+            .filter(isMusicOnlyCandidate);
 
           return {
             songs: songs.slice(0, 10),
@@ -222,16 +234,19 @@ export const musicService = {
       if (isNativeCoreAvailable() && AuraYouTube) {
         console.log('[Search] Redirecting music.ts searchSongs to native AuraYouTube');
         const nativeTracks = await AuraYouTube.search(query);
-        return nativeTracks.map((t: any) => ({
-          type: 'song',
-          id: t.id,
-          title: t.title,
-          artist: t.artist,
-          album: t.album,
-          duration: t.duration ? `${Math.floor(t.duration/60)}:${(t.duration%60).toString().padStart(2, '0')}` : '--:--',
-          art: t.artworkUrl,
-          source: 'ytmusic'
-        }));
+        return nativeTracks
+          .map((t: any) => ({
+            type: 'song',
+            id: t.id,
+            title: t.title,
+            artist: t.artist,
+            album: t.album,
+            duration: t.duration ? `${Math.floor(t.duration/60)}:${(t.duration%60).toString().padStart(2, '0')}` : '--:--',
+            art: t.artworkUrl,
+            musicVideoType: t.musicVideoType,
+            source: 'ytmusic'
+          }))
+          .filter(isMusicOnlyCandidate);
       }
 
       return [];
@@ -475,24 +490,27 @@ export const musicService = {
       if (isNativeCoreAvailable() && AuraYouTube) {
         const nData = await AuraYouTube.getAlbumDetails(browseId);
         if (nData) {
+          const tracks = filterCollectionTracks<MusicTrack & { musicVideoType?: string }>((nData.tracks || nData.songs || []).map((s: any) => ({
+            id: s.id,
+            title: s.title,
+            artist: s.artist || nData.artist || "",
+            artistId: s.artistId || undefined,
+            album: nData.title,
+            albumId: nData.id,
+            duration: s.duration,
+            musicVideoType: s.musicVideoType,
+            art: s.artworkUrl || s.art || nData.thumbnail || "",
+            source: 'ytmusic' as const
+          })));
+          if (!tracks.length) return null;
           return {
             id: nData.id,
             title: nData.title,
             artist: nData.artist || "",
             year: nData.year || "",
             thumbnail: nData.thumbnail || nData.art || "",
-            trackCount: (nData.tracks || nData.songs || []).length,
-            tracks: (nData.tracks || nData.songs || []).map((s: any) => ({
-              id: s.id,
-              title: s.title,
-              artist: s.artist || nData.artist || "",
-              artistId: s.artistId || undefined,
-              album: nData.title,
-              albumId: nData.id,
-              duration: s.duration,
-              art: s.artworkUrl || s.art || nData.thumbnail || "",
-              source: 'ytmusic'
-            }))
+            trackCount: tracks.length,
+            tracks,
           };
         }
       }
@@ -519,7 +537,7 @@ export const musicService = {
             artist: nData.artist !== 'Unknown Artist' ? nData.artist : 'YouTube Music',
             year: nData.year || '',
             thumbnail: nData.thumbnail || nData.art || '',
-            tracks: (nData.tracks || nData.songs || []).map((s: any) => ({
+            tracks: filterCollectionTracks((nData.tracks || nData.songs || []).map((s: any) => ({
               id: s.id,
               title: s.title,
               artist: s.artist || nData.artist || 'Unknown Artist',
@@ -527,9 +545,10 @@ export const musicService = {
               album: s.album || nData.title,
               albumId: s.albumId || nData.id,
               duration: s.duration || 240,
+              musicVideoType: s.musicVideoType,
               art: s.artworkUrl || s.art || nData.thumbnail || '',
-              source: 'ytmusic'
-            }))
+              source: 'ytmusic' as const
+            })))
           };
         }
       }
@@ -657,13 +676,14 @@ export const musicService = {
               album: t.albumName || t.album || '',
               duration: t.duration || '--:--',
               art: t.thumbnail || t.artworkUrl || '',
+              musicVideoType: t.musicVideoType,
               source: 'ytmusic',
-            }));
+            })).filter(isMusicOnlyCandidate);
             const artists = (res.artists || []).map((a: any) => ({
               id: a.id || a.browseId,
               title: a.title || a.name || 'Unknown Artist',
               art: a.thumbnail || a.art || '',
-            }));
+            })).filter(isMusicOnlyCandidate);
             return { trending: songs, songs, artists };
           }
         }
@@ -677,7 +697,7 @@ export const musicService = {
             duration: t.duration ? `${Math.floor(t.duration / 60)}:${(t.duration % 60).toString().padStart(2, '0')}` : '--:--',
             art: t.artworkUrl || '',
             source: 'ytmusic',
-          }));
+          })).filter(isMusicOnlyCandidate);
           return { trending: songs, songs, artists: [] };
         }
       }

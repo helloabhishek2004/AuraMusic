@@ -16,7 +16,7 @@ interface DownloadAlbumButtonProps {
 export const DownloadAlbumButton = memo(({ tracks, style }: DownloadAlbumButtonProps) => {
   const downloadedTracks = useDownloadStore(s => s.downloadedTracks);
   const activeTasks = useDownloadStore(s => s.activeTasks);
-  const addDownload = useDownloadStore(s => s.addDownload);
+  const enqueueDownloads = useDownloadStore(s => s.enqueueDownloads);
 
   const stats = useMemo(() => {
     let downloadedCount = 0;
@@ -54,13 +54,14 @@ export const DownloadAlbumButton = memo(({ tracks, style }: DownloadAlbumButtonP
   const handlePress = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (!stats.isDownloading && !stats.isCompleted) {
-      tracks.forEach(track => {
-        if (!downloadedTracks[track.id] && !activeTasks[track.id]) {
-          addDownload(track);
-        }
-      });
+      const toQueue = tracks.filter(
+        track => !downloadedTracks[track.id] && !activeTasks[track.id]
+      );
+      if (toQueue.length > 0) {
+        enqueueDownloads(toQueue, 'HIGH');
+      }
     }
-  }, [tracks, stats, downloadedTracks, activeTasks, addDownload]);
+  }, [tracks, stats, downloadedTracks, activeTasks, enqueueDownloads]);
 
   if (stats.isDownloading) {
     const { width, minWidth, flex, ...containerStyle } = StyleSheet.flatten(style || {});

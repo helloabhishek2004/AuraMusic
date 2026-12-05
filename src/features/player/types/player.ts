@@ -35,6 +35,9 @@ export interface TransitionGuard {
 
 export interface PlaybackState {
   currentTrack: PlayerTrack | null;
+  confirmedTrack: PlayerTrack | null;
+  confirmedTrackId: string | null;
+  confirmedTransitionSeq: number;
   previousTrack: PlayerTrack | null;
   originalQueue: PlayerTrack[];
   queue: PlayerTrack[];

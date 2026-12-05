@@ -1,4 +1,4 @@
-import { ConnectedPlaylist, ExternalTrack } from '../types/provider';
+import type { ConnectedPlaylist, ExternalTrack } from '../types/provider';
 import { GoogleAuthService } from './google-auth.service';
 
 const YOUTUBE_API_BASE = 'https://www.googleapis.com/youtube/v3';
@@ -32,6 +32,38 @@ function chunkArray<T>(array: T[], size: number): T[][] {
     chunks.push(array.slice(i, i + size));
   }
   return chunks;
+}
+
+export const YOUTUBE_MY_RATING_LIKES_ID = '__yt_my_rating_likes__';
+export const YOUTUBE_LIKED_MUSIC_TITLE = 'Liked Music';
+export const YOUTUBE_LIKED_MUSIC_SOURCE = 'Newest liked first • YouTube & YouTube Music';
+
+export function filterYouTubeLikedMusic(tracks: ExternalTrack[]): ExternalTrack[] {
+  const seen = new Set<string>();
+  return tracks.filter((track) => {
+    if (track.categoryId !== '10' || track.isAvailable === false || seen.has(track.externalId)) {
+      return false;
+    }
+    seen.add(track.externalId);
+    return true;
+  });
+}
+
+function cleanYouTubeArtistName(rawArtist?: string): string {
+  const trimmed = (rawArtist || '').trim();
+  if (!trimmed) return 'Unknown Artist';
+  return trimmed.replace(/\s*-\s*Topic$/i, '').trim() || trimmed;
+}
+
+function pickThumbnailUrl(thumbnails: any): string {
+  return (
+    thumbnails?.maxres?.url ||
+    thumbnails?.standard?.url ||
+    thumbnails?.high?.url ||
+    thumbnails?.medium?.url ||
+    thumbnails?.default?.url ||
+    ''
+  );
 }
 
 export class YouTubeApiService {
@@ -181,18 +213,33 @@ export class YouTubeApiService {
   }
 
   /**
-   * Fetches items from a specific playlist with batched video metadata for duration
+   * Fetches items from a specific playlist with paginated playlistItems and batched
+   * video metadata for duration, category, and availability checks.
    */
-  static async fetchPlaylistTracks(externalPlaylistId: string): Promise<{
+  static async fetchPlaylistTracks(
+    externalPlaylistId: string,
+    options: { maxPages?: number } = {}
+  ): Promise<{
     tracks: ExternalTrack[];
+    unavailableCount?: number;
+    totalResults?: number;
+    hasMore?: boolean;
     error?: string;
     isAuthExpired?: boolean;
   }> {
+    if (externalPlaylistId === YOUTUBE_MY_RATING_LIKES_ID) {
+      return this.fetchLikedVideosByRating(options);
+    }
+
     const rawItems: any[] = [];
     let pageToken: string | undefined = undefined;
+    const maxPages = options.maxPages ?? 10;
+    let pageCount = 0;
+    let unavailableCount = 0;
+    let totalResults: number | undefined;
 
     try {
-      // Step 1: Fetch all playlistItems (pages of 50)
+      // Step 1: Fetch paginated playlistItems (pages of 50)
       do {
         const queryParams = new URLSearchParams({
           part: 'snippet,contentDetails',
@@ -211,6 +258,10 @@ export class YouTubeApiService {
           return { tracks: [], error: res.error };
         }
 
+        if (totalResults === undefined && typeof res.data?.pageInfo?.totalResults === 'number') {
+          totalResults = res.data.pageInfo.totalResults;
+        }
+
         const items = res.data?.items || [];
         for (const item of items) {
           const videoId =
@@ -224,6 +275,7 @@ export class YouTubeApiService {
             title === 'Private video' ||
             title === 'Deleted video'
           ) {
+            unavailableCount++;
             continue;
           }
 
@@ -231,62 +283,241 @@ export class YouTubeApiService {
         }
 
         pageToken = res.data?.nextPageToken;
-      } while (pageToken);
+        pageCount++;
+      } while (pageToken && pageCount < maxPages);
 
-      // Step 2: Batch fetch video contentDetails (durations) in chunks of up to 50
+      const hasMore = Boolean(pageToken);
+
+      // Step 2: Batch fetch video details (duration, category, privacy status) in chunks of 50
       const videoIds = rawItems.map(
         (i) => i.snippet?.resourceId?.videoId || i.contentDetails?.videoId
       );
       const chunks = chunkArray(videoIds, 50);
-      const durationMap = new Map<string, number>();
+      const videoDetailsMap = new Map<
+        string,
+        { durationMs?: number; categoryId?: string; channelTitle?: string; available: boolean }
+      >();
 
       for (const batch of chunks) {
         if (batch.length === 0) continue;
         const videoRes = await this.request<any>(
-          `/videos?part=contentDetails&id=${batch.join(',')}&maxResults=50`
+          `/videos?part=snippet,contentDetails,status&id=${batch.join(',')}&maxResults=50`
         );
+        if (videoRes.isAuthExpired) {
+          return { tracks: [], error: videoRes.error, isAuthExpired: true };
+        }
         if (videoRes.data?.items) {
           for (const v of videoRes.data.items) {
-            if (v.id && v.contentDetails?.duration) {
-              const ms = parseIsoDurationToMs(v.contentDetails.duration);
-              if (ms !== undefined) {
-                durationMap.set(v.id, ms);
-              }
-            }
+            if (!v.id) continue;
+            const privacyStatus = v.status?.privacyStatus;
+            const uploadStatus = v.status?.uploadStatus;
+            const available =
+              privacyStatus !== 'private' &&
+              uploadStatus !== 'rejected' &&
+              uploadStatus !== 'deleted';
+            videoDetailsMap.set(v.id, {
+              durationMs: parseIsoDurationToMs(v.contentDetails?.duration),
+              categoryId: v.snippet?.categoryId,
+              channelTitle: v.snippet?.channelTitle,
+              available,
+            });
           }
         }
       }
 
-      // Step 3: Map to ExternalTrack with best-effort metadata
-      const tracks: ExternalTrack[] = rawItems.map((item) => {
+      // Step 3: Map available items to ExternalTrack while preserving exact API order (latest first for likes)
+      const tracks: ExternalTrack[] = [];
+      for (const item of rawItems) {
         const snippet = item.snippet;
         const videoId =
           snippet.resourceId?.videoId || item.contentDetails?.videoId;
-        const thumb =
-          snippet.thumbnails?.high?.url ||
-          snippet.thumbnails?.medium?.url ||
-          snippet.thumbnails?.default?.url ||
-          '';
+        const details = videoDetailsMap.get(videoId);
 
-        const artist =
+        if (videoDetailsMap.size > 0 && (!details || !details.available)) {
+          unavailableCount++;
+          continue;
+        }
+
+        const thumb = pickThumbnailUrl(snippet.thumbnails);
+        const artist = cleanYouTubeArtistName(
           snippet.videoOwnerChannelTitle ||
-          snippet.channelTitle ||
-          'Unknown Artist';
+            details?.channelTitle ||
+            snippet.channelTitle
+        );
 
-        return {
+        tracks.push({
           externalId: videoId,
           title: snippet.title ? snippet.title.trim() : 'Unknown Title',
-          artist: artist.trim(),
+          artist,
           artworkUrl: thumb,
           providerId: 'ytmusic',
-          durationMs: durationMap.get(videoId),
+          durationMs: details?.durationMs,
           externalUrl: `https://www.youtube.com/watch?v=${videoId}`,
-        };
-      });
+          likedAt: snippet.publishedAt || item.contentDetails?.videoPublishedAt,
+          categoryId: details?.categoryId,
+          isAvailable: true,
+        });
+      }
 
-      return { tracks };
+      return { tracks, unavailableCount, totalResults, hasMore };
     } catch (err: any) {
       return { tracks: [], error: err?.message || 'Failed to fetch playlist tracks.' };
+    }
+  }
+
+  /**
+   * Direct fallback using /videos?myRating=like when a channel does not expose relatedPlaylists.likes.
+   */
+  private static async fetchLikedVideosByRating(
+    options: { maxPages?: number } = {}
+  ): Promise<{
+    tracks: ExternalTrack[];
+    unavailableCount?: number;
+    totalResults?: number;
+    hasMore?: boolean;
+    error?: string;
+    isAuthExpired?: boolean;
+  }> {
+    const tracks: ExternalTrack[] = [];
+    let pageToken: string | undefined;
+    let pageCount = 0;
+    const maxPages = options.maxPages ?? 10;
+    let unavailableCount = 0;
+    let totalResults: number | undefined;
+
+    try {
+      do {
+        const params = new URLSearchParams({
+          part: 'snippet,contentDetails,status',
+          myRating: 'like',
+          maxResults: '50',
+        });
+        if (pageToken) params.set('pageToken', pageToken);
+
+        const res = await this.request<any>(`/videos?${params.toString()}`);
+        if (res.isAuthExpired) {
+          return { tracks: [], error: res.error, isAuthExpired: true };
+        }
+        if (res.error && tracks.length === 0) {
+          return { tracks: [], error: res.error };
+        }
+        if (totalResults === undefined && typeof res.data?.pageInfo?.totalResults === 'number') {
+          totalResults = res.data.pageInfo.totalResults;
+        }
+
+        for (const item of res.data?.items || []) {
+          const privacyStatus = item.status?.privacyStatus;
+          const uploadStatus = item.status?.uploadStatus;
+          if (!item.id || privacyStatus === 'private' || uploadStatus === 'rejected' || uploadStatus === 'deleted') {
+            unavailableCount++;
+            continue;
+          }
+          const snippet = item.snippet || {};
+          tracks.push({
+            externalId: item.id,
+            title: snippet.title ? snippet.title.trim() : 'Unknown Title',
+            artist: cleanYouTubeArtistName(snippet.channelTitle),
+            artworkUrl: pickThumbnailUrl(snippet.thumbnails),
+            providerId: 'ytmusic',
+            durationMs: parseIsoDurationToMs(item.contentDetails?.duration),
+            externalUrl: `https://www.youtube.com/watch?v=${item.id}`,
+            likedAt: snippet.publishedAt,
+            categoryId: snippet.categoryId,
+            isAvailable: true,
+          });
+        }
+
+        pageToken = res.data?.nextPageToken;
+        pageCount++;
+      } while (pageToken && pageCount < maxPages);
+
+      return { tracks, unavailableCount, totalResults, hasMore: Boolean(pageToken) };
+    } catch (err: any) {
+      return { tracks: [], error: err?.message || 'Failed to fetch liked videos.' };
+    }
+  }
+
+  /**
+   * Fetches the authenticated account's YouTube Liked collection using Google's
+   * documented read-only Data API v3 (`channels?mine=true` relatedPlaylists.likes
+   * with paginated `playlistItems` + `/videos`, or `/videos?myRating=like` fallback).
+   *
+   * Both endpoints return account-wide likes. Use YouTube's Music category
+   * to select tracks while retaining the order returned by the API.
+   */
+  static async fetchLikedCollection(
+    options: { maxPages?: number } = {}
+  ): Promise<{
+    playlist: ConnectedPlaylist | null;
+    error?: string;
+    isAuthExpired?: boolean;
+  }> {
+    try {
+      const channelRes = await this.request<any>(
+        '/channels?part=contentDetails,snippet&mine=true'
+      );
+      if (channelRes.isAuthExpired) {
+        return { playlist: null, error: channelRes.error, isAuthExpired: true };
+      }
+
+      const likesPlaylistId: string | undefined =
+        channelRes.data?.items?.[0]?.contentDetails?.relatedPlaylists?.likes;
+
+      let targetId = likesPlaylistId || YOUTUBE_MY_RATING_LIKES_ID;
+      let tracksRes = await this.fetchPlaylistTracks(targetId, {
+        maxPages: options.maxPages ?? 6,
+      });
+
+      if (tracksRes.isAuthExpired) {
+        return { playlist: null, error: tracksRes.error, isAuthExpired: true };
+      }
+
+      // If channel's relatedPlaylists.likes playlist ID failed or returned empty (e.g. private LL restriction),
+      // automatically fall back to /videos?myRating=like so likes still load reliably.
+      if (targetId !== YOUTUBE_MY_RATING_LIKES_ID && (tracksRes.error || tracksRes.tracks.length === 0)) {
+        const ratingRes = await this.fetchLikedVideosByRating({ maxPages: options.maxPages ?? 6 });
+        if (ratingRes.isAuthExpired) {
+          return { playlist: null, error: ratingRes.error, isAuthExpired: true };
+        }
+        if (ratingRes.tracks.length > 0 || !tracksRes.error) {
+          tracksRes = ratingRes;
+          targetId = YOUTUBE_MY_RATING_LIKES_ID;
+        }
+      }
+
+      if (tracksRes.error && tracksRes.tracks.length === 0) {
+        return { playlist: null, error: tracksRes.error };
+      }
+
+      const tracks = filterYouTubeLikedMusic(tracksRes.tracks);
+
+      if (__DEV__) {
+        console.log(
+          `[YouTubeAPI] Likes fetched (${targetId}): music=${tracks.length}, unavailable=${tracksRes.unavailableCount || 0}`
+        );
+      }
+
+      const playlist: ConnectedPlaylist = {
+        providerId: 'ytmusic',
+        externalId: targetId,
+        title: YOUTUBE_LIKED_MUSIC_TITLE,
+        coverUrl: tracks.find((track) => track.artworkUrl)?.artworkUrl || '',
+        trackCount: tracks.length,
+        externalUrl: 'https://music.youtube.com/playlist?list=LM',
+        lastSyncedAt: Date.now(),
+        tracks,
+        kind: 'likes',
+        unavailableCount: tracksRes.unavailableCount || 0,
+        sourceLabel: YOUTUBE_LIKED_MUSIC_SOURCE,
+        sortOrder: 'latest_first',
+      };
+
+      return { playlist };
+    } catch (err: any) {
+      return {
+        playlist: null,
+        error: err?.message || 'Failed to fetch liked collection.',
+      };
     }
   }
 }

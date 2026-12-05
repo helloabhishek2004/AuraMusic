@@ -1,6 +1,7 @@
 import { DownloadAlbumButton } from "@/src/components/ui/download-album-button";
 import { Ionicons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { refreshLiveCollection } from "@/src/features/recommendations/services/live-collection.service";
+import { useNetworkStore } from "@/src/features/network/store/network.store";
 import { FlashList } from "@shopify/flash-list";
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -57,7 +58,6 @@ import { glass, motion, palette, radius, spacing } from "@/src/design/tokens";
 import { parseDuration, formatDuration } from "@/src/utils/time";
 import { getTrackArtwork, getArtworkUrl } from "@/src/features/player/utils/track-identity";
 import { resolveArtwork } from "@/src/features/player/utils/artwork-resolver";
-import { requestIdleTask } from "@/src/utils/idle-task";
 
 // Components
 import { AtmosphericBackground } from "@/src/components/ui/atmospheric-background";
@@ -75,7 +75,6 @@ import { AuraArtwork } from "@/src/components/ui/aura-artwork";
 import { AlbumDetails, MusicTrack } from "@/src/types/music";
 
 const CACHE_PREFIX = "album_cache_";
-const IN_MEMORY_CACHE: Record<string, AlbumDetails> = {};
 
 const AnimatedFlashList = Animated.createAnimatedComponent(
   FlashList,
@@ -97,6 +96,8 @@ function AlbumScreen() {
   const [album, setAlbum] = useState<AlbumDetails | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const loadSequence = useRef(0);
 
   // Animation values
   const pageOpacity = useSharedValue(0);
@@ -184,124 +185,42 @@ function AlbumScreen() {
     }
   }, []);
 
-  const fetchAlbumData = useCallback(async (id: string, useCache = true) => {
+  const fetchAlbumData = useCallback(async (id: string, force = false) => {
     if (!id) return;
-
-    // Use requestIdleTask to ensure the transition animation completes before starting heavy work
-    requestIdleTask(async () => {
-      // 1. Check local prefix or local match
-      if (id.startsWith("local-album-")) {
-        setIsLoading(true);
-        const localAlbum = resolveLocalAlbum(id);
-        if (localAlbum) {
-          setAlbum(localAlbum);
-          setIsLoading(false);
-          setError(null);
-          return;
-        } else {
-          setError("Local album has no downloaded tracks.");
-          setIsLoading(false);
-          return;
-        }
+    const sequence = ++loadSequence.current;
+    const isCurrent = () => sequence === loadSequence.current;
+    setError(null);
+    if (force) setRefreshing(true);
+    const local = resolveLocalAlbum(id);
+    try {
+      const result = id.startsWith("local-album-") ? local : await refreshLiveCollection({
+        key: CACHE_PREFIX + id,
+        seed: local,
+        online: !useNetworkStore.getState().isOffline,
+        force,
+        isCurrent,
+        publish: (data) => { if (isCurrent()) { setAlbum(data); setIsLoading(false); } },
+        load: async () => {
+          const isBrowseId = /^(MPREb_|FEmusic_|VL)/.test(id);
+          const browseId = isBrowseId ? id : (await musicService.lookupAlbumByName(id))?.id;
+          return browseId ? musicService.getAlbumDetails(browseId) : null;
+        },
+      });
+      if (isCurrent()) {
+        setAlbum(result);
+        if (!result) setError("No playable album tracks are available. Try refreshing when online.");
       }
-
-      // 2. Check Memory Cache
-      if (useCache && IN_MEMORY_CACHE[id]) {
-        setAlbum(IN_MEMORY_CACHE[id]);
-        setIsLoading(false);
-        return;
-      }
-
-      // 3. Check AsyncStorage Cache
-      if (useCache) {
-        try {
-          const cachedData = await AsyncStorage.getItem(CACHE_PREFIX + id);
-          if (cachedData) {
-            const parsed = JSON.parse(cachedData);
-            setAlbum(parsed);
-            IN_MEMORY_CACHE[id] = parsed;
-            setIsLoading(false);
-            return;
-          }
-        } catch (e) {
-          console.warn("[Album Page] Cache read failed:", e);
-        }
-      }
-
-      // 4. Check Network Status
-      const { useNetworkStore } = require("@/src/features/network/store/network.store");
-      const isOnline = useNetworkStore.getState().isOnline;
-
-      if (!isOnline) {
-        const local = resolveLocalAlbum(id);
-        if (local) {
-          setAlbum(local);
-          IN_MEMORY_CACHE[id] = local;
-          setIsLoading(false);
-          setError(null);
-          return;
-        } else {
-          setAlbum(null);
-          setIsLoading(false);
-          return;
-        }
-      }
-
-      setIsLoading(true);
-      try {
-        let targetBrowseId = id;
-        let data = null;
-
-        if (targetBrowseId.startsWith("MPREb_") || targetBrowseId.startsWith("FEmusic_") || targetBrowseId.startsWith("VL")) {
-          data = await musicService.getAlbumDetails(targetBrowseId);
-        } else {
-          // If id is an album title, look up the album browseId first
-          const albumEntity = await musicService.lookupAlbumByName(targetBrowseId);
-          if (albumEntity?.id) {
-            targetBrowseId = albumEntity.id;
-            data = await musicService.getAlbumDetails(targetBrowseId);
-          }
-        }
-
-        // Fallback: If not found yet and id wasn't an MPREb_ browseId, try lookupAlbumByName
-        if (!data && !id.startsWith("MPREb_")) {
-          const albumEntity = await musicService.lookupAlbumByName(id);
-          if (albumEntity?.id) {
-            data = await musicService.getAlbumDetails(albumEntity.id);
-          }
-        }
-
-        if (data) {
-          setAlbum(data);
-          IN_MEMORY_CACHE[id] = data;
-          IN_MEMORY_CACHE[targetBrowseId] = data;
-          await AsyncStorage.setItem(CACHE_PREFIX + id, JSON.stringify(data));
-        } else {
-          const local = resolveLocalAlbum(id);
-          if (local) {
-            setAlbum(local);
-            setError(null);
-          } else {
-            setError("Album not found.");
-          }
-        }
-      } catch (e: any) {
-        console.warn("[Album Page] Remote fetch failed, trying local resolution:", e?.message || e);
-        const local = resolveLocalAlbum(id);
-        if (local) {
-          setAlbum(local);
-          setError(null);
-        } else {
-          setError(e?.message || "Unable to load album details.");
-        }
-      } finally {
-        setIsLoading(false);
-      }
-    });
+    } finally {
+      if (isCurrent()) { setIsLoading(false); setRefreshing(false); }
+    }
   }, [resolveLocalAlbum]);
 
   useEffect(() => {
-    fetchAlbumData(albumId as string);
+    setAlbum(null);
+    setIsLoading(true);
+    setRefreshing(false);
+    void fetchAlbumData(albumId as string);
+    return () => { loadSequence.current++; };
   }, [albumId, fetchAlbumData]);
 
   const scrollHandler = useAnimatedScrollHandler({
@@ -460,7 +379,7 @@ function AlbumScreen() {
             {error}
           </AuraText>
           <TouchableOpacity
-            onPress={() => fetchAlbumData(albumId as string)}
+            onPress={() => fetchAlbumData(albumId as string, true)}
             style={styles.retryButton}
           >
             <AuraText variant="body" style={styles.retryText}>
@@ -544,6 +463,8 @@ function AlbumScreen() {
           renderItem={renderTrackItem}
           keyExtractor={(item: any) => item.id}
           onScroll={scrollHandler}
+          refreshing={refreshing}
+          onRefresh={() => fetchAlbumData(albumId as string, true)}
           {...ScrollPhysics.STANDARD}
           ListHeaderComponent={
             <>

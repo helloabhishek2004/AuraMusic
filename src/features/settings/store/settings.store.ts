@@ -33,15 +33,17 @@ export interface SettingsState {
 
   // LOCAL BACKUP & RESTORE
   localAutoBackupEnabled: boolean;
+  lastLocalBackupAt: number | null;
 
   // ACTIONS
   setStreamingQuality: (type: 'wifi' | 'cellular', quality: AudioQuality) => void;
   setDownloadQuality: (type: 'wifi' | 'cellular', quality: AudioQuality) => void;
-  toggleSetting: (key: keyof Omit<SettingsState, 'streamingQualityWifi' | 'streamingQualityCellular' | 'downloadQualityWifi' | 'downloadQualityCellular' | 'maxSongCacheGB' | 'accentColor' | 'setStreamingQuality' | 'setDownloadQuality' | 'toggleSetting' | 'setMaxSongCache' | 'setAccentColor' | 'setGoogleSyncEnabled' | 'setLocalAutoBackupEnabled'>) => void;
+  toggleSetting: (key: keyof Omit<SettingsState, 'streamingQualityWifi' | 'streamingQualityCellular' | 'downloadQualityWifi' | 'downloadQualityCellular' | 'maxSongCacheGB' | 'accentColor' | 'lastLocalBackupAt' | 'setStreamingQuality' | 'setDownloadQuality' | 'toggleSetting' | 'setMaxSongCache' | 'setAccentColor' | 'setGoogleSyncEnabled' | 'setLocalAutoBackupEnabled' | 'setLastLocalBackupAt' | 'restoreSettings'>) => void;
   setMaxSongCache: (limit: number | 'unlimited') => void;
   setAccentColor: (color: string) => void;
   setGoogleSyncEnabled: (enabled: boolean) => void;
   setLocalAutoBackupEnabled: (enabled: boolean) => void;
+  setLastLocalBackupAt: (timestamp: number | null) => void;
   restoreSettings: (settings: Partial<SettingsState>) => void;
 }
 
@@ -79,6 +81,7 @@ export const useSettingsStore = create<SettingsState>()(
       hapticsEnabled: true,
       googleSyncEnabled: true,
       localAutoBackupEnabled: true,
+      lastLocalBackupAt: null,
 
       // Actions
       setStreamingQuality: (type, quality) => {
@@ -134,6 +137,7 @@ export const useSettingsStore = create<SettingsState>()(
         } catch (_) {}
       },
       setLocalAutoBackupEnabled: (enabled) => set({ localAutoBackupEnabled: enabled }),
+      setLastLocalBackupAt: (timestamp) => set({ lastLocalBackupAt: timestamp }),
       restoreSettings: (restored) => {
         set((state) => ({ ...state, ...restored }));
         try {

@@ -84,7 +84,7 @@ export async function fetchLatestRelease(): Promise<ReleaseInfo> {
     }
 
     const data = await res.json();
-    const tag = data.tag_name || "v3.1.0";
+    const tag = data.tag_name || FALLBACK_RELEASE.tag;
     const assets: Array<{ name: string; size: number; browser_download_url: string }> = data.assets || [];
 
     // Find the APK file

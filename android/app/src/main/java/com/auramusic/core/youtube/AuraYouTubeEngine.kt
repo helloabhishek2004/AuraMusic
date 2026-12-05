@@ -183,6 +183,10 @@ class AuraYouTubeEngine(private val context: Context) {
 
                                         val art = extractThumbnail(card)
                                         val subLower = subtitle.lowercase()
+                                        val isPodcastHero = topMusicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" ||
+                                            subLower.contains("podcast") ||
+                                            subLower.contains("episode") ||
+                                            subLower.contains("audiobook")
                                         var cardType = "SONG"
                                         if (subLower.contains("artist") || browseId.startsWith("UC")) {
                                             cardType = "ARTIST"
@@ -196,6 +200,10 @@ class AuraYouTubeEngine(private val context: Context) {
                                             cardType = "VIDEO"
                                         } else if (watchId.isNotEmpty()) {
                                             cardType = "SONG"
+                                        }
+
+                                        if (isPodcastHero) {
+                                            continue
                                         }
 
                                         if (artistName.isEmpty()) {
@@ -426,8 +434,15 @@ class AuraYouTubeEngine(private val context: Context) {
         }
 
         // 3. Fallback to parsing subtitle parts
+        if (musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE") {
+            return null
+        }
+
         if (col2Parts.isNotEmpty()) {
             val firstTag = col2Parts[0].lowercase()
+            if (firstTag == "podcast" || firstTag == "episode" || firstTag == "audiobook" || firstTag == "show") {
+                return null
+            }
             if (firstTag == "artist") {
                 itemType = "ARTIST"
                 if (artistName.isEmpty()) artistName = title
@@ -938,6 +953,42 @@ class AuraYouTubeEngine(private val context: Context) {
         }
     }
 
+    private fun collectionContinuation(shelf: JSONObject, items: JSONArray?): String? {
+        val next = shelf.optJSONArray("continuations")?.optJSONObject(0)
+            ?.optJSONObject("nextContinuationData")?.optString("continuation")
+        if (!next.isNullOrBlank()) return next
+        for (index in (items?.length() ?: 0) - 1 downTo 0) {
+            val token = items?.optJSONObject(index)?.optJSONObject("continuationItemRenderer")
+                ?.optJSONObject("continuationEndpoint")?.optJSONObject("continuationCommand")?.optString("token")
+            if (!token.isNullOrBlank()) return token
+        }
+        return null
+    }
+
+    private fun fetchCollectionContinuation(token: String): JSONObject? {
+        val body = JSONObject().put("context", getBaseContext()).put("continuation", token)
+        val request = Request.Builder()
+            .url("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false")
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .header("User-Agent", "Mozilla/5.0")
+            .build()
+
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val root = JSONObject(response.body?.string() ?: return null)
+                val shelves = root.optJSONObject("continuationContents")
+                shelves?.optJSONObject("musicPlaylistShelfContinuation")
+                    ?: shelves?.optJSONObject("musicShelfContinuation")
+                    ?: root.optJSONArray("onResponseReceivedActions")?.optJSONObject(0)
+                        ?.optJSONObject("appendContinuationItemsAction")
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "Collection continuation unavailable", error)
+            null
+        }
+    }
+
     suspend fun getAlbumDetails(browseId: String): JSONObject {
         return suspendCancellableCoroutine { continuation ->
             val actualBrowseId = if (browseId.startsWith("PL") || browseId.startsWith("RD") || browseId.startsWith("OLAK5uy_")) "VL$browseId" else browseId
@@ -1065,35 +1116,47 @@ class AuraYouTubeEngine(private val context: Context) {
                             ?: root.optJSONObject("contents")?.optJSONObject("singleColumnBrowseResultsRenderer")?.optJSONArray("tabs")?.optJSONObject(0)?.optJSONObject("tabRenderer")?.optJSONObject("content")?.optJSONObject("sectionListRenderer")?.optJSONArray("contents")
                             ?: root.optJSONObject("contents")?.optJSONObject("twoColumnBrowseResultsRenderer")?.optJSONArray("tabs")?.optJSONObject(0)?.optJSONObject("tabRenderer")?.optJSONObject("content")?.optJSONObject("sectionListRenderer")?.optJSONArray("contents")
                         
+                        val trackIds = mutableSetOf<String>()
+                        fun appendTracks(items: JSONArray?) {
+                            if (items == null) return
+                            for (i in 0 until items.length()) {
+                                val item = items.optJSONObject(i)?.optJSONObject("musicResponsiveListItemRenderer") ?: continue
+                                val parsed = parseResponsiveItem(item, tracksArray.length()) ?: continue
+                                val trackId = parsed.optString("videoId")
+                                val videoType = parsed.optString("musicVideoType")
+                                if (trackId.isEmpty() || videoType.contains("PODCAST") || !trackIds.add(trackId)) continue
+
+                                val trackArtwork = parsed.optString("thumbnail").ifEmpty { artwork }
+                                tracksArray.put(JSONObject().apply {
+                                    put("id", trackId)
+                                    put("title", parsed.optString("title"))
+                                    put("artist", parsed.optString("artistName").takeUnless { it.isEmpty() || it == "Unknown Artist" } ?: artist)
+                                    put("artistId", parsed.optString("artistId"))
+                                    put("album", parsed.optString("albumName").ifEmpty { title })
+                                    put("albumId", parsed.optString("albumId").ifEmpty { browseId })
+                                    put("duration", (parsed.optInt("durationMs") / 1000).takeIf { it > 0 } ?: 240)
+                                    put("musicVideoType", videoType)
+                                    put("artworkUrl", trackArtwork)
+                                    put("art", trackArtwork)
+                                })
+                            }
+                        }
+
+                        val visitedTokens = mutableSetOf<String>()
                         if (sections != null) {
                             for (s in 0 until sections.length()) {
                                 val section = sections.optJSONObject(s) ?: continue
-                                val items = section.optJSONObject("musicShelfRenderer")?.optJSONArray("contents")
-                                    ?: section.optJSONObject("musicPlaylistShelfRenderer")?.optJSONArray("contents")
+                                val shelf = section.optJSONObject("musicPlaylistShelfRenderer")
+                                    ?: section.optJSONObject("musicShelfRenderer")
                                     ?: continue
-
-                                for (i in 0 until items.length()) {
-                                    val item = items.optJSONObject(i)?.optJSONObject("musicResponsiveListItemRenderer") ?: continue
-                                    val parsed = parseResponsiveItem(item, tracksArray.length())
-                                    if (parsed != null) {
-                                        val trackId = parsed.optString("id")
-                                        if (trackId.isEmpty()) continue
-
-                                        val tJson = JSONObject()
-                                        tJson.put("id", trackId)
-                                        tJson.put("title", parsed.optString("title"))
-                                        tJson.put("artist", if (parsed.optString("artistName").isNotEmpty() && parsed.optString("artistName") != "Unknown Artist") parsed.optString("artistName") else artist)
-                                        tJson.put("artistId", parsed.optString("artistId"))
-                                        tJson.put("album", if (parsed.optString("albumName").isNotEmpty()) parsed.optString("albumName") else title)
-                                        tJson.put("albumId", if (parsed.optString("albumId").isNotEmpty()) parsed.optString("albumId") else browseId)
-                                        val durationSec = parsed.optInt("durationMs") / 1000
-                                        tJson.put("duration", if (durationSec > 0) durationSec else 240)
-                                        val trackThumb = parsed.optString("thumbnail")
-                                        val finalArt = if (trackThumb.isNotEmpty()) trackThumb else artwork
-                                        tJson.put("artworkUrl", finalArt)
-                                        tJson.put("art", finalArt)
-                                        tracksArray.put(tJson)
-                                    }
+                                val items = shelf.optJSONArray("contents")
+                                appendTracks(items)
+                                var next = collectionContinuation(shelf, items)
+                                while (next != null && continuation.isActive && visitedTokens.size < 20 && visitedTokens.add(next)) {
+                                    val page = fetchCollectionContinuation(next) ?: break
+                                    val pageItems = page.optJSONArray("contents") ?: page.optJSONArray("continuationItems")
+                                    appendTracks(pageItems)
+                                    next = collectionContinuation(page, pageItems)
                                 }
                             }
                         }

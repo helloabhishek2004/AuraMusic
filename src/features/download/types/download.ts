@@ -9,12 +9,15 @@ export interface DownloadedTrack extends PlayerTrack {
   fileSize?: number;
 }
 
+export type WaitingReason = 'wifi' | 'network' | null;
+
 export interface DownloadTask {
   track: PlayerTrack;
   status: DownloadStatus;
   progress: number;
   error?: string;
   retryCount: number;
+  waitingReason?: WaitingReason;
 }
 
 export interface DownloadNotification {
@@ -48,6 +51,7 @@ export interface DownloadQueueItem {
   lastError?: string;
   downloadUrl?: string;
   updatedAt?: number;
+  waitingReason?: WaitingReason;
 }
 
 export interface DownloadState {
@@ -86,7 +90,8 @@ export interface DownloadActions {
     speedBytesPerSecond?: number,
     estimatedTimeRemaining?: number
   ) => void;
-  updateStatus: (trackId: string, status: DownloadStatus, error?: string) => void;
+  updateStatus: (trackId: string, status: DownloadStatus, error?: string, waitingReason?: WaitingReason) => void;
+  cancelDownloadLocally: (trackId: string) => void;
   setDownloaded: (track: DownloadedTrack) => void;
   clearFailed: () => void;
   clearCompleted: () => void;

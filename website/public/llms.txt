@@ -8,23 +8,19 @@ AuraMusic provides a focused, ad-free listening experience on Android. The playe
 
 ## Platform
 - Operating System: Android 7.0 (API level 24) and higher
-- Target SDK: 36 (Android 14+ compatible)
+- Target SDK: 36 (Android 16)
 - Architectures: Universal ABI (arm64-v8a, armeabi-v7a, x86_64)
 - Package Identifier: com.anonymous.AuraMusic
 
-## Current Release
-- Stable Version: v3.1.0
-- Release Tag: v3.1.0
-- Package Name: AuraMusic-v3.1.0-universal.apk
-- File Size: 114.2 MB
-- Release Date: October 18, 2026
-- Distribution: Direct standalone APK release
+## Releases
+- Stable downloads, checksums, and upgrade notes: https://github.com/helloabhishek2004/AuraMusic/releases/latest
+- Distribution: Signed standalone Android APK
 
 ## Official Links
 - Website: https://listenwith-auramusic.vercel.app/
 - Canonical Repository: https://github.com/helloabhishek2004/AuraMusic
 - GitHub Releases: https://github.com/helloabhishek2004/AuraMusic/releases
-- Direct APK Download: https://github.com/helloabhishek2004/AuraMusic/releases/download/v3.1.0/AuraMusic-v3.1.0-universal.apk
+- Latest Signed APK: https://github.com/helloabhishek2004/AuraMusic/releases/latest
 - Privacy Policy: https://listenwith-auramusic.vercel.app/privacy
 - Terms of Service: https://listenwith-auramusic.vercel.app/terms
 
@@ -36,10 +32,6 @@ AuraMusic provides a focused, ad-free listening experience on Android. The playe
 - AndroidX Media3 Core: Audio decoding and playback run on the native Android audio thread with hardware acceleration.
 - Synced Lyrics: Line-by-line vocal tracking powered by LRCLIB with offline caching.
 - Lock-Screen & Notification Controls: Native MediaSession controls with like/unlike action integration.
-
-## Downloads
-- Official Universal APK: https://github.com/helloabhishek2004/AuraMusic/releases/download/v3.1.0/AuraMusic-v3.1.0-universal.apk
-- SHA-256 Checksum: 9695e8d7eea9512294f0551bf202914aa4c785a6d7f87ddce9e55a9d54e2a6a1
 
 ## Documentation / Legal
 - Privacy Policy: https://listenwith-auramusic.vercel.app/privacy

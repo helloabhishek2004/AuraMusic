@@ -1,5 +1,7 @@
 # AuraMusic Lyrics System - Implementation Guide
 
+> The current Android lyrics surface is in `src/components/PlayerOverlay.tsx`. It uses the native `AuraLyricsModule` through `lyrics.service.ts`. The native repository caches lyrics in Room and queries LRCLIB and KuGou. The FastAPI setup and `app/now_playing.tsx` examples below document an earlier implementation. See the [runtime architecture](../../../CONTEXT.md) for the current app structure.
+
 ## Overview
 .\venv\Scripts\Activate 
 cd backend

@@ -174,6 +174,7 @@ export const useAnalyticsStore = create<AnalyticsState & AnalyticsActions>()(
       trackAffinities: {},
       artistCache: {},
       artistProfileCache: {},
+      albumCache: {},
       userTasteProfile: null,
       currentSession: null,
 
@@ -1183,6 +1184,7 @@ export const useAnalyticsStore = create<AnalyticsState & AnalyticsActions>()(
         trackAffinities: state.trackAffinities,
         artistCache: state.artistCache || {},
         artistProfileCache: state.artistProfileCache || {},
+        albumCache: state.albumCache || {},
         userTasteProfile: state.userTasteProfile || null,
         totalHistoryCount: state.totalHistoryCount || 0,
         totalCompletedCount: state.totalCompletedCount || 0,

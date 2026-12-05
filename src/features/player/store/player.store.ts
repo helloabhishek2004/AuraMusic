@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { PlaybackService } from "../services/playback.service";
 import { transitionManager } from "../services/transition-manager";
 import { musicService } from "../../../services/api/music";
-import {
+import type {
     PlaybackStatus,
     PlayerStore,
     PlayerTrack,
@@ -46,6 +46,9 @@ export const usePlayerStore = create<any>()(
   (set, get) => ({
     // State
     currentTrack: null,
+    confirmedTrack: null,
+    confirmedTrackId: null,
+    confirmedTransitionSeq: 0,
     originalQueue: [],
     queue: [],
     currentIndex: -1,
@@ -140,7 +143,7 @@ export const usePlayerStore = create<any>()(
           return track;
         });
 
-        // 3. Update currentTrack if it matches
+        // 3. Update currentTrack / confirmedTrack if it matches
         let currentChanged = false;
         let newCurrent = state.currentTrack;
         if (state.currentTrack && matchesTrack(state.currentTrack)) {
@@ -157,11 +160,28 @@ export const usePlayerStore = create<any>()(
           }
         }
 
-        if (queueChanged || originalChanged || currentChanged) {
+        let confirmedChanged = false;
+        let newConfirmed = state.confirmedTrack;
+        if (state.confirmedTrack && matchesTrack(state.confirmedTrack)) {
+          let changed = false;
+          for (const key of Object.keys(partial)) {
+            if ((state.confirmedTrack as any)[key] !== (partial as any)[key]) {
+              changed = true;
+              break;
+            }
+          }
+          if (changed) {
+            confirmedChanged = true;
+            newConfirmed = { ...state.confirmedTrack, ...partial };
+          }
+        }
+
+        if (queueChanged || originalChanged || currentChanged || confirmedChanged) {
           const updates: Partial<ExtendedPlayerStore> = {};
           if (queueChanged) updates.queue = newQueue;
           if (originalChanged) updates.originalQueue = newOriginal;
           if (currentChanged) updates.currentTrack = newCurrent;
+          if (confirmedChanged) updates.confirmedTrack = newConfirmed;
           set(updates);
 
           // 4. Mirror to native media item if it's the currently playing track
@@ -339,7 +359,7 @@ export const usePlayerStore = create<any>()(
             } else {
                 const { parseLyricsData } = require("../utils/lyrics-parser");
                 const parsed = parseLyricsData(cached.lyrics);
-                const activeTrack = get().currentTrack;
+                const activeTrack = get().confirmedTrack || get().currentTrack;
                 if (activeTrack && (activeTrack.id === track.id || getCanonicalTrackId(activeTrack) === canonicalId)) {
                     set({ lyrics: parsed ? { ...parsed, trackId: track.id } : null, isLyricsLoading: false });
                 }
@@ -363,12 +383,12 @@ export const usePlayerStore = create<any>()(
               parsed = parseLyricsData(response);
           }
           
-          const activeTrack = get().currentTrack;
+          const activeTrack = get().confirmedTrack || get().currentTrack;
           if (activeTrack && (activeTrack.id === track.id || getCanonicalTrackId(activeTrack) === canonicalId)) {
             set({ lyrics: parsed ? { ...parsed, trackId: track.id } : null, isLyricsLoading: false });
           }
         } catch (error) {
-          const activeTrack = get().currentTrack;
+          const activeTrack = get().confirmedTrack || get().currentTrack;
           if (activeTrack && (activeTrack.id === track.id || getCanonicalTrackId(activeTrack) === canonicalId)) {
             set({ isLyricsLoading: false, lyrics: null });
           }
@@ -420,7 +440,14 @@ export const usePlayerStore = create<any>()(
       stop: async () => {
         try {
           await PlaybackService.reset();
-          set({ isPlaying: false, status: "idle", position: 0 });
+          set({
+            isPlaying: false,
+            status: "idle",
+            position: 0,
+            confirmedTrack: null,
+            confirmedTrackId: null,
+            confirmedTransitionSeq: (get().confirmedTransitionSeq || 0) + 1,
+          });
         } catch (e) {
           console.warn("[PlayerStore] stop failed:", e);
         }

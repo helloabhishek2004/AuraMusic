@@ -65,7 +65,9 @@ export class PlaybackService {
         rawArt || null
       );
       
-      const localUrl = (track.isLocal && track.url) ? track.url : null;
+      const localUrl = (track.url && (track.url.startsWith('file://') || track.url.startsWith('content://')))
+        ? track.url
+        : null;
       AuraPlayer.playTrack(track.id, localUrl);
     } catch (error) {
       console.error("[PlaybackService] Failed to load track natively:", error);

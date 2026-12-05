@@ -1,14 +1,21 @@
 package com.auramusic.core.bridge
 
+import android.app.Activity
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.view.WindowManager
 import com.auramusic.core.botguard.PoTokenManager
 import com.auramusic.core.botguard.VisitorDataManager
 import com.auramusic.core.db.AuraDatabase
 import com.auramusic.core.history.PlaybackHistoryManager
+import com.auramusic.core.playback.AuraDeviceAdminReceiver
 import com.auramusic.core.playback.AuraPlayer
 import com.auramusic.core.playback.AuraPlaybackState
+import com.auramusic.core.playback.AuraSleepTimerState
 import com.auramusic.core.playback.PlaybackEvent
 import com.auramusic.core.playback.TrackMetadata
 import com.auramusic.core.stream.AndroidVrStreamResolver
@@ -22,11 +29,7 @@ import kotlinx.coroutines.*
 class AuraPlayerModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
     override fun getName() = "AuraPlayerModule"
 
-    private val visitorDataManager = VisitorDataManager()
-    private val poTokenManager by lazy { PoTokenManager(reactApplicationContext) }
-    private val androidVrResolver by lazy { AndroidVrStreamResolver(visitorDataManager, poTokenManager) }
-    private val innerTubeResolver by lazy { InnerTubeStreamResolver(reactApplicationContext) }
-    private val streamResolver by lazy { UnifiedStreamResolver(reactApplicationContext, innerTubeResolver, androidVrResolver) }
+    private val streamResolver by lazy { UnifiedStreamResolver.getInstance(reactApplicationContext) }
     private val player by lazy { AuraPlayer.getInstance(reactApplicationContext, streamResolver) }
     private val database by lazy { AuraDatabase.getInstance(reactApplicationContext) }
     private val historyManager by lazy { PlaybackHistoryManager(database) }
@@ -36,6 +39,27 @@ class AuraPlayerModule(reactContext: ReactApplicationContext) : ReactContextBase
 
     private var isListening = false
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var pendingAdminPromise: Promise? = null
+    private val REQUEST_CODE_DEVICE_ADMIN = 7101
+
+    private val activityEventListener = object : BaseActivityEventListener() {
+        override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+            if (requestCode == REQUEST_CODE_DEVICE_ADMIN) {
+                val granted = player.isScreenOffPermissionGranted()
+                if (granted) {
+                    player.setSleepTimerTurnOffScreen(true)
+                } else {
+                    player.setSleepTimerTurnOffScreen(false)
+                }
+                pendingAdminPromise?.resolve(granted)
+                pendingAdminPromise = null
+            }
+        }
+    }
+
+    init {
+        reactApplicationContext.addActivityEventListener(activityEventListener)
+    }
 
     private fun ensureListeners() {
         if (isListening) return
@@ -67,6 +91,33 @@ class AuraPlayerModule(reactContext: ReactApplicationContext) : ReactContextBase
                 putBoolean("isLiked", isLiked)
             }
             sendEvent("onNotificationLikeToggled", map)
+        }
+
+        player.addSleepTimerListener { timerState ->
+            if (timerState.reason == "expired") {
+                reactApplicationContext.currentActivity?.let { act ->
+                    act.runOnUiThread {
+                        try {
+                            act.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
+            sendEvent("onSleepTimerChanged", sleepTimerToMap(timerState))
+        }
+        sendEvent("onSleepTimerChanged", sleepTimerToMap(player.getSleepTimerState("sync")))
+    }
+
+    private fun sleepTimerToMap(state: AuraSleepTimerState): WritableMap {
+        return Arguments.createMap().apply {
+            putBoolean("active", state.active)
+            putString("mode", state.mode)
+            putDouble("durationMs", state.durationMs.toDouble())
+            putDouble("remainingMs", state.remainingMs.toDouble())
+            putDouble("endAtEpochMs", state.endAtEpochMs.toDouble())
+            putString("reason", state.reason)
+            putBoolean("turnOffScreen", state.turnOffScreen)
+            putBoolean("screenOffPermissionGranted", state.screenOffPermissionGranted)
         }
     }
 
@@ -288,6 +339,109 @@ class AuraPlayerModule(reactContext: ReactApplicationContext) : ReactContextBase
             } catch (e: Exception) {
                 promise.reject("ERR_SYS_EQ", e.message, e)
             }
+        }
+    }
+
+    @ReactMethod
+    fun setSleepTimer(durationMs: Double, promise: Promise) {
+        ensureListeners()
+        mainHandler.post {
+            try {
+                val state = player.setSleepTimer(durationMs.toLong())
+                promise.resolve(sleepTimerToMap(state))
+            } catch (e: Exception) {
+                promise.reject("ERR_SLEEP_TIMER_SET", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    fun setSleepTimerEndOfTrack(promise: Promise) {
+        ensureListeners()
+        mainHandler.post {
+            try {
+                val state = player.setSleepTimerEndOfTrack()
+                promise.resolve(sleepTimerToMap(state))
+            } catch (e: Exception) {
+                promise.reject("ERR_SLEEP_TIMER_EOT", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    fun cancelSleepTimer(promise: Promise) {
+        ensureListeners()
+        mainHandler.post {
+            try {
+                val state = player.cancelSleepTimer()
+                promise.resolve(sleepTimerToMap(state))
+            } catch (e: Exception) {
+                promise.reject("ERR_SLEEP_TIMER_CANCEL", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    fun getSleepTimerState(promise: Promise) {
+        ensureListeners()
+        mainHandler.post {
+            try {
+                val state = player.getSleepTimerState("sync")
+                promise.resolve(sleepTimerToMap(state))
+            } catch (e: Exception) {
+                promise.reject("ERR_SLEEP_TIMER_GET", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    fun setSleepTimerTurnOffScreen(enabled: Boolean, promise: Promise) {
+        ensureListeners()
+        mainHandler.post {
+            try {
+                val state = player.setSleepTimerTurnOffScreen(enabled)
+                promise.resolve(sleepTimerToMap(state))
+            } catch (e: Exception) {
+                promise.reject("ERR_SLEEP_TIMER_SCREEN", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    fun requestScreenOffPermission(promise: Promise) {
+        ensureListeners()
+        if (player.isScreenOffPermissionGranted()) {
+            mainHandler.post {
+                player.setSleepTimerTurnOffScreen(true)
+                promise.resolve(true)
+            }
+            return
+        }
+
+        val activity = reactApplicationContext.currentActivity
+        if (activity == null) {
+            promise.resolve(false)
+            return
+        }
+
+        pendingAdminPromise?.resolve(false)
+        pendingAdminPromise = promise
+
+        try {
+            val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                putExtra(
+                    DevicePolicyManager.EXTRA_DEVICE_ADMIN,
+                    ComponentName(reactApplicationContext, AuraDeviceAdminReceiver::class.java)
+                )
+                putExtra(
+                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                    "Allow AuraMusic Sleep Timer to turn off and lock the screen when playback stops."
+                )
+            }
+            activity.startActivityForResult(intent, REQUEST_CODE_DEVICE_ADMIN)
+        } catch (e: Exception) {
+            pendingAdminPromise = null
+            promise.reject("ERR_SCREEN_OFF_PERM", e.message, e)
         }
     }
 

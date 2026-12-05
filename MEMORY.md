@@ -4,7 +4,7 @@
 **Branch:** `master`  
 **Version:** `3.1.0` (Android `versionCode 5`)  
 **Package:** `com.anonymous.AuraMusic`  
-**Last Updated:** October 2026  
+**Last Updated:** December 2026
 
 ---
 
@@ -203,13 +203,97 @@ This file preserves cross-session memory, verified forensic findings, hardware i
 
 ---
 
+### 3.9. V5 Phase 1 Android Resume and Download Screens
+
+- **Baseline, December 4, 2026.** The reporter reproduced a brief stall after unlocking on 3.1.0 while Android still showed active playback. Exit history included low-memory kills. The baseline check did not reproduce the reported download-screen closure.
+- **Changes.** Display-mode writes are conditional, stale recommendation preloads run at idle, and progress-only player events leave unchanged Zustand state alone. Downloads updates progress at row level. The detailed queue uses a virtualized SectionList.
+- **Device QA.** A separately signed arm64 release APK was installed alongside the original on the iQOO Neo6. QA used application ID `com.anonymous.AuraMusic.phase1` and a separate local backup filename and directory. Version identifiers stayed at `3.1.0` and Android version code `5`.
+- **Device results.** During a 12-item batch with three active transfers, both download screens opened and stayed in the same app process. Search, scrolling, section collapse, and playback from Downloads worked. Four tracks completed before the remaining QA transfers were paused. Playback continued through one secure lock/unlock cycle with Now Playing expanded, and the reporter said it felt right. No crash was logged for the QA app.
+- **Other checks.** TypeScript, Android Metro export, Gradle release assembly, and focused regression checks passed. The 500-item test simulated queue grouping. A 500-transfer device test and an in-place upgrade of the published app remain unverified.
+- **Baseline phone changes.** One track was downloaded and notification permission was granted on the original install during baseline testing.
+
+---
+
+### 3.10. V5 Phase 2 Cached Playback and Download Reliability
+
+- **Baseline, December 5, 2026.** On `com.anonymous.AuraMusic.phase1` (iQOO Neo6, Wi-Fi, `high` download quality, 6-track *My Dear Melancholy,*), tapping Download Album logged 218 `[DownloadTrace] START` calls in 20s and duplicate `[PreResolve]`/`[Resolver]` calls; first track completion took `120.1 s` and only `3/6` finished after `>209.1 s`.
+- **Changes.**
+  - **Cached/offline playback:** Verified span completeness and readability (`isCacheEntryComplete`) plus representation quality (`aura_media_cache_meta`) in `DownloadUtil.kt` and `AuraPlayer.kt`, fixed `ChunkingDataSource` `Content-Range` total length reporting, and passed `localUrl` for `file://`/`content://` URIs in `playback.service.ts`.
+  - **Download speed & reliability:** Shared `UnifiedStreamResolver.getInstance`, deduplicated in-flight resolutions, used `1_048_576L` chunks with resolved `User-Agent` headers (fixing CDN `403` errors observed on 1.78 MB / 2 MB chunks), added `ensureDownloadServiceActive()` for persisted `QUEUED` restarts, eliminated JS `QUEUED` -> duplicate `START` churn, added `O(N)` `enqueueDownloads`, bounded retries with offline deferral, and fixed `reconcileWithNative` + `app/downloads.tsx` queue hydration across restart.
+  - **Notifications:** Aligned `AuraDownloadService` foreground notification states (`Waiting for Wi-Fi`, `Waiting for network`, `Downloading N tracks • X%`, `Preparing`, `Downloads paused`), positive terminal notification IDs, and `POST_NOTIFICATIONS` permission checks.
+- **Device results (iQOO Neo6, `139002748200065`, `com.anonymous.AuraMusic.phase1`):**
+  - **Offline / cached playback (airplane mode + Wi-Fi off):** Completed download *Hurt You* (`wKDU5pXhf5o`) played via `downloaded_cache` with zero stream URL resolution, sought near the end, and auto-advanced into *I Was Never There* (`OlStmta0Vh4`); full `playerCache` track *Blinding Lights* (`J7p4bzqLvCw`, not downloaded) played via `player_cache` (`STATE_READY` in `242 ms`, zero resolver calls) and completed cleanly (`201583 ms`); partial cache *STAY* (`XfEMj-z3TtA`) and uncached `5DF9aRuiOZo` failed fast offline (`[OfflinePlay][Miss]` / `Track is unavailable offline`) and resumed via online resolution once Wi-Fi reconnected (`319 ms`); local file `AUD-20261122-WA0041.opus` (`hasLocalUrl=true`, `STATE_READY` in `239 ms`) played in airplane mode.
+  - **Benchmarks (`high` on Wi-Fi):** Cold un-cached 9-track *dont smile at me* (~31.2 MB) recorded `9` `START` calls, `9` resolver calls (`0` duplicates), `0.55 s` to first resolved stream (`0.67 s` for 3 concurrent starts), `10.21 s` to 1st track completion (`-tn2S3kJlyU`), `27.59 s` to 6th completion, and `35.77 s` total (`9/9`) with active audio playback remaining `PLAYING(3)`. Re-downloading *My Dear Melancholy,* finished `6/6` in `7.91 s` (with 4 tracks reusing prior `downloadCache` spans and 2 tracks, including previously 403-failing `JcVDXHeD59c`, resolving and downloading cleanly).
+  - **Queue & notification parity:** Verified `Downloading 3 tracks • 48%`, `Waiting for Wi-Fi` (`3 tracks queued` matching `Dawn FM`/`Gasoline` UI rows), `Download failed` (`id=3113`) + auto-retry, Pause/Resume on `Downloads` and `Download Queue`, single-track `CANCEL`, hard `am force-stop` mid-batch resuming on Wi-Fi reconnect, and completion (`Starboy The Weeknd`, `4,053,750 B`) with `POST_NOTIFICATIONS` revoked without crashes.
+- **Simulated & remaining checks:** `tests/phase2-download-queue.test.mjs` (3/3 passing, including 500-item synthetic queue stress test and unchanged-status restart hydration), `npx tsc --noEmit`, `npx expo export --platform android` (`2089` modules), and `:app:assembleRelease` (`C:\aura-v5p1-qa`) all passed. The final JS restart-hydration patch (`reconcileWithNative` + `app/downloads.tsx`) is verified in `tests/phase2-download-queue.test.mjs` and built in the latest QA APK, while re-installing that final APK (`adb install -r` timed out while phone was in active use) and locked-screen notification dump remain un-re-run on hardware before Phase 3 begins.
+
+---
+
+### 3.11. V5 Phase 3 Now Playing Transitions and Sleep Timer
+
+- **Changes.**
+  - **Now Playing transitions:** Added `confirmedTrack`, `confirmedTrackId`, and `confirmedTransitionSeq` to `player.store.ts` / `playback.controller.ts`; reset `positionMs = 0L` inside `AuraPlayer.kt` on track start/transition and reset `playbackProgress.positionMs` on confirmed track ID changes; guarded stale `PLAY_STARTED` events against `lastState.currentTrackId`; replaced key-based `Image` unmounting in `PlayerOverlay.tsx` with persistent dual-slot `NowPlayingArtworkStage` and `NowPlayingBackdropStage` (with `hideFallbackGlyph` in `aura-artwork.tsx` so local/missing artwork renders clean ambient gradients without fallback letters behind the card); synchronized card, backdrop, and track title/artist swipe transitions using `SWIPE_STRIDE` and boundary clamping; removed the extra loading chip and added an error retry pill.
+  - **Sleep Timer & screen-off:** Implemented native Media3-owned Sleep Timer in `AuraPlayer.kt` and `AuraPlayerModule.kt` supporting duration timers, `end_of_track` (deferring `REPEAT_MODE_ONE` and ahead-of-time item pre-attachment until expiry/cancel), `1500ms` fade-out before pausing once and restoring volume (`sleepFade=1.0`) for manual resume, SharedPreferences persistence across restarts (`aura_sleep_timer`), and optional `AuraDeviceAdminReceiver` (`DevicePolicyManager.lockNow()`) screen-off on expiry. Added `sleep-timer.store.ts`, `SleepTimerSheet.tsx` (`5/15/30/45/60 min` presets, `-`/`+`/numeric custom input, `End of Track`, screen-off toggle, `Turn Off Timer`), `MoreMenuSurface` entry row, and countdown chip near controls.
+  - **Local Library UI (`app/local_library.tsx`):** Fixed the `isLoading` spinner stuck behind first-visit `OnboardingModal` before permission grant, fixed `LiquidGlass` modal `flex: 1`/`height: '100%'` collapse with `flex: 0`/`height: undefined` container styling, added an `AppState` `'active'` permission sync listener, and upgraded pre-permission (`EmptyGrantState`), `OnboardingModal`, `PermissionDeniedModal`, and `EmptyNoTracksState` with matched Liquid Glass cards and `Open App Settings` recovery.
+- **Device results (iQOO Neo6, `139002748200065`, `com.anonymous.AuraMusic.phase1`):**
+  - **Now Playing transitions:** Verified rapid `3x` Next skips (`vCOXTEzfoJ4 -> 86kEbw4pvxU -> kMXs99tPkcg -> OeqV6oyNHc0`) with stale AOT and lyrics cancellation, horizontal swipe Next/Prev (`OeqV6oyNHc0 <-> 1XqIWr_WqM4`), Android media key `KEYCODE_MEDIA_NEXT`, cross-album artwork/backdrop swaps (`Top 100 Songs 2026` -> `International Love` -> `World's Greatest!`), natural auto-advance (`OLqaMYc9LFE -> L47IqCmBS3I`), Queue sheet, Time-Synced Lyrics sheet, Android Back collapse (`Queue`/`Lyrics` -> `Now Playing` -> `Downloads`), and Local Library OPUS playback (`AUD-20261124-WA0038`) with clean gradient backdrop (`hideFallbackGlyph`). `dumpsys gfxinfo`: `2831` frames, `13ms` P50, `15ms` P90, `18ms` P95, `5ms–6ms` GPU.
+  - **Sleep Timer:** Verified `15 min` preset chip (`🌙 14:58`), timer replacement (`15 min` -> `End of Track`), `End of Track` staying armed across manual skip (`Less Than Zero` -> `Phantom Regret by Jim`), `End of Track` fade-out (`0.892 -> 0.082`) and `STATE_ENDED` pause ONCE with queue preserved and `effectiveVolume=1.0` manual resume (`PLAY_RESUMED`), `30 min` survival across `am force-stop` (`Restored persisted duration timer remaining=1794587ms`), explicit `Turn Off Timer` cancellation, and live `1 min` (`60000ms`) custom numeric input timer expiring after 60s with 20-step `1500ms` fade (`0.95 -> 0.02`), `PAUSED(2)` at `position=151430`, and `[SleepTimer] Locking / turning off screen via DevicePolicyManager` (`mWakefulness=Asleep`). Zero crash logs (`adb logcat -b crash -d`) and zero crash/ANR exits in `dumpsys activity exit-info`.
+  - **Local Library UI:** Verified `EmptyGrantState` Liquid Glass screen with `READ_MEDIA_AUDIO` revoked, full uncollapsed `PermissionDeniedModal`, and automatic reload into `AUD-20261122-WA0041`/`AUD-20261124-WA0038` after permission restore.
+- **Automated checks & notes:** `npx tsc --noEmit`, `node --test --test-reporter=spec tests/phase3-player-transitions-sleep.test.mjs tests/phase2-download-queue.test.mjs` (5/5 passing), `npx expo export --platform android` (`2092` modules, `7.3MB` `.hbc`), and `:app:assembleRelease` (`BUILD SUCCESSFUL in 1m 15s`) all passed on the final Phase 3 code. Live hardware duration expiry was timed end-to-end with the custom `1 min` timer and Device Admin screen-off; the `5 min` preset wall-clock wait and repeated locked-screen `End of Track` wait were not separately timed on device.
+
+---
+
+### 3.12. V5 Phase 4 YouTube Likes and Automatic Local Backup (PC-Verified, Device QA Pending)
+
+- **Changes.**
+  - **YouTube likes in Connected Apps:** Added paginated `fetchLikedCollection()` and `/videos?myRating=like` fallback in `YouTubeApiService` (`youtube.readonly`), filtering unavailable/private/deleted entries and preserving newest-liked-first order; normalized `- Topic` artists; added verified-`videoId` fast-path & `isAvailable === false` guard in `track-resolver.service.ts`; wired `likedCollection` into `YouTubeMusicProvider`, `ConnectedLibrariesStore` (`syncService` & `refreshLikedCollection`), `YouTubeDataCleanupService` (purge on disconnect/`AUTH_EXPIRED` and 30-day prune), `ConnectedLibrariesSection.tsx`, `app/playlist/[id].tsx`, and a dedicated `Latest YouTube Likes` section inside `app/connected_apps.tsx` strictly separated from local `useLikesStore`.
+  - **Dependable automatic local backup:** Added Zustand `persist` hydration barriers, durable-field change signatures, a serialized single-flight export coordinator with `pendingAutoFollowUp` for edits arriving during an active write, AppState background flush, token/credential stripping (`stripSensitiveKeys`), and live status/timestamp subscription (`subscribeStatus`, persisted `lastLocalBackupAt`) across `local-backup.service.ts`, `settings.store.ts`, and `app/(tabs)/settings.tsx`. Hardened `LocalBackupManager.kt` (`writePayloadToDocuments`) to stage into `.staging.json` (`IS_PENDING = 1`, verified before replacing existing MediaStore backup) on API 29+ and atomic temp-file swap on `<Q`, plus defensive preference token key exclusion.
+- **PC verification:** `npx tsc --noEmit`, `node --test --test-reporter=spec tests/phase4-backup-and-yt-likes.test.mjs tests/phase3-player-transitions-sleep.test.mjs tests/phase2-download-queue.test.mjs` (`8/8` passing), `npx expo export --platform android` (`2092` modules, `7.4MB` `.hbc`), and `:app:assembleRelease` (`C:\aura-v5p1-qa`, `BUILD SUCCESSFUL in 2m 59s`) all passed.
+- **Device QA status:** Deferred to the end per user instruction while iQOO Neo6 was disconnected. Installing `C:\aura-v5p1-qa\android\app\build\outputs\apk\release\app-release.apk`, verifying live YouTube Music vs YouTube Data API v3 likes on an authorized test account, testing QA backup/restore/interrupted-write flows on `Documents/AuraMusicPhase1QA/phase1-test-backup.json`, and running the Phase 1 regression check remain pending device connection.
+
+---
+
+### 3.13. Gemini AI and Voice Assistant Removal
+
+- **Action:** Removed all in-app Gemini copilot and Android OS voice assistant integrations (`src/features/gemini-assistant/`, `AuraSpeechModule.kt`, `shortcuts.xml`, `MEDIA_PLAY_FROM_SEARCH` handlers, and UI voice pills) across TypeScript, Kotlin, and XML per user directive.
+
+---
+
+### 3.14. Pure-Black Splash, Dynamic Home Categories, and YouTube Library Integration
+
+- **Single Transparent White Splash Icon:** Added `windowSplashScreenIconBackgroundColor` (`@android:color/transparent`) to `android/app/src/main/res/values/styles.xml` on pure `#000000` (`colors.xml`) with transparent white `splashscreen_logo.png` drawables, and replaced flat circular glow views in `src/components/ui/AnimatedSplashReveal.tsx` with feathered SVG `<RadialGradient>` and a `176dp` glyph container matching Android splash sizing so only one white icon renders and fades cleanly into Home.
+- **UI & Media Polish:** Added optimistic seek-lock during progress scrubbing in `PlayerOverlay.tsx`, monotonic spring smoothing for `DownloadButton` progress rings, muted dark obsidian geometric fallback artwork (`AuraArtwork`), and expanded Local Library permission modals plus audio-URI artwork filtering (`app/local_library.tsx`, `src/services/local-music.service.ts`).
+- **Dynamic Music-Only Home (`home-categories.service.ts`, `HomeSkeleton.tsx`, `app/(tabs)/index.tsx`):** Switched Home to non-blocking two-phase recommendation hydration, Liquid Glass loading skeletons, strictly music-only shelves ranked dynamically from listening history and likes, and a virtualized vertical `FlashList`.
+- **YouTube Music Likes & Playlists (`app/(tabs)/library.tsx`, `youtube-api.service.ts`, `google-auth.service.ts`):** Added `/videos?myRating=like` fallback inside `YouTubeApiService.fetchLikedCollection()` and matching `channelNotFound`/`youtubeSignupRequired` scope probe inside `GoogleAuthService.verifyYouTubeScope`, and added `YouTubeLibrarySection` directly in `app/(tabs)/library.tsx` displaying connected YouTube Liked Songs and Playlists alongside `app/connected_apps.tsx` (opening into `ConnectedPlaylistView` on `/playlist/[id]`). Note: Android Google Sign-In OAuth (`DEVELOPER_ERROR` code `10`) validates exact APK `applicationId` + signing certificate SHA-1 registered in Google Cloud Console project `304304144156`.
+
+---
+
+### V5 production candidate handoff
+
+- The current working tree contains V5 source changes beyond Phase 1. Git has published tags through `v3.1.0`. There is no verified V4 tag in this checkout to compare with the reported working install.
+- Collection detail refresh now retains playable cached or seed tracks across unavailable responses. Native browse consumes continuation pages and preserves media-type metadata for the music-only filter. Tests exercise collection refresh and the YouTube API’s one-time 401 retry using mocks.
+- **Build checks.** TypeScript, the 16 Node tests, Android Metro bundling, and the arm64 Gradle release build passed. The signed artifact is `android/app/build/outputs/apk/release/AuraMusic-V5-arm64-signed.apk`. It retains application ID `com.anonymous.AuraMusic` and version identifiers `3.1.0` / `5`.
+- **Device migration (6 Dec 2026).** The owner approved replacing the old installation on the iQOO Neo6 after export and checksum verification. The signed V5 release installed under the production application ID. The installed APK signer SHA-1 is `6A:E8:BE:5F:0C:1B:65:05:B3:07:AB:99:0F:0B:B2:3F:5D:C4:94:5F`. The previous signer SHA-1 was `75:B0:81:48:75:95:EA:EB:8F:B5:86:1D:5D:4B:A7:65:65:61:1B:46`.
+- **Restore and playback.** The onboarding restore returned a default taste profile after the new installation had already run automatic backup. Restoring the verified pre-migration copy through the Android file picker recovered the existing profile and settings. A cold restart retained the three languages and four artists, and the new automatic backup passed checksum verification. The featured Home mix opened with ten tracks and played until paused for the smoke test. Preserve the exported backup separately until a fresh installation's restore is verified.
+- **YouTube Music sign-in.** After the signed APK displayed the Google Sign-In setup error, the owner approved registering the production package and new SHA-1 in Google Auth Platform project `304304144156`. Google confirmed the creation of `AuraMusic Android V5 Release`. The project is in Testing with one registered test account. Connected Apps subsequently showed a connected account and three user playlists on the iQOO Neo6.
+- **Music-only likes update.** The signed update `android/app/build/outputs/apk/release/AuraMusic-V5-Liked-Music-arm64-signed.apk` installed over the existing V5 using the same signing key. Both likes endpoints and the old-cache migration retain tracks with YouTube's Music category. TypeScript and all 17 automated tests passed. After refresh, Connected Apps and the full Liked Music list showed 29 tracks on the iQOO Neo6.
+
+### V5.0.0 release preparation
+
+- The release uses Android version code `6`, application ID `com.anonymous.AuraMusic`, and the V5 release key. The universal APK covers `arm64-v8a`, `armeabi-v7a`, and `x86_64`. The signed package and `SHA256SUMS.txt` are in the ignored `dist/release-v5.0.0/` directory. [Release notes](RELEASE_NOTES.md) record the checksum and the backup-first upgrade steps.
+- All 17 tests, TypeScript, the website production build, Android Gradle packaging, and APK signing and alignment checks passed. The new backup test covers preventing automatic exports before onboarding or restore. The exact 5.0.0 universal APK was verified on the PC. The connected iQOO Neo6 was back on the original 3.1.0 signing certificate, so that installation was kept in place. The earlier V5 builds were tested on that phone.
+- Publishing remains pending. Attach the signed APK and checksum to the GitHub release for the reviewed V5 commit. The download site reads published GitHub asset metadata. Keep the migration notice visible and describe YouTube Music as test-user-only until public OAuth access is verified.
+
+---
+
 ## 4. Active Codebase State & Release Identifiers
 
 * **Release Version:** `3.1.0`
 * **Android Version Code:** `5`
+* **V5 development.** Phase 1 changes are tracked under [Unreleased](CHANGELOG.md#unreleased).
 * **Target / Compile SDK:** `36` (Android 16 preview compatible)
 * **Min SDK:** `24` (Android 7.0)
 * **License Model:** Source-available (all rights reserved; no formal OSI license)
 * **Connected Libraries Status:** Personal / manual testing capability
 * **Backup/Restore Status:** Scoped Storage local backup engine (`Documents/AuraMusic/backup.json`) active and verified; Google Cloud Backup disabled in UI.
-* **Canonical Website:** `website_vite_backup` (mirror: `website`, deployment: `https://listenwith-auramusic.vercel.app/`)
+* **Canonical website source.** `website/` ([deployment](https://listenwith-auramusic.vercel.app/)).

@@ -1,5 +1,7 @@
 package com.auramusic.core.playback
 
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.audiofx.AudioEffect
@@ -7,6 +9,9 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -38,6 +43,18 @@ private const val STREAM_RANGE_CHUNK_SIZE = 1_048_576L // 1 MB chunk bounding fo
 typealias PlaybackStateListener = (AuraPlaybackState) -> Unit
 typealias PlaybackEventListener = (PlaybackEvent, String?) -> Unit
 typealias LikeToggleListener = (String, Boolean) -> Unit
+typealias SleepTimerListener = (AuraSleepTimerState) -> Unit
+
+data class AuraSleepTimerState(
+    val active: Boolean = false,
+    val mode: String = "off", // "off", "duration", "end_of_track"
+    val durationMs: Long = 0L,
+    val remainingMs: Long = 0L,
+    val endAtEpochMs: Long = 0L,
+    val reason: String = "none",
+    val turnOffScreen: Boolean = true,
+    val screenOffPermissionGranted: Boolean = false
+)
 
 data class TrackMetadata(
     val id: String,
@@ -120,6 +137,7 @@ class AuraPlayer(
                         }
                     }
                 }
+                com.auramusic.core.download.DownloadUtil.getInstance(context).clearAllPlayerCacheMeta()
             } catch (e: Exception) {
                 Log.e("AuraPlayer", "Error clearing media cache: ${e.message}")
             }
@@ -130,13 +148,7 @@ class AuraPlayer(
             return instance ?: synchronized(this) {
                 instance ?: run {
                     val appContext = context.applicationContext
-                    val resolver = streamResolver ?: run {
-                        val visitor = com.auramusic.core.botguard.VisitorDataManager()
-                        val poToken = com.auramusic.core.botguard.PoTokenManager(appContext)
-                        val androidVr = com.auramusic.core.stream.AndroidVrStreamResolver(visitor, poToken)
-                        val innerTube = com.auramusic.core.stream.InnerTubeStreamResolver(appContext)
-                        com.auramusic.core.stream.UnifiedStreamResolver(appContext, innerTube, androidVr)
-                    }
+                    val resolver = streamResolver ?: UnifiedStreamResolver.getInstance(appContext)
                     AuraPlayer(appContext, resolver).also {
                         instance = it
                     }
@@ -151,7 +163,37 @@ class AuraPlayer(
     private val eventListeners = CopyOnWriteArrayList<PlaybackEventListener>()
     private val likedTrackIds = ConcurrentHashMap.newKeySet<String>()
     private val likeToggleListeners = CopyOnWriteArrayList<LikeToggleListener>()
+    private val sleepTimerListeners = CopyOnWriteArrayList<SleepTimerListener>()
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val sleepPrefs by lazy {
+        context.getSharedPreferences("aura_sleep_timer", Context.MODE_PRIVATE)
+    }
+
+    // Sleep timer state (owned natively so lock-screen / sleeping JS never misses expiry)
+    @Volatile
+    private var sleepMode: String = "off" // "off", "duration", "end_of_track"
+    private var sleepDurationMs: Long = 0L
+    private var sleepEndElapsedMs: Long = 0L
+    private var sleepEndEpochMs: Long = 0L
+    @Volatile
+    private var sleepFadeMultiplier: Float = 1.0f
+    private var sleepTurnOffScreen: Boolean = true
+    private var sleepFadeJob: Job? = null
+    private var sleepFadeStartRunnable: Runnable? = null
+    private var sleepExpiryRunnable: Runnable? = null
+    private val SLEEP_FADE_MS = 1500L
+
+    init {
+        sleepTurnOffScreen = try {
+            sleepPrefs.getBoolean("turn_off_screen", true)
+        } catch (_: Exception) {
+            true
+        }
+        mainHandler.post {
+            restoreSleepTimerFromPrefs()
+        }
+    }
 
     // Queue management
     private val queue = mutableListOf<String>() // videoIds
@@ -160,6 +202,7 @@ class AuraPlayer(
 
     // Metadata cache for system notification & lock screen
     private val metadataCache = ConcurrentHashMap<String, TrackMetadata>()
+    private val localUriCache = ConcurrentHashMap<String, String>()
 
     private var currentState = AuraPlaybackState()
     private var progressJob: Job? = null
@@ -206,6 +249,17 @@ class AuraPlayer(
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
         } catch (e: Exception) {
             Log.w(TAG, "[QualityTrace] Failed to check wifi connectivity: ${e.message}")
+            false
+        }
+    }
+
+    fun isNetworkConnected(): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val network = cm?.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Exception) {
             false
         }
     }
@@ -444,6 +498,128 @@ class AuraPlayer(
         }
     }
 
+    private var forwardingPlayerRef: ForwardingPlayer? = null
+
+    fun createMediaSessionConnectResult(
+        session: MediaSession,
+        controller: MediaSession.ControllerInfo
+    ): MediaSession.ConnectionResult {
+        Log.i(SESSION_TAG, "[MediaSessionTrace] CONTROLLER_CONNECTED pkg=${controller.packageName}")
+        val customCmd = SessionCommand(CUSTOM_COMMAND_TOGGLE_LIKE, android.os.Bundle.EMPTY)
+        val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+            .add(customCmd)
+            .build()
+        val playerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+            .add(Player.COMMAND_SEEK_TO_NEXT)
+            .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+            .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+            .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+            .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+            .add(Player.COMMAND_PLAY_PAUSE)
+            .build()
+
+        val currentTrackId = currentState.currentTrackId
+        val isLiked = if (currentTrackId != null) likedTrackIds.contains(currentTrackId) else false
+        val customLayout = listOf(buildLikeButton(isLiked))
+
+        return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            .setAvailableSessionCommands(sessionCommands)
+            .setAvailablePlayerCommands(playerCommands)
+            .setCustomLayout(customLayout)
+            .build()
+    }
+
+    fun handleMediaSessionPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
+        val currentTrackId = currentState.currentTrackId
+        val isLiked = if (currentTrackId != null) likedTrackIds.contains(currentTrackId) else false
+        try {
+            session.setCustomLayout(controller, listOf(buildLikeButton(isLiked)))
+        } catch (e: Exception) {
+            Log.w(SESSION_TAG, "[MediaSessionTrace] onPostConnect setCustomLayout error: ${e.message}")
+        }
+    }
+
+    fun handleMediaSessionCustomCommand(
+        customCommand: SessionCommand,
+        controller: MediaSession.ControllerInfo
+    ): ListenableFuture<SessionResult> {
+        if (customCommand.customAction == CUSTOM_COMMAND_TOGGLE_LIKE) {
+            val currentTrackId = currentState.currentTrackId
+            if (currentTrackId != null) {
+                val wasLiked = likedTrackIds.contains(currentTrackId)
+                val newLikedState = !wasLiked
+                if (newLikedState) {
+                    likedTrackIds.add(currentTrackId)
+                } else {
+                    likedTrackIds.remove(currentTrackId)
+                }
+                updateCustomLayout()
+                notifyLikeToggle(currentTrackId, newLikedState)
+                Log.i(SESSION_TAG, "[MediaSessionTrace] LIKE_TOGGLED via controller pkg=${controller.packageName} trackId=$currentTrackId newLiked=$newLikedState")
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+    }
+
+    fun getOrCreateMediaLibrarySession(
+        service: androidx.media3.session.MediaLibraryService,
+        callback: androidx.media3.session.MediaLibraryService.MediaLibrarySession.Callback
+    ): androidx.media3.session.MediaLibraryService.MediaLibrarySession {
+        initialize()
+        val existing = mediaSession
+        if (existing is androidx.media3.session.MediaLibraryService.MediaLibrarySession) {
+            return existing
+        }
+        if (existing != null) {
+            try {
+                existing.release()
+            } catch (_: Exception) {}
+            mediaSession = null
+        }
+
+        val sessionActivityIntent = Intent(context, com.anonymous.AuraMusic.MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = android.app.PendingIntent.getActivity(
+            context,
+            0,
+            sessionActivityIntent,
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val playerForSession = forwardingPlayerRef ?: createForwardingPlayer(exoPlayer!!).also {
+            forwardingPlayerRef = it
+        }
+
+        val libSession = androidx.media3.session.MediaLibraryService.MediaLibrarySession.Builder(
+            service,
+            playerForSession,
+            callback
+        )
+            .setId("auramusic_library_session")
+            .setSessionActivity(pendingIntent)
+            .build()
+
+        mediaSession = libSession
+        updateCustomLayout()
+        Log.i(SESSION_TAG, "[MediaSessionTrace] LIBRARY_SESSION_CREATED")
+        return libSession
+    }
+
+    fun launchExternalQueue(tracks: List<TrackMetadata>, startIndex: Int = 0) {
+        if (tracks.isEmpty()) return
+        scope.launch(Dispatchers.Main) {
+            initialize()
+            saveTracksMetadata(tracks)
+            val safeIndex = startIndex.coerceIn(0, tracks.size - 1)
+            setQueue(tracks.map { it.id })
+            currentIndex = safeIndex
+            val targetId = tracks[safeIndex].id
+            playTrack(targetId, localUriCache[targetId])
+        }
+    }
+
     fun initialize() {
         if (exoPlayer != null) return
 
@@ -522,6 +698,7 @@ class AuraPlayer(
 
         // ForwardingPlayer maps next/prev/seeking system commands directly into AuraPlayer queue
         val forwardingPlayer = createForwardingPlayer(rawPlayer)
+        forwardingPlayerRef = forwardingPlayer
 
         val sessionActivityIntent = Intent(context, com.anonymous.AuraMusic.MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -538,39 +715,11 @@ class AuraPlayer(
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo
             ): MediaSession.ConnectionResult {
-                Log.i(SESSION_TAG, "[MediaSessionTrace] CONTROLLER_CONNECTED pkg=${controller.packageName}")
-                val customCmd = SessionCommand(CUSTOM_COMMAND_TOGGLE_LIKE, android.os.Bundle.EMPTY)
-                val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-                    .add(customCmd)
-                    .build()
-                val playerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
-                    .add(Player.COMMAND_SEEK_TO_NEXT)
-                    .add(Player.COMMAND_SEEK_TO_PREVIOUS)
-                    .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-                    .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-                    .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
-                    .add(Player.COMMAND_PLAY_PAUSE)
-                    .build()
-
-                val currentTrackId = currentState.currentTrackId
-                val isLiked = if (currentTrackId != null) likedTrackIds.contains(currentTrackId) else false
-                val customLayout = listOf(buildLikeButton(isLiked))
-
-                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                    .setAvailableSessionCommands(sessionCommands)
-                    .setAvailablePlayerCommands(playerCommands)
-                    .setCustomLayout(customLayout)
-                    .build()
+                return createMediaSessionConnectResult(session, controller)
             }
 
             override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
-                val currentTrackId = currentState.currentTrackId
-                val isLiked = if (currentTrackId != null) likedTrackIds.contains(currentTrackId) else false
-                try {
-                    session.setCustomLayout(controller, listOf(buildLikeButton(isLiked)))
-                } catch (e: Exception) {
-                    Log.w(SESSION_TAG, "[MediaSessionTrace] onPostConnect setCustomLayout error: ${e.message}")
-                }
+                handleMediaSessionPostConnect(session, controller)
             }
 
             override fun onCustomCommand(
@@ -579,23 +728,7 @@ class AuraPlayer(
                 customCommand: SessionCommand,
                 args: android.os.Bundle
             ): ListenableFuture<SessionResult> {
-                if (customCommand.customAction == CUSTOM_COMMAND_TOGGLE_LIKE) {
-                    val currentTrackId = currentState.currentTrackId
-                    if (currentTrackId != null) {
-                        val wasLiked = likedTrackIds.contains(currentTrackId)
-                        val newLikedState = !wasLiked
-                        if (newLikedState) {
-                            likedTrackIds.add(currentTrackId)
-                        } else {
-                            likedTrackIds.remove(currentTrackId)
-                        }
-                        updateCustomLayout()
-                        notifyLikeToggle(currentTrackId, newLikedState)
-                        Log.i(SESSION_TAG, "[MediaSessionTrace] LIKE_TOGGLED via controller pkg=${controller.packageName} trackId=$currentTrackId newLiked=$newLikedState")
-                    }
-                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
-                }
-                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+                return handleMediaSessionCustomCommand(customCommand, controller)
             }
         }
 
@@ -676,6 +809,14 @@ class AuraPlayer(
             val trackId = mediaItem?.mediaId ?: currentState.currentTrackId
             Log.i(TAG, "[PlaybackTrace][Lifecycle] onMediaItemTransition trackId=$trackId reason=$reason")
             Log.i(SESSION_TAG, "[MediaSessionTrace] onMediaItemTransition trackId=$trackId reason=$reason")
+            if (sleepMode == "end_of_track" &&
+                (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT || reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+            ) {
+                Log.i(TAG, "[SleepTimer] End-of-track boundary reached on auto/repeat transition -> pausing")
+                expireSleepTimer("end_of_track")
+            } else if (sleepMode == "end_of_track" && sleepFadeMultiplier != 1.0f) {
+                sleepFadeMultiplier = 1.0f
+            }
             if (trackId != null) {
                 val qIdx = queue.indexOf(trackId)
                 if (qIdx != -1) {
@@ -684,6 +825,7 @@ class AuraPlayer(
 
                 val meta = metadataCache[trackId]
                 val durMs = if ((meta?.duration ?: 0) > 0) meta!!.duration.toLong() * 1000L else exoPlayer?.duration?.coerceAtLeast(0) ?: 0L
+                val curPosMs = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
 
                 // Audio Intelligence: Update loudness normalization for transitioned track
                 currentTrackLoudnessDb = meta?.loudnessDb
@@ -708,6 +850,7 @@ class AuraPlayer(
                 updateState(currentState.copy(
                     currentTrackId = trackId,
                     currentMediaIndex = currentIndex,
+                    positionMs = curPosMs,
                     durationMs = durMs
                 ))
                 updateMediaMetadataForCurrentTrack()
@@ -754,6 +897,12 @@ class AuraPlayer(
                 Player.STATE_ENDED -> {
                     Log.i(TAG, "[PlaybackTrace][Lifecycle] STATE_ENDED track=$trackId elapsed=${elapsed}ms repeatMode=$repeatMode")
                     notifyEvent(PlaybackEvent.PLAY_COMPLETED, currentState.currentTrackId)
+
+                    if (sleepMode == "end_of_track") {
+                        Log.i(TAG, "[SleepTimer] End-of-track expired on STATE_ENDED -> pausing & preserving queue")
+                        expireSleepTimer("end_of_track")
+                        return
+                    }
 
                     // In Media3 timeline architecture, STATE_ENDED fires only when the timeline
                     // has no more media items to transition to (queue exhausted or AOT pending).
@@ -834,6 +983,24 @@ class AuraPlayer(
                 com.auramusic.core.download.DownloadUtil.getInstance(context).invalidateStreamUrl(trackId)
             }
 
+            val currentUri = exoPlayer?.currentMediaItem?.localConfiguration?.uri
+            if (currentUri?.scheme == "auramusic" && trackId != null) {
+                val downloadUtil = com.auramusic.core.download.DownloadUtil.getInstance(context)
+                if (!downloadUtil.isCacheEntryComplete(downloadUtil.playerCache, trackId)) {
+                    try {
+                        downloadUtil.playerCache.removeResource(trackId)
+                    } catch (_: Exception) {}
+                    downloadUtil.removePlayerCacheMeta(trackId)
+                }
+                if (!isNetworkConnected()) {
+                    Log.w(TAG, "[OfflinePlay] Offline cache/download error for $trackId; aborting retries")
+                    updateState(currentState.copy(isBuffering = false, error = "Offline audio unavailable or corrupted"))
+                    notifyEvent(PlaybackEvent.ERROR, trackId)
+                    retryCount = 0
+                    return
+                }
+            }
+
             if (retryCount < MAX_RETRIES && trackId != null) {
                 retryCount++
                 Log.w(TAG, "[PlaybackTrace][Error] Retrying playback for $trackId (attempt $retryCount/$MAX_RETRIES)")
@@ -906,6 +1073,33 @@ class AuraPlayer(
         return TrackMetadata(videoId, videoId, "Unknown Artist", null, 0, null, null)
     }
 
+    private fun isLocalUriReadable(rawUri: String): Boolean {
+        return try {
+            val uri = Uri.parse(rawUri)
+            when (uri.scheme?.lowercase()) {
+                null, "", "file" -> {
+                    val path = uri.path ?: rawUri
+                    val file = java.io.File(path)
+                    file.exists() && file.isFile && file.canRead() && file.length() > 0L
+                }
+                "content" -> {
+                    val afd = context.contentResolver.openAssetFileDescriptor(uri, "r")
+                    if (afd != null) {
+                        afd.use { descriptor ->
+                            descriptor.length != 0L
+                        }
+                    } else {
+                        context.contentResolver.openInputStream(uri)?.use { true } ?: false
+                    }
+                }
+                else -> false
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "[OfflinePlay] Local URI readability check failed for $rawUri: ${e.message}")
+            false
+        }
+    }
+
     private suspend fun resolveMediaItem(videoId: String, localUrl: String? = null): MediaItem {
         val downloadUtil = com.auramusic.core.download.DownloadUtil.getInstance(context)
         val meta = resolveTrackMetadata(videoId)
@@ -927,52 +1121,72 @@ class AuraPlayer(
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
             .build()
 
-        // Verify physical download asset exists on disk (do not rely on Room alone)
-        val hasCachedSpans = try {
-            val spans = downloadUtil.downloadCache.getCachedSpans(videoId)
-            spans != null && !spans.isEmpty()
-        } catch (_: Exception) { false }
-        val isPhysicallyDownloaded = (downloadUtil.isTrackDownloaded(videoId) || hasCachedSpans) && hasCachedSpans
+        // Normalize auramusic:// dummy scheme out of localUrl so cache/download integrity is always verified
+        val explicitLocal = localUrl?.takeIf { it.isNotBlank() && !it.startsWith("auramusic://", ignoreCase = true) }
+        if (explicitLocal != null) {
+            localUriCache[videoId] = explicitLocal
+        }
+        val candidateLocalUrl = explicitLocal ?: localUriCache[videoId]
 
-        val uri = if (isPhysicallyDownloaded && localUrl == null) {
-            Log.i(TAG, "[AOT][Stream] track=$videoId source=downloaded_cache uri=auramusic://track/$videoId")
-            Uri.parse("auramusic://track/$videoId")
-        } else if (localUrl != null) {
-            Log.i(TAG, "[AOT][Stream] track=$videoId source=local_url uri=$localUrl")
-            Uri.parse(localUrl)
+        val uri = if (candidateLocalUrl != null) {
+            if (!isLocalUriReadable(candidateLocalUrl)) {
+                localUriCache.remove(videoId)
+                throw java.io.IOException("Local audio file is missing or unreadable: $candidateLocalUrl")
+            }
+            Log.i(TAG, "[AOT][Stream] track=$videoId source=local_url uri=$candidateLocalUrl")
+            Uri.parse(candidateLocalUrl)
         } else {
-            val activeQuality = getEffectiveStreamingQuality()
-            // Check in-memory stream URL cache first (quality-aware)
-            val cachedUrl = downloadUtil.getCachedStreamUrl(videoId, activeQuality)
-            if (cachedUrl != null) {
-                Log.i(TAG, "[QualityTrace] Reusing cached stream URL for track=$videoId quality=$activeQuality source=cached_stream_url")
-                Uri.parse(cachedUrl)
+            val legacyFile = downloadUtil.getPlayableLegacyFile(videoId)
+            if (legacyFile != null) {
+                Log.i(TAG, "[OfflinePlay][Stream] track=$videoId source=legacy_download_file path=${legacyFile.absolutePath}")
+                Uri.fromFile(legacyFile)
+            } else if (downloadUtil.isDownloadCompleteAndReadable(videoId)) {
+                Log.i(TAG, "[OfflinePlay][Stream] track=$videoId source=downloaded_cache uri=auramusic://track/$videoId")
+                Uri.parse("auramusic://track/$videoId")
             } else {
-                // Online resolution via UnifiedStreamResolver (InnerTube -> AndroidVR)
-                val resolveStart = System.currentTimeMillis()
-                val result = withContext(Dispatchers.IO) {
-                    streamResolver.resolve(videoId, activeQuality)
-                }
-                val resolveElapsed = System.currentTimeMillis() - resolveStart
-                downloadUtil.cacheStreamUrl(videoId, result.url, result.format, activeQuality)
-                Log.i(TAG, "[QualityTrace] Online resolved stream: track=$videoId quality=$activeQuality format=${result.format} itag=${result.itag} bitrate=${result.bitrate} resolver=${result.resolver} elapsed=${resolveElapsed}ms")
-                if (result.loudnessDb != null) {
-                    val updatedMeta = meta.copy(loudnessDb = result.loudnessDb)
-                    metadataCache[videoId] = updatedMeta
-                    if (currentState.currentTrackId == videoId) {
-                        currentTrackLoudnessDb = result.loudnessDb
-                        withContext(Dispatchers.Main) {
-                            updateEffectiveVolume()
+                val isOnline = isNetworkConnected()
+                val activeQuality = getEffectiveStreamingQuality()
+                if (downloadUtil.isPlayerCachePlayable(videoId, activeQuality, isOnline)) {
+                    Log.i(TAG, "[OfflinePlay][Stream] track=$videoId source=player_cache uri=auramusic://track/$videoId")
+                    Uri.parse("auramusic://track/$videoId")
+                } else if (!isOnline) {
+                    Log.w(TAG, "[OfflinePlay][Miss] track=$videoId not available offline (no complete download or player cache)")
+                    throw java.io.IOException("Track is unavailable offline")
+                } else {
+                    // Check in-memory stream URL cache first (quality-aware)
+                    val cachedUrl = downloadUtil.getCachedStreamUrl(videoId, activeQuality)
+                    if (cachedUrl != null) {
+                        Log.i(TAG, "[QualityTrace] Reusing cached stream URL for track=$videoId quality=$activeQuality source=cached_stream_url")
+                        Uri.parse(cachedUrl)
+                    } else {
+                        // Online resolution via UnifiedStreamResolver (InnerTube -> AndroidVR)
+                        val resolveStart = System.currentTimeMillis()
+                        val result = withContext(Dispatchers.IO) {
+                            streamResolver.resolve(videoId, activeQuality)
                         }
+                        val resolveElapsed = System.currentTimeMillis() - resolveStart
+                        downloadUtil.cacheStreamUrl(videoId, result.url, result.format, activeQuality)
+                        downloadUtil.savePlayerCacheMeta(videoId, activeQuality, result.itag, result.format)
+                        Log.i(TAG, "[QualityTrace] Online resolved stream: track=$videoId quality=$activeQuality format=${result.format} itag=${result.itag} bitrate=${result.bitrate} resolver=${result.resolver} elapsed=${resolveElapsed}ms")
+                        if (result.loudnessDb != null) {
+                            val updatedMeta = meta.copy(loudnessDb = result.loudnessDb)
+                            metadataCache[videoId] = updatedMeta
+                            if (currentState.currentTrackId == videoId) {
+                                currentTrackLoudnessDb = result.loudnessDb
+                                withContext(Dispatchers.Main) {
+                                    updateEffectiveVolume()
+                                }
+                            }
+                            try {
+                                val db = com.auramusic.core.db.AuraDatabase.getInstance(context)
+                                withContext(Dispatchers.IO) {
+                                    db.trackDao().updateLoudness(videoId, result.loudnessDb)
+                                }
+                            } catch (_: Exception) {}
+                        }
+                        Uri.parse(result.url)
                     }
-                    try {
-                        val db = com.auramusic.core.db.AuraDatabase.getInstance(context)
-                        withContext(Dispatchers.IO) {
-                            db.trackDao().updateLoudness(videoId, result.loudnessDb)
-                        }
-                    } catch (_: Exception) {}
                 }
-                Uri.parse(result.url)
             }
         }
 
@@ -986,6 +1200,10 @@ class AuraPlayer(
 
     private fun scheduleAotResolution(currentTrackId: String, currentRequestId: Long) {
         aotJob?.cancel()
+        if (sleepMode == "end_of_track") {
+            Log.i(TAG, "[SleepTimer] Skipping AOT next-item pre-attach while End-of-Track timer is active")
+            return
+        }
         if (repeatMode == "track") {
             Log.i(TAG, "[AOT] Repeat mode is 'track', skipping AOT resolution (ExoPlayer loops natively)")
             return
@@ -1108,10 +1326,17 @@ class AuraPlayer(
                     return@launch
                 }
 
+                val initialDurMs = (metadataCache[videoId]?.duration?.toLong()?.times(1000L) ?: 0L).coerceAtLeast(0L)
+                if (sleepFadeMultiplier != 1.0f) {
+                    sleepFadeMultiplier = 1.0f
+                    updateEffectiveVolume()
+                }
                 updateState(currentState.copy(
                     isBuffering = true,
                     currentTrackId = videoId,
                     currentMediaIndex = currentIndex,
+                    positionMs = 0L,
+                    durationMs = initialDurMs,
                     error = null
                 ))
 
@@ -1144,7 +1369,9 @@ class AuraPlayer(
                 val elapsed = System.currentTimeMillis() - trackLoadStartTime
                 Log.e(TAG, "[PlaybackTrace][Lifecycle] playTrack error requestId=$requestId track=$videoId elapsed=${elapsed}ms: ${e.message}", e)
                 if (requestId == resolutionRequestId) {
-                    if (retryCount < MAX_RETRIES) {
+                    val isOffline = !isNetworkConnected()
+                    val isLocalMissing = e is java.io.IOException && (localUrl != null || isOffline)
+                    if (!isLocalMissing && retryCount < MAX_RETRIES) {
                         retryCount++
                         Log.w(TAG, "[PlaybackTrace] Retrying playTrackInternal for $videoId (attempt $retryCount/$MAX_RETRIES)")
                         playTrackInternal(videoId, localUrl, isRetry = true)
@@ -1166,13 +1393,31 @@ class AuraPlayer(
 
     fun resume() {
         Log.i(SESSION_TAG, "[MediaSessionTrace] PLAY / RESUME")
-        exoPlayer?.play()
+        if (sleepMode == "duration" && SystemClock.elapsedRealtime() >= sleepEndElapsedMs) {
+            expireSleepTimer("duration")
+            return
+        }
+        sleepFadeJob?.cancel()
+        sleepFadeJob = null
+        if (sleepFadeMultiplier != 1.0f) {
+            sleepFadeMultiplier = 1.0f
+            updateEffectiveVolume()
+        }
+        val player = exoPlayer
+        if (player != null && player.playbackState == Player.STATE_ENDED) {
+            player.seekTo(0)
+        }
+        player?.play()
         ensureServiceRunning()
         notifyEvent(PlaybackEvent.PLAY_RESUMED, currentState.currentTrackId)
     }
 
     fun seekTo(positionMs: Long) {
         Log.i(SESSION_TAG, "[MediaSessionTrace] SEEK positionMs=$positionMs")
+        if (sleepMode == "end_of_track" && sleepFadeMultiplier != 1.0f) {
+            sleepFadeMultiplier = 1.0f
+            updateEffectiveVolume()
+        }
         updateState(currentState.copy(positionMs = positionMs))
         exoPlayer?.seekTo(positionMs)
         notifyEvent(PlaybackEvent.SEEKED, currentState.currentTrackId)
@@ -1237,7 +1482,7 @@ class AuraPlayer(
         Log.i(SESSION_TAG, "[MediaSessionTrace] SET_REPEAT_MODE mode=$repeatMode")
 
         if (normalized == "track") {
-            exoPlayer?.repeatMode = Player.REPEAT_MODE_ONE
+            exoPlayer?.repeatMode = if (sleepMode == "end_of_track") Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
             val p = exoPlayer
             val curIdx = p?.currentMediaItemIndex ?: -1
             if (p != null && curIdx >= 0 && p.mediaItemCount > curIdx + 1) {
@@ -1246,7 +1491,7 @@ class AuraPlayer(
         } else {
             exoPlayer?.repeatMode = Player.REPEAT_MODE_OFF
             val curTrack = currentState.currentTrackId
-            if (curTrack != null) {
+            if (curTrack != null && sleepMode != "end_of_track") {
                 val gen = resolutionRequestId
                 scope.launch(Dispatchers.Main) {
                     scheduleAotResolution(curTrack, gen)
@@ -1270,8 +1515,8 @@ class AuraPlayer(
 
     private fun updateEffectiveVolume() {
         val normGain = calculateNormalizationGain(currentTrackLoudnessDb)
-        val effectiveVolume = (userMasterVolume * normGain).coerceIn(0f, 1f)
-        Log.i(TAG, "[Normalization] effectiveVolume=$effectiveVolume (userMasterVolume=$userMasterVolume normGain=$normGain loudnessDb=$currentTrackLoudnessDb enabled=$isNormalizationEnabled)")
+        val effectiveVolume = (userMasterVolume * normGain * sleepFadeMultiplier).coerceIn(0f, 1f)
+        Log.i(TAG, "[Normalization] effectiveVolume=$effectiveVolume (userMasterVolume=$userMasterVolume normGain=$normGain sleepFade=$sleepFadeMultiplier loudnessDb=$currentTrackLoudnessDb enabled=$isNormalizationEnabled)")
         exoPlayer?.volume = effectiveVolume
     }
 
@@ -1423,10 +1668,355 @@ class AuraPlayer(
     fun removeStateListener(listener: PlaybackStateListener) { stateListeners.remove(listener) }
     fun addEventListener(listener: PlaybackEventListener) { eventListeners.add(listener) }
     fun removeEventListener(listener: PlaybackEventListener) { eventListeners.remove(listener) }
+    fun addSleepTimerListener(listener: SleepTimerListener) { sleepTimerListeners.add(listener) }
+    fun removeSleepTimerListener(listener: SleepTimerListener) { sleepTimerListeners.remove(listener) }
+
+    // ── Native-Owned Sleep Timer ───────────────────────────────────────────────
+
+    fun isScreenOffPermissionGranted(): Boolean {
+        return try {
+            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+                ?: return false
+            dpm.isAdminActive(ComponentName(context, AuraDeviceAdminReceiver::class.java))
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun setSleepTimerTurnOffScreen(enabled: Boolean): AuraSleepTimerState {
+        sleepTurnOffScreen = enabled
+        try {
+            sleepPrefs.edit().putBoolean("turn_off_screen", enabled).apply()
+        } catch (_: Exception) {}
+        val state = getSleepTimerState("sync")
+        notifySleepTimerChanged(state)
+        return state
+    }
+
+    private fun turnOffScreenIfPermitted() {
+        if (!sleepTurnOffScreen) return
+        try {
+            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+            val admin = ComponentName(context, AuraDeviceAdminReceiver::class.java)
+            if (dpm != null && dpm.isAdminActive(admin)) {
+                Log.i(TAG, "[SleepTimer] Locking / turning off screen via DevicePolicyManager")
+                dpm.lockNow()
+            } else {
+                Log.i(TAG, "[SleepTimer] Turn-off screen enabled but Device Admin permission not granted; letting OS display timeout proceed")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "[SleepTimer] Screen lock failed: ${e.message}")
+        }
+    }
+
+    fun getSleepTimerState(reason: String = "sync"): AuraSleepTimerState {
+        val permGranted = isScreenOffPermissionGranted()
+        return when (sleepMode) {
+            "duration" -> {
+                val rem = (sleepEndElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                AuraSleepTimerState(
+                    active = rem > 0L,
+                    mode = if (rem > 0L) "duration" else "off",
+                    durationMs = sleepDurationMs,
+                    remainingMs = rem,
+                    endAtEpochMs = sleepEndEpochMs,
+                    reason = reason,
+                    turnOffScreen = sleepTurnOffScreen,
+                    screenOffPermissionGranted = permGranted
+                )
+            }
+            "end_of_track" -> {
+                val p = exoPlayer
+                val dur = p?.duration?.coerceAtLeast(0L) ?: 0L
+                val pos = p?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                val rem = if (dur > 0L && dur >= pos) dur - pos else 0L
+                AuraSleepTimerState(
+                    active = true,
+                    mode = "end_of_track",
+                    durationMs = dur,
+                    remainingMs = rem,
+                    endAtEpochMs = 0L,
+                    reason = reason,
+                    turnOffScreen = sleepTurnOffScreen,
+                    screenOffPermissionGranted = permGranted
+                )
+            }
+            else -> AuraSleepTimerState(
+                active = false,
+                mode = "off",
+                reason = reason,
+                turnOffScreen = sleepTurnOffScreen,
+                screenOffPermissionGranted = permGranted
+            )
+        }
+    }
+
+    fun setSleepTimer(durationMs: Long): AuraSleepTimerState {
+        if (durationMs <= 0L) return cancelSleepTimer()
+        val wasActive = sleepMode != "off"
+        clearSleepTimerSchedulesOnly(restoreVolume = true, restoreRepeatAndAot = sleepMode == "end_of_track")
+
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowEpoch = System.currentTimeMillis()
+        sleepMode = "duration"
+        sleepDurationMs = durationMs
+        sleepEndElapsedMs = nowElapsed + durationMs
+        sleepEndEpochMs = nowEpoch + durationMs
+
+        armDurationRunnables(durationMs)
+        persistSleepTimer()
+
+        val state = getSleepTimerState(if (wasActive) "replaced" else "armed")
+        Log.i(TAG, "[SleepTimer] Armed duration=${durationMs}ms reason=${state.reason}")
+        notifySleepTimerChanged(state)
+        return state
+    }
+
+    fun setSleepTimerEndOfTrack(): AuraSleepTimerState {
+        val wasActive = sleepMode != "off"
+        clearSleepTimerSchedulesOnly(restoreVolume = true, restoreRepeatAndAot = false)
+
+        sleepMode = "end_of_track"
+        sleepDurationMs = 0L
+        sleepEndElapsedMs = 0L
+        sleepEndEpochMs = 0L
+
+        val p = exoPlayer
+        if (p != null) {
+            if (p.repeatMode != Player.REPEAT_MODE_OFF) {
+                p.repeatMode = Player.REPEAT_MODE_OFF
+            }
+            val curIdx = p.currentMediaItemIndex
+            if (curIdx >= 0 && p.mediaItemCount > curIdx + 1) {
+                p.removeMediaItems(curIdx + 1, p.mediaItemCount)
+            }
+        }
+        aotJob?.cancel()
+        persistSleepTimer()
+
+        val state = getSleepTimerState(if (wasActive) "replaced" else "armed")
+        Log.i(TAG, "[SleepTimer] Armed mode=end_of_track reason=${state.reason}")
+        notifySleepTimerChanged(state)
+        return state
+    }
+
+    fun cancelSleepTimer(): AuraSleepTimerState {
+        val wasActive = sleepMode != "off"
+        val wasEndOfTrack = sleepMode == "end_of_track"
+        clearSleepTimerSchedulesOnly(restoreVolume = true, restoreRepeatAndAot = wasEndOfTrack)
+        sleepMode = "off"
+        sleepDurationMs = 0L
+        sleepEndElapsedMs = 0L
+        sleepEndEpochMs = 0L
+        clearPersistedSleepTimer()
+        val state = AuraSleepTimerState(
+            active = false,
+            mode = "off",
+            reason = if (wasActive) "cancelled" else "sync",
+            turnOffScreen = sleepTurnOffScreen,
+            screenOffPermissionGranted = isScreenOffPermissionGranted()
+        )
+        if (wasActive) {
+            Log.i(TAG, "[SleepTimer] Cancelled")
+            notifySleepTimerChanged(state)
+        }
+        return state
+    }
+
+    private fun armDurationRunnables(remainingMs: Long) {
+        val fadeDelayMs = (remainingMs - SLEEP_FADE_MS).coerceAtLeast(0L)
+        val fadeDurationMs = minOf(remainingMs, SLEEP_FADE_MS)
+        val fadeRunnable = Runnable {
+            if (sleepMode == "duration") {
+                startSleepVolumeFade(fadeDurationMs)
+            }
+        }
+        val expiryRunnable = Runnable {
+            if (sleepMode == "duration") {
+                expireSleepTimer("duration")
+            }
+        }
+        sleepFadeStartRunnable = fadeRunnable
+        sleepExpiryRunnable = expiryRunnable
+        mainHandler.postDelayed(fadeRunnable, fadeDelayMs)
+        mainHandler.postDelayed(expiryRunnable, remainingMs)
+    }
+
+    private fun startSleepVolumeFade(fadeDurationMs: Long) {
+        sleepFadeJob?.cancel()
+        if (fadeDurationMs <= 100L || exoPlayer?.isPlaying != true) return
+        sleepFadeJob = scope.launch {
+            val steps = (fadeDurationMs / 75L).toInt().coerceIn(4, 24)
+            val stepDelay = fadeDurationMs / steps
+            for (i in 1..steps) {
+                if (!isActive || sleepMode == "off") return@launch
+                val fraction = 1.0f - (i.toFloat() / steps.toFloat())
+                sleepFadeMultiplier = fraction.coerceIn(0.02f, 1.0f)
+                updateEffectiveVolume()
+                delay(stepDelay)
+            }
+        }
+    }
+
+    private fun clearSleepTimerSchedulesOnly(restoreVolume: Boolean, restoreRepeatAndAot: Boolean) {
+        sleepFadeStartRunnable?.let { mainHandler.removeCallbacks(it) }
+        sleepExpiryRunnable?.let { mainHandler.removeCallbacks(it) }
+        sleepFadeStartRunnable = null
+        sleepExpiryRunnable = null
+        sleepFadeJob?.cancel()
+        sleepFadeJob = null
+
+        if (restoreVolume && sleepFadeMultiplier != 1.0f) {
+            sleepFadeMultiplier = 1.0f
+            updateEffectiveVolume()
+        }
+        if (restoreRepeatAndAot) {
+            val p = exoPlayer
+            if (repeatMode == "track") {
+                p?.repeatMode = Player.REPEAT_MODE_ONE
+            } else {
+                p?.repeatMode = Player.REPEAT_MODE_OFF
+                currentState.currentTrackId?.let { curId ->
+                    scheduleAotResolution(curId, resolutionRequestId)
+                }
+            }
+        }
+    }
+
+    private fun expireSleepTimer(expectedMode: String) {
+        if (sleepMode != expectedMode || sleepMode == "off") return
+        val wasEndOfTrack = sleepMode == "end_of_track"
+        Log.i(TAG, "[SleepTimer] Expiring timer mode=$sleepMode track=${currentState.currentTrackId}")
+
+        // Disarm BEFORE pausing so expiry pauses playback cleanly once
+        sleepMode = "off"
+        sleepDurationMs = 0L
+        sleepEndElapsedMs = 0L
+        sleepEndEpochMs = 0L
+        clearPersistedSleepTimer()
+        clearSleepTimerSchedulesOnly(restoreVolume = false, restoreRepeatAndAot = false)
+
+        val p = exoPlayer
+        if (p != null) {
+            p.pause()
+            if (p.isPlaying || currentState.isPlaying) {
+                updateState(currentState.copy(isPlaying = false, isBuffering = false))
+            }
+        }
+        notifyEvent(PlaybackEvent.PLAY_PAUSED, currentState.currentTrackId)
+
+        // Restore volume immediately after pause so manual resume plays cleanly at normal volume
+        sleepFadeMultiplier = 1.0f
+        updateEffectiveVolume()
+
+        if (wasEndOfTrack && repeatMode == "track") {
+            exoPlayer?.repeatMode = Player.REPEAT_MODE_ONE
+        } else if (wasEndOfTrack) {
+            currentState.currentTrackId?.let { curId ->
+                scheduleAotResolution(curId, resolutionRequestId)
+            }
+        }
+
+        turnOffScreenIfPermitted()
+
+        notifySleepTimerChanged(
+            AuraSleepTimerState(
+                active = false,
+                mode = "off",
+                reason = "expired",
+                turnOffScreen = sleepTurnOffScreen,
+                screenOffPermissionGranted = isScreenOffPermissionGranted()
+            )
+        )
+    }
+
+    private fun checkSleepTimerProgressTick(currentPosMs: Long, currentDurMs: Long) {
+        when (sleepMode) {
+            "duration" -> {
+                if (SystemClock.elapsedRealtime() >= sleepEndElapsedMs) {
+                    expireSleepTimer("duration")
+                }
+            }
+            "end_of_track" -> {
+                if (currentDurMs > 3000L && exoPlayer?.isPlaying == true) {
+                    val remainingTrackMs = currentDurMs - currentPosMs
+                    if (remainingTrackMs in 1L..SLEEP_FADE_MS) {
+                        sleepFadeMultiplier = (remainingTrackMs.toFloat() / SLEEP_FADE_MS.toFloat()).coerceIn(0.02f, 1.0f)
+                        updateEffectiveVolume()
+                    } else if (remainingTrackMs > SLEEP_FADE_MS && sleepFadeMultiplier != 1.0f) {
+                        sleepFadeMultiplier = 1.0f
+                        updateEffectiveVolume()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun persistSleepTimer() {
+        try {
+            sleepPrefs.edit()
+                .putString("mode", sleepMode)
+                .putLong("duration_ms", sleepDurationMs)
+                .putLong("end_epoch_ms", sleepEndEpochMs)
+                .apply()
+        } catch (_: Exception) {}
+    }
+
+    private fun clearPersistedSleepTimer() {
+        try {
+            sleepPrefs.edit()
+                .remove("mode")
+                .remove("duration_ms")
+                .remove("end_epoch_ms")
+                .apply()
+        } catch (_: Exception) {}
+    }
+
+    private fun restoreSleepTimerFromPrefs() {
+        try {
+            val savedMode = sleepPrefs.getString("mode", "off") ?: "off"
+            if (savedMode == "duration") {
+                val savedDur = sleepPrefs.getLong("duration_ms", 0L)
+                val savedEndEpoch = sleepPrefs.getLong("end_epoch_ms", 0L)
+                val remaining = savedEndEpoch - System.currentTimeMillis()
+                if (remaining > 500L && savedDur > 0L) {
+                    sleepMode = "duration"
+                    sleepDurationMs = savedDur
+                    sleepEndEpochMs = savedEndEpoch
+                    sleepEndElapsedMs = SystemClock.elapsedRealtime() + remaining
+                    armDurationRunnables(remaining)
+                    Log.i(TAG, "[SleepTimer] Restored persisted duration timer remaining=${remaining}ms")
+                    notifySleepTimerChanged(getSleepTimerState("restored"))
+                } else {
+                    clearPersistedSleepTimer()
+                }
+            } else if (savedMode == "end_of_track") {
+                if (exoPlayer?.isPlaying == true) {
+                    sleepMode = "end_of_track"
+                    notifySleepTimerChanged(getSleepTimerState("restored"))
+                } else {
+                    clearPersistedSleepTimer()
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "[SleepTimer] Restore failed: ${e.message}")
+        }
+    }
+
+    private fun notifySleepTimerChanged(state: AuraSleepTimerState) {
+        sleepTimerListeners.forEach {
+            try {
+                it(state)
+            } catch (e: Exception) {
+                Log.e(TAG, "[SleepTimer] Listener error: ${e.message}")
+            }
+        }
+    }
 
     fun release() {
         Log.i(SESSION_TAG, "[MediaSessionTrace] SESSION_RELEASED")
         stopProgressUpdates()
+        clearSleepTimerSchedulesOnly(restoreVolume = false, restoreRepeatAndAot = false)
         aotJob?.cancel()
         currentResolutionJob?.cancel()
         scope.cancel()
@@ -1459,6 +2049,7 @@ class AuraPlayer(
                         durationMs = currentDur
                     ))
                 }
+                checkSleepTimerProgressTick(currentPos, currentDur)
                 delay(200) // 5 updates per second for silky smooth UI progress & lyrics sync
             }
         }

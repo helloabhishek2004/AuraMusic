@@ -1,4 +1,10 @@
-# React + TypeScript + Vite
+# AuraMusic website
+
+This is the checked-in Vite source for the AuraMusic landing site. From the repository root, run `npm --prefix website run dev` for local development and `npm --prefix website run build` to produce `website/dist/`.
+
+The site uses `src/lib/release.ts` to display published GitHub releases. APK details are in the [release notes](../RELEASE_NOTES.md). The [V5 release notes](../RELEASE_NOTES.md) cover download compatibility and migration from older Android signing keys.
+
+## Vite template reference
 
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
 

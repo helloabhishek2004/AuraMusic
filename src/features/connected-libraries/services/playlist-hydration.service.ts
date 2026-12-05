@@ -13,9 +13,12 @@ export function getPlaylistCacheKey(providerId: ConnectedProviderId, playlistId:
   return `${providerId}:${playlistId}`;
 }
 
-export function isPlaylistCacheStale(cached: CachedConnectedPlaylist | null): boolean {
+export function isPlaylistCacheStale(
+  cached: CachedConnectedPlaylist | null,
+  allowEmpty = false
+): boolean {
   if (!cached) return true;
-  if (!cached.externalTracks || cached.externalTracks.length === 0) return true;
+  if (!allowEmpty && !cached.externalTracks.length) return true;
   const timestamp = cached.lastHydratedAt || cached.fetchedAt || 0;
   return Date.now() - timestamp >= CONNECTED_PLAYLIST_CACHE_TTL_MS;
 }
@@ -48,12 +51,13 @@ export async function hydrateConnectedPlaylist(
   options: HydrateOptions = {}
 ): Promise<HydrationResult> {
   const { forceRefresh = false } = options;
+  const isLikedMusic = playlist.providerId === 'ytmusic' && playlist.kind === 'likes';
   const cacheKey = getPlaylistCacheKey(playlist.providerId, playlist.externalId);
   const store = useConnectedLibrariesStore.getState();
   const existingCached = store.getCachedPlaylist(playlist.providerId, playlist.externalId);
 
   // If cache is fresh and not forced, return immediately
-  if (!forceRefresh && existingCached && !isPlaylistCacheStale(existingCached)) {
+  if (!forceRefresh && existingCached && !isPlaylistCacheStale(existingCached, isLikedMusic)) {
     return {
       success: true,
       cachedPlaylist: existingCached,
@@ -75,7 +79,10 @@ export async function hydrateConnectedPlaylist(
       }
 
       // Fetch fresh external tracks from the provider
-      const freshExternalTracks = await provider.fetchPlaylistTracks(playlist.externalId);
+      const likedMusic = isLikedMusic ? await provider.fetchLikedCollection?.() : undefined;
+      const freshExternalTracks = isLikedMusic
+        ? likedMusic?.tracks ?? []
+        : await provider.fetchPlaylistTracks(playlist.externalId);
 
       // Check if external tracks are identical to existing cached tracks
       let resolvedTracks: PlayerTrack[] = [];
@@ -99,7 +106,7 @@ export async function hydrateConnectedPlaylist(
         playlistId: playlist.externalId,
         providerId: playlist.providerId,
         title: playlist.title,
-        coverUrl: playlist.coverUrl,
+        coverUrl: isLikedMusic ? likedMusic?.coverUrl ?? '' : playlist.coverUrl,
         trackCount: freshExternalTracks.length,
         externalTracks: freshExternalTracks,
         resolvedTracks,

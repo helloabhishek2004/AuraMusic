@@ -8,6 +8,24 @@ class UnifiedStreamResolver(
     private val innerTubeResolver: InnerTubeStreamResolver,
     private val androidVrResolver: AndroidVrStreamResolver
 ) {
+    companion object {
+        @Volatile
+        private var instance: UnifiedStreamResolver? = null
+
+        fun getInstance(context: Context): UnifiedStreamResolver {
+            return instance ?: synchronized(this) {
+                instance ?: run {
+                    val appContext = context.applicationContext
+                    val visitor = com.auramusic.core.botguard.VisitorDataManager()
+                    val poToken = com.auramusic.core.botguard.PoTokenManager(appContext)
+                    val androidVr = AndroidVrStreamResolver(visitor, poToken)
+                    val innerTube = InnerTubeStreamResolver(appContext)
+                    UnifiedStreamResolver(appContext, innerTube, androidVr).also { instance = it }
+                }
+            }
+        }
+    }
+
     suspend fun resolve(videoId: String, quality: String? = null): StreamResolutionResult {
         // 1. Primary Strategy: Try InnerTube unthrottled WEB_REMIX / ANDROID_MUSIC format extraction
         try {

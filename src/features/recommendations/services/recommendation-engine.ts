@@ -1,6 +1,11 @@
 import { HistoryEntry, AffinityMetric, splitArtistNames } from '../../analytics/store/analytics.store';
 import { catalogTracks, catalogAlbums, catalogArtists } from '../../../data/music-catalog';
 import { PlayerTrack } from '../../player/types/player';
+import {
+  isMusicOnlyCandidate,
+  isStaticDefaultArtwork,
+  pickDynamicSeedArtwork,
+} from '../utils/music-only-filter';
 
 export interface RecommendationSeed {
   type: 'artist' | 'album' | 'track' | 'radio' | 'playlist';
@@ -40,39 +45,51 @@ export function buildTasteClusters(
 
   let topArtists = sortedAffinities.slice(0, 3).map((a) => a.name);
 
-  // If no behavioral affinities exist yet, gracefully fall back to onboarding favorite artists
+  // If no behavioral affinities exist yet, gracefully fall back to onboarding favorite artists or history/likes
   if (topArtists.length === 0) {
     try {
       const { useTasteProfileStore } = require('../../taste-profile/store/taste-profile.store');
       const profileArtists = useTasteProfileStore.getState().favoriteArtists || [];
       if (profileArtists.length > 0) {
-        topArtists = profileArtists.slice(0, 3).map((a: any) => a.name);
+        topArtists = profileArtists.slice(0, 3).map((a: any) => a.name).filter(Boolean);
       }
     } catch {
       // ignore
+    }
+    if (topArtists.length === 0 && history.length > 0) {
+      const fromHist = Array.from(
+        new Set(
+          history
+            .filter(isMusicOnlyCandidate)
+            .flatMap((h) => splitArtistNames(h.artist))
+            .filter((name) => name && name !== 'Unknown Artist' && name !== 'AuraMusic')
+        )
+      );
+      topArtists = fromHist.slice(0, 3);
     }
   }
 
   // Cluster 1: Most Played / Core Favorites
   const clusterA: TasteCluster = {
     id: 'cluster-most-played',
-    name: topArtists.length > 0 ? `${topArtists.join(' & ')} Mix` : 'Favorites Mix',
-    artists: topArtists.length > 0 ? topArtists : ['Elara Vance', 'The Voyagers'],
+    name: topArtists.length > 0 ? `${topArtists.join(' & ')} Mix` : 'Personal Rotation Mix',
+    artists: topArtists,
     reason: topArtists.length > 0
       ? `Built from your heavy rotation: ${topArtists.slice(0, 3).join(', ')}.`
-      : 'A personalized blend of your favorite rotation tracks.',
+      : 'A personalized blend of your music rotation.',
     score: sortedAffinities.slice(0, 3).reduce((acc, a) => acc + a.score, 0),
   };
 
   // Cluster 2: Related & Adjacent Styles
   const relatedAffinities = sortedAffinities.slice(3, 8).map((a) => a.name);
-  const baseArtistName = topArtists[0] || 'Top Artist';
+  const baseArtistName = topArtists[0] || 'Your Library';
+  const fallbackRelated = relatedAffinities.length > 0 ? relatedAffinities : topArtists.slice(1, 3);
   const clusterB: TasteCluster = {
     id: 'cluster-related',
-    name: topArtists.length > 0 ? `Vibes like ${baseArtistName}` : 'Similar Artists Mix',
-    artists: relatedAffinities.length > 0 ? relatedAffinities : ['Solstice', 'Luna Ray'],
+    name: topArtists.length > 0 ? `Vibes like ${baseArtistName}` : 'Similar Styles Mix',
+    artists: fallbackRelated,
     reason: topArtists.length > 0
-      ? `Tracks from artists similar to your favorite, ${baseArtistName}.`
+      ? `Music adjacent to your favorite artist, ${baseArtistName}.`
       : 'A curated mix exploring styles adjacent to your favorites.',
     score: Math.max(5, sortedAffinities.slice(3, 8).reduce((acc, a) => acc + a.score, 0)),
   };
@@ -82,8 +99,8 @@ export function buildTasteClusters(
   const clusterC: TasteCluster = {
     id: 'cluster-exploration',
     name: 'Discovery Mix',
-    artists: explorationAffinities.length > 0 ? explorationAffinities : ['Kavinsky', 'HOME'],
-    reason: 'Discover fresh sounds and new artists just outside your usual rotation.',
+    artists: explorationAffinities.length > 0 ? explorationAffinities : relatedAffinities,
+    reason: 'Discover fresh tracks and artists just outside your usual rotation.',
     score: Math.max(3, sortedAffinities.slice(8, 15).reduce((acc, a) => acc + a.score, 0)),
   };
 
@@ -208,7 +225,13 @@ export function generateMadeForYou(
   const separatedTracks = applyConsecutiveSeparation(matchedTracks, 4);
 
   const topArtistName = topArtists[0]?.name || 'You';
-  const coverImage = separatedTracks[0]?.art || artistCache?.[topArtistName]?.image || `aura://generated?name=${encodeURIComponent(topArtistName)}&type=playlist`;
+  const coverImage =
+    pickDynamicSeedArtwork({
+      tracks: separatedTracks,
+      fallbackUrls: [artistCache?.[topArtistName]?.image],
+      rotationSeed: history.length,
+      size: 'card',
+    }) || `aura://generated?name=${encodeURIComponent(topArtistName)}&type=playlist`;
 
   return {
     type: 'playlist',
@@ -504,41 +527,78 @@ export function generateRepeatRewind(
 
 /**
  * 5. DISCOVER WEEKLY
- * Recommends unplayed tracks and adjacent artists matching user taste clusters.
- * Must avoid songs already heavily played.
+ * Recommends unplayed / lightly-played music and adjacent tracks matching user taste clusters.
+ * Never outputs podcasts/links; pulls from real library signals when local catalog is empty.
  */
 export function generateDiscoverWeekly(
   history: HistoryEntry[],
   artistAffinities: Record<string, AffinityMetric>,
-  existingCandidates?: RecommendationSeed[]
+  extraPool: PlayerTrack[] = [],
+  rotationSeed: number = 0
 ): RecommendationSeed {
-  const playedTrackIds = new Set(history.map(h => h.id));
+  const playedTrackIds = new Set(history.slice(0, 20).map(h => h.id));
   const topArtists = Object.keys(artistAffinities)
     .filter(k => artistAffinities[k].score > 0)
-    .slice(0, 5);
+    .sort((a, b) => (artistAffinities[b].score || 0) - (artistAffinities[a].score || 0))
+    .slice(0, 6);
 
   const discoveryTracks: PlayerTrack[] = [];
   const trackIds: string[] = [];
+  const seen = new Set<string>();
 
-  // 1. Gather catalog tracks from unplayed songs
-  const catalogPool = catalogTracks.filter(t => !playedTrackIds.has(t.id));
-  for (const t of catalogPool) {
-    if (discoveryTracks.length >= 20) break;
-    trackIds.push(t.id);
-    discoveryTracks.push({
-      id: t.id,
-      title: t.title,
-      artist: t.artist,
-      art: t.art,
-      duration: t.durationSec || 240,
-      url: '',
-      albumId: t.albumId,
-      artistId: t.artistId,
-      source: 'local' as any,
-    });
+  // 1. Prioritize extra real library/liked/downloaded tracks not recently played
+  const combinedPool: PlayerTrack[] = [
+    ...extraPool.filter(isMusicOnlyCandidate),
+    ...catalogTracks
+      .filter((t) => !playedTrackIds.has(t.id))
+      .map((t) => ({
+        id: t.id,
+        title: t.title,
+        artist: t.artist,
+        art: t.art,
+        duration: t.durationSec || 240,
+        url: '',
+        albumId: t.albumId,
+        artistId: t.artistId,
+        source: 'local' as any,
+      })),
+  ].filter((t) => !playedTrackIds.has(t.id));
+
+  // 2. Also include older completed history tracks not played in top 20 if pool is thin
+  if (combinedPool.length < 10) {
+    for (const h of history.slice(12)) {
+      if (!isMusicOnlyCandidate(h) || playedTrackIds.has(h.id) || h.skipped) continue;
+      combinedPool.push({
+        id: h.id,
+        title: h.title,
+        artist: h.artist,
+        art: h.art || h.artwork || h.trackSnapshot?.art || '',
+        duration: (h.durationMs ? h.durationMs / 1000 : h.duration) || 240,
+        url: h.trackSnapshot?.url || '',
+        album: h.album || h.trackSnapshot?.album || undefined,
+        source: (h.trackSnapshot?.source || 'youtube') as any,
+      });
+    }
   }
 
-  const coverImage = discoveryTracks[0]?.art || `aura://generated?name=Discover%20Weekly&type=playlist`;
+  const offset = combinedPool.length > 0 ? Math.abs(rotationSeed) % combinedPool.length : 0;
+  const rotatedPool = [...combinedPool.slice(offset), ...combinedPool.slice(0, offset)];
+
+  for (const t of rotatedPool) {
+    if (discoveryTracks.length >= 20) break;
+    if (!t.id || seen.has(t.id)) continue;
+    seen.add(t.id);
+    trackIds.push(t.id);
+    discoveryTracks.push(t);
+  }
+
+  const separated = applyConsecutiveSeparation(discoveryTracks, 4);
+  const coverImage =
+    pickDynamicSeedArtwork({
+      tracks: separated,
+      rotationSeed,
+      size: 'card',
+    }) || `aura://generated?name=Discover%20Weekly&type=playlist`;
 
   return {
     type: 'playlist',
@@ -547,10 +607,12 @@ export function generateDiscoverWeekly(
     image: coverImage,
     score: 8.8,
     seedArtists: topArtists,
-    reason: 'Fresh tracks and new artists customized to your music taste without songs you already know.',
+    reason: topArtists.length > 0
+      ? `Fresh music inspired by ${topArtists.slice(0, 2).join(' & ')} outside your recent queue.`
+      : 'Fresh music tracks tailored to your listening profile.',
     confidence: 88,
-    trackIds,
-    tracks: discoveryTracks,
+    trackIds: separated.map(t => t.id),
+    tracks: separated,
   };
 }
 
@@ -561,14 +623,60 @@ export function generateDiscoverWeekly(
 export function generateDeepCuts(
   history: HistoryEntry[],
   artistAffinities: Record<string, AffinityMetric>,
-  artistCache?: Record<string, { id: string; image: string }>
+  artistCache?: Record<string, { id: string; image: string }>,
+  extraPool: PlayerTrack[] = [],
+  rotationSeed: number = 0
 ): RecommendationSeed {
   const sortedArtists = Object.keys(artistAffinities)
     .sort((a, b) => (artistAffinities[b].score || 0) - (artistAffinities[a].score || 0))
     .slice(0, 5);
 
+  const artistSet = new Set(sortedArtists.map((a) => a.toLowerCase().trim()));
+  const recentTopIds = new Set(history.slice(0, 8).map((h) => h.id));
+
+  const candidateTracks: PlayerTrack[] = [];
+  const seen = new Set<string>();
+
+  for (const h of history) {
+    if (!isMusicOnlyCandidate(h) || seen.has(h.id) || recentTopIds.has(h.id) || h.skipped) continue;
+    const names = splitArtistNames(h.artist).map((n) => n.toLowerCase().trim());
+    if (artistSet.size === 0 || names.some((n) => artistSet.has(n))) {
+      seen.add(h.id);
+      candidateTracks.push({
+        id: h.id,
+        title: h.title,
+        artist: h.artist,
+        art: h.art || h.artwork || h.trackSnapshot?.art || '',
+        duration: (h.durationMs ? h.durationMs / 1000 : h.duration) || 240,
+        url: h.trackSnapshot?.url || '',
+        album: h.album || h.trackSnapshot?.album || undefined,
+        source: (h.trackSnapshot?.source || 'youtube') as any,
+      });
+    }
+  }
+
+  for (const extra of extraPool) {
+    if (candidateTracks.length >= 20) break;
+    if (!isMusicOnlyCandidate(extra) || seen.has(extra.id)) continue;
+    const names = splitArtistNames(extra.artist).map((n) => n.toLowerCase().trim());
+    if (artistSet.size === 0 || names.some((n) => artistSet.has(n))) {
+      seen.add(extra.id);
+      candidateTracks.push(extra);
+    }
+  }
+
+  const offset = candidateTracks.length > 0 ? Math.abs(rotationSeed) % candidateTracks.length : 0;
+  const rotated = [...candidateTracks.slice(offset), ...candidateTracks.slice(0, offset)].slice(0, 20);
+  const separated = applyConsecutiveSeparation(rotated, 4);
+
   const topArtistName = sortedArtists[0] || 'Your Favorites';
-  const coverImage = artistCache?.[topArtistName]?.image || `aura://generated?name=${encodeURIComponent(topArtistName)}&type=playlist`;
+  const coverImage =
+    pickDynamicSeedArtwork({
+      tracks: separated,
+      fallbackUrls: [artistCache?.[topArtistName]?.image],
+      rotationSeed,
+      size: 'card',
+    }) || `aura://generated?name=${encodeURIComponent(topArtistName)}&type=playlist`;
 
   return {
     type: 'playlist',
@@ -577,61 +685,129 @@ export function generateDeepCuts(
     image: coverImage,
     score: 8.5,
     seedArtists: sortedArtists,
-    reason: `Hidden gems, B-sides, and underrated tracks from ${topArtistName} and your favorite artists.`,
+    reason: `Hidden cuts and deeper tracks from ${topArtistName} and your favorite artists.`,
     confidence: 85,
+    trackIds: separated.map(t => t.id),
+    tracks: separated,
   };
 }
 
 /**
  * 7. CONTEXTUAL TIME MIXES
- * Adapts based on current time: Night Mix (10 PM-3 AM), Morning Energy (5 AM-11 AM), Focus Flow (11 AM-5 PM), Evening (5 PM-10 PM).
+ * Adapts based on current time: Night Mix (10 PM-4 AM), Morning Energy (4 AM-11 AM), Focus Flow (11 AM-5 PM), Evening (5 PM-10 PM).
  */
 export function generateContextualTimeMix(
   history: HistoryEntry[],
-  activeHoursMap: Record<number, number> = {}
+  activeHoursMap: Record<number, number> = {},
+  extraPool: PlayerTrack[] = [],
+  rotationSeed: number = 0
 ): RecommendationSeed {
   const hour = new Date().getHours();
-  const recentArt = history.find(h => (h.art || h.artwork) && !h.art?.includes('placeholder'))?.art || '';
+  const isNight = hour >= 22 || hour < 4;
+  const isMorning = hour >= 4 && hour < 11;
+  const isAfternoon = hour >= 11 && hour < 17;
 
-  if (hour >= 22 || hour < 4) {
+  const matchesWindow = (ts: number) => {
+    const h = new Date(ts).getHours();
+    if (isNight) return h >= 22 || h < 4;
+    if (isMorning) return h >= 4 && h < 11;
+    if (isAfternoon) return h >= 11 && h < 17;
+    return h >= 17 && h < 22;
+  };
+
+  const windowTracks: PlayerTrack[] = [];
+  const seen = new Set<string>();
+  const toTrack = (h: HistoryEntry): PlayerTrack => ({
+    id: h.id,
+    title: h.title,
+    artist: h.artist,
+    art: h.art || h.artwork || h.trackSnapshot?.art || '',
+    duration: (h.durationMs ? h.durationMs / 1000 : h.duration) || 240,
+    url: h.trackSnapshot?.url || '',
+    album: h.album || h.trackSnapshot?.album || undefined,
+    source: (h.trackSnapshot?.source || 'youtube') as any,
+  });
+
+  for (const h of history) {
+    if (windowTracks.length >= 20) break;
+    if (!isMusicOnlyCandidate(h) || seen.has(h.id) || h.skipped) continue;
+    if (matchesWindow(h.playedAt)) {
+      seen.add(h.id);
+      windowTracks.push(toTrack(h));
+    }
+  }
+
+  for (const h of history) {
+    if (windowTracks.length >= 20) break;
+    if (!isMusicOnlyCandidate(h) || seen.has(h.id) || h.skipped) continue;
+    seen.add(h.id);
+    windowTracks.push(toTrack(h));
+  }
+
+  for (const extra of extraPool) {
+    if (windowTracks.length >= 20) break;
+    if (!isMusicOnlyCandidate(extra) || seen.has(extra.id)) continue;
+    seen.add(extra.id);
+    windowTracks.push(extra);
+  }
+
+  const offset = windowTracks.length > 0 ? Math.abs(rotationSeed) % windowTracks.length : 0;
+  const rotated = [...windowTracks.slice(offset), ...windowTracks.slice(0, offset)];
+  const separated = applyConsecutiveSeparation(rotated, 4);
+
+  const dynamicArt = pickDynamicSeedArtwork({
+    tracks: separated,
+    rotationSeed,
+    size: 'card',
+  });
+
+  if (isNight) {
     return {
       type: 'playlist',
       id: 'time-night',
       title: 'Night Mix',
-      image: recentArt || 'aura://generated?name=Night%20Mix&type=playlist',
+      image: dynamicArt || 'aura://generated?name=Night%20Mix&type=playlist',
       score: 9.5,
       reason: 'Late-night chill beats and atmospheric sounds curated for your midnight listening session.',
       confidence: 96,
+      trackIds: separated.map(t => t.id),
+      tracks: separated,
     };
-  } else if (hour >= 4 && hour < 11) {
+  } else if (isMorning) {
     return {
       type: 'playlist',
       id: 'time-morning',
       title: 'Morning Energy',
-      image: recentArt || 'aura://generated?name=Morning%20Energy&type=playlist',
+      image: dynamicArt || 'aura://generated?name=Morning%20Energy&type=playlist',
       score: 9.0,
-      reason: 'Upbeat acoustic rhythms and energizing favorites to kickstart your day.',
+      reason: 'Upbeat rhythms and energizing favorites to kickstart your day.',
       confidence: 92,
+      trackIds: separated.map(t => t.id),
+      tracks: separated,
     };
-  } else if (hour >= 11 && hour < 17) {
+  } else if (isAfternoon) {
     return {
       type: 'playlist',
       id: 'time-chill',
-      title: 'Focus & Study Mix',
-      image: recentArt || 'aura://generated?name=Focus%20Study&type=playlist',
+      title: 'Focus & Flow Mix',
+      image: dynamicArt || 'aura://generated?name=Focus%20Flow&type=playlist',
       score: 8.8,
-      reason: 'Instrumental flow, lo-fi rhythms, and ambient melodies to keep you in the zone.',
+      reason: 'Focused grooves, lo-fi rhythms, and melodic flow to keep you locked in.',
       confidence: 90,
+      trackIds: separated.map(t => t.id),
+      tracks: separated,
     };
   } else {
     return {
       type: 'playlist',
       id: 'time-evening',
       title: 'Evening Wind-Down',
-      image: recentArt || 'aura://generated?name=Evening%20Wind%20Down&type=playlist',
+      image: dynamicArt || 'aura://generated?name=Evening%20Wind%20Down&type=playlist',
       score: 9.0,
       reason: 'Smooth melodies and relaxing hits curated for your evening wind-down.',
       confidence: 93,
+      trackIds: separated.map(t => t.id),
+      tracks: separated,
     };
   }
 }
@@ -643,18 +819,39 @@ export function generateBecauseYouLike(
   artistAffinities: Record<string, AffinityMetric>,
   history: HistoryEntry[],
   artistCache?: Record<string, { id: string; image: string }>,
-  existingCandidates?: RecommendationSeed[]
+  existingCandidates?: RecommendationSeed[],
+  rotationSeed: number = 0
 ): RecommendationSeed[] {
   const sortedArtists = Object.keys(artistAffinities)
     .map((key) => ({ name: key, ...artistAffinities[key] }))
     .filter((a) => a.score >= 2)
     .sort((a, b) => b.score - a.score || b.playCount - a.playCount)
-    .slice(0, 5);
+    .slice(0, 6);
 
-  return sortedArtists.map((artist) => {
-    const match = history.find((h) => h.artist.toLowerCase().includes(artist.name.toLowerCase()));
-    const image = artistCache?.[artist.name]?.image || match?.art || `aura://generated?name=${encodeURIComponent(artist.name)}&type=artist`;
-    
+  return sortedArtists.map((artist, idx) => {
+    const clean = artist.name.toLowerCase().trim();
+    const artistTracks: PlayerTrack[] = history
+      .filter((h) => isMusicOnlyCandidate(h) && splitArtistNames(h.artist).some((n) => n.toLowerCase().trim() === clean))
+      .slice(0, 15)
+      .map((h) => ({
+        id: h.id,
+        title: h.title,
+        artist: h.artist,
+        art: h.art || h.artwork || h.trackSnapshot?.art || '',
+        duration: (h.durationMs ? h.durationMs / 1000 : h.duration) || 240,
+        url: h.trackSnapshot?.url || '',
+        album: h.album || h.trackSnapshot?.album || undefined,
+        source: (h.trackSnapshot?.source || 'youtube') as any,
+      }));
+
+    const image =
+      pickDynamicSeedArtwork({
+        tracks: artistTracks,
+        fallbackUrls: [artistCache?.[artist.name]?.image],
+        rotationSeed: rotationSeed + idx,
+        size: 'album',
+      }) || `aura://generated?name=${encodeURIComponent(artist.name)}&type=artist`;
+
     return {
       type: 'artist',
       id: `byl-${artist.name.toLowerCase().replace(/\s+/g, '-')}`,
@@ -662,6 +859,8 @@ export function generateBecauseYouLike(
       image,
       score: artist.score,
       seedArtists: [artist.name],
+      trackIds: artistTracks.map(t => t.id),
+      tracks: artistTracks,
       reason: `Based on your recent completions and plays of ${artist.name}.`,
       confidence: 90,
     };

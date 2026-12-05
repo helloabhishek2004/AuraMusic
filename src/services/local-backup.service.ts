@@ -1,6 +1,6 @@
 import { AppState, AppStateStatus } from 'react-native';
 import { AuraRestore } from '@/src/services/native-core';
-import { useSettingsStore } from '@/src/features/settings/store/settings.store';
+import { ensureSettingsHydrated, useSettingsStore } from '@/src/features/settings/store/settings.store';
 import { useLikesStore } from '@/src/features/likes/store/likes.store';
 import { usePlaylistStore } from '@/src/features/playlist/store/playlist.store';
 import { useAnalyticsStore } from '@/src/features/analytics/store/analytics.store';
@@ -22,48 +22,240 @@ export interface LocalBackupMetadata {
   permissionRequired?: boolean;
 }
 
+export interface LocalBackupExportResult {
+  success: boolean;
+  exportedAt: string;
+  timestamp: number;
+  songCount: number;
+  playlistCount: number;
+  historyCount: number;
+  fileSize: number;
+  checksumValid: boolean;
+}
+
+export interface LocalBackupStatus {
+  isHydrated: boolean;
+  isExporting: boolean;
+  hasPendingExport: boolean;
+  lastSuccessfulBackupAt: number | null;
+  lastError: string | null;
+  lastMetadata: LocalBackupMetadata | null;
+}
+
+const SENSITIVE_KEY_PATTERN = /token|secret|password|cookie|credential|oauth|auth/i;
+
+function waitForPersistHydration(store: any, timeoutMs = 4000): Promise<void> {
+  const persist = store?.persist;
+  if (!persist || typeof persist.hasHydrated !== 'function') {
+    return Promise.resolve();
+  }
+  if (persist.hasHydrated()) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    let unsub: (() => void) | undefined;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        unsub?.();
+      } catch (_) {}
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    if (typeof persist.onFinishHydration === 'function') {
+      unsub = persist.onFinishHydration(() => done());
+    } else {
+      done();
+    }
+  });
+}
+
+function sanitizeLikedMetadata(raw: Record<string, any> | undefined): Record<string, any> {
+  const safe: Record<string, any> = {};
+  if (!raw || typeof raw !== 'object') return safe;
+  for (const [trackId, entry] of Object.entries(raw)) {
+    if (!entry || typeof entry !== 'object') continue;
+    safe[trackId] = {
+      id: entry.id || trackId,
+      title: entry.title,
+      artist: entry.artist,
+      art: entry.art,
+      duration: entry.duration,
+      isLocal: entry.isLocal,
+      source: entry.source,
+      album: entry.album,
+      albumId: entry.albumId,
+      artistId: entry.artistId,
+    };
+  }
+  return safe;
+}
+
+function stripSensitiveKeys(value: any): any {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripSensitiveKeys(item));
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (SENSITIVE_KEY_PATTERN.test(k)) continue;
+      out[k] = stripSensitiveKeys(v);
+    }
+    return out;
+  }
+  return value;
+}
+
 /**
  * Service orchestrating automatic and manual local Scoped Storage backups
  * to Documents/AuraMusic/backup.json.
  */
 export class LocalBackupService {
   private static isInitialized = false;
-  private static debounceTimer: any = null;
+  private static isHydrated = false;
+  private static debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private static isExporting = false;
+  private static activeExportPromise: Promise<LocalBackupExportResult | null> | null = null;
+  private static pendingAutoFollowUp = false;
+  private static lastObservedSignature: string | null = null;
+  private static lastSuccessfulBackupAt: number | null = null;
+  private static lastError: string | null = null;
+  private static lastMetadata: LocalBackupMetadata | null = null;
+  private static statusListeners = new Set<(status: LocalBackupStatus) => void>();
+  private static unsubscribers: Array<() => void> = [];
+  private static appStateSub: { remove?: () => void } | null = null;
   private static DEBOUNCE_MS = 6000; // 6 second debounce for database entity changes
 
+  static getStatus(): LocalBackupStatus {
+    return {
+      isHydrated: this.isHydrated,
+      isExporting: this.isExporting,
+      hasPendingExport: this.pendingAutoFollowUp || this.debounceTimer !== null,
+      lastSuccessfulBackupAt:
+        this.lastSuccessfulBackupAt ?? useSettingsStore.getState().lastLocalBackupAt ?? null,
+      lastError: this.lastError,
+      lastMetadata: this.lastMetadata,
+    };
+  }
+
+  static subscribeStatus(listener: (status: LocalBackupStatus) => void): () => void {
+    this.statusListeners.add(listener);
+    listener(this.getStatus());
+    return () => {
+      this.statusListeners.delete(listener);
+    };
+  }
+
+  private static notifyStatusListeners() {
+    const snapshot = this.getStatus();
+    this.statusListeners.forEach((listener) => {
+      try {
+        listener(snapshot);
+      } catch (_) {}
+    });
+  }
+
+  private static canAutoBackup(): boolean {
+    // Preserve the previous installation's backup while setup or restore is pending.
+    return useSettingsStore.getState().localAutoBackupEnabled &&
+      useTasteProfileStore.getState().onboardingCompleted;
+  }
+
   /**
-   * Initializes listeners for auto-backup:
-   * 1. Subscribes to AppState changes (triggers backup on app entering background).
-   * 2. Subscribes to Likes, Playlist, and Settings store changes (debounced silent sync).
+   * Initializes listeners for auto-backup strictly after store hydration:
+   * 1. Waits for durable Zustand stores to finish AsyncStorage rehydration.
+   * 2. Subscribes to AppState transitions (background / inactive flush).
+   * 3. Subscribes to durable Likes, Playlist, Settings, Taste Profile, and Analytics changes.
    */
-  static initialize() {
+  static async initialize(): Promise<void> {
     if (this.isInitialized) return;
     this.isInitialized = true;
 
+    await Promise.all([
+      ensureSettingsHydrated(),
+      waitForPersistHydration(useLikesStore),
+      waitForPersistHydration(usePlaylistStore),
+      waitForPersistHydration(useTasteProfileStore),
+      waitForPersistHydration(useAnalyticsStore),
+    ]);
+
+    if (!this.isInitialized) return;
+
+    this.isHydrated = true;
+    this.lastObservedSignature = this.buildDurableSignature();
+    const persistedBackupAt = useSettingsStore.getState().lastLocalBackupAt ?? null;
+    if (persistedBackupAt && !this.lastSuccessfulBackupAt) {
+      this.lastSuccessfulBackupAt = persistedBackupAt;
+    }
+
     // 1. App background lifecycle transition
-    AppState.addEventListener('change', (nextState: AppStateStatus) => {
+    this.appStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (nextState === 'background' || nextState === 'inactive') {
-        const autoBackup = useSettingsStore.getState().localAutoBackupEnabled;
-        if (autoBackup) {
-          console.info('[LocalBackupService] App transitioning to background -> triggering auto-backup');
-          this.triggerAutoBackup(true); // immediate
+        if (this.canAutoBackup()) {
+          console.info('[LocalBackupService] App transitioning to background -> flushing auto-backup');
+          this.triggerAutoBackup(true);
         }
       }
     });
 
-    // 2. Debounced store subscriptions
+    // 2. Debounced store subscriptions over durable fields only
     const onStoreChange = () => {
-      const autoBackup = useSettingsStore.getState().localAutoBackupEnabled;
-      if (autoBackup) {
-        this.scheduleDebouncedBackup();
+      if (!this.isHydrated) return;
+      const nextSignature = this.buildDurableSignature();
+      if (nextSignature === this.lastObservedSignature) {
+        return;
       }
+      this.lastObservedSignature = nextSignature;
+
+      if (!this.canAutoBackup()) {
+        return;
+      }
+      this.handleDurableMutation();
     };
 
-    useLikesStore.subscribe(onStoreChange);
-    usePlaylistStore.subscribe(onStoreChange);
-    useSettingsStore.subscribe(onStoreChange);
-    console.info('[LocalBackupService] Local backup engine initialized with scoped storage sync');
+    this.unsubscribers = [
+      useLikesStore.subscribe(onStoreChange),
+      usePlaylistStore.subscribe(onStoreChange),
+      useSettingsStore.subscribe(onStoreChange),
+      useTasteProfileStore.subscribe(onStoreChange),
+      useAnalyticsStore.subscribe(onStoreChange),
+    ];
+
+    this.notifyStatusListeners();
+    console.info('[LocalBackupService] Local backup engine initialized after hydration');
+  }
+
+  private static buildDurableSignature(): string {
+    const client = this.gatherClientPayload();
+    const playlists = usePlaylistStore.getState();
+    const analytics = useAnalyticsStore.getState();
+
+    const playlistSignature = (playlists.playlistOrder || []).map((id) => {
+      const p = playlists.playlists?.[id];
+      return p ? `${id}:${p.updatedAt || 0}:${p.trackIds?.length || 0}:${p.liked ? 1 : 0}:${p.pinned ? 1 : 0}` : id;
+    });
+
+    const analyticsSignature = `${analytics.totalHistoryCount || 0}:${analytics.totalCompletedCount || 0}:${analytics.history?.length || 0}:${analytics.history?.[0]?.id || ''}`;
+
+    return JSON.stringify({
+      client,
+      playlistSignature,
+      playlistSort: playlists.sortBy,
+      analyticsSignature,
+    });
+  }
+
+  private static handleDurableMutation() {
+    if (this.isExporting) {
+      // Track mutations received during an active export so a follow-up write runs cleanly.
+      this.pendingAutoFollowUp = true;
+      this.notifyStatusListeners();
+      return;
+    }
+    this.scheduleDebouncedBackup();
   }
 
   private static scheduleDebouncedBackup() {
@@ -71,48 +263,171 @@ export class LocalBackupService {
       clearTimeout(this.debounceTimer);
     }
     this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
       this.triggerAutoBackup(false);
     }, this.DEBOUNCE_MS);
+    this.notifyStatusListeners();
   }
 
-  /**
-   * Triggers an automatic silent backup in the background.
-   */
-  static async triggerAutoBackup(immediate = false): Promise<void> {
-    if (!AuraRestore || typeof AuraRestore.exportLocalBackup !== 'function') return;
-    if (this.isExporting) return;
-
-    this.isExporting = true;
-    try {
-      const clientSettings = this.gatherClientPayload();
-      const result = await AuraRestore.exportLocalBackup(JSON.stringify(clientSettings));
-      console.info('[LocalBackupService] Auto backup completed successfully:', result);
-    } catch (e: any) {
-      console.warn('[LocalBackupService] Auto backup failed silently:', e?.message || e);
-    } finally {
-      this.isExporting = false;
-    }
-  }
-
-  /**
-   * Triggers a manual user backup now with full result returned.
-   */
-  static async exportManualBackup(): Promise<{
-    success: boolean;
-    exportedAt: string;
-    timestamp: number;
-    songCount: number;
-    playlistCount: number;
-    historyCount: number;
-    fileSize: number;
-    checksumValid: boolean;
-  }> {
+  private static async executeSingleExport(): Promise<LocalBackupExportResult> {
     if (!AuraRestore || typeof AuraRestore.exportLocalBackup !== 'function') {
       throw new Error('Native Local Backup engine is not available on this device');
     }
 
     const clientSettings = this.gatherClientPayload();
-    return await AuraRestore.exportLocalBackup(JSON.stringify(clientSettings));
+    this.lastObservedSignature = this.buildDurableSignature();
+    const result = await AuraRestore.exportLocalBackup(JSON.stringify(clientSettings));
+
+    if (!result || result.success === false || result.checksumValid === false) {
+      throw new Error('Local backup verification failed during export');
+    }
+
+    const timestamp = result.timestamp || Date.now();
+    this.lastSuccessfulBackupAt = timestamp;
+    this.lastError = null;
+    this.lastMetadata = {
+      exists: true,
+      schemaVersion: 1,
+      exportedAt: result.exportedAt,
+      timestamp,
+      songCount: result.songCount,
+      playlistCount: result.playlistCount,
+      historyCount: result.historyCount,
+      hasSettings: true,
+      fileSize: result.fileSize,
+      checksumValid: result.checksumValid,
+    };
+
+    try {
+      useSettingsStore.getState().setLastLocalBackupAt(timestamp);
+    } catch (_) {}
+
+    return result;
+  }
+
+  /**
+   * Serialized export runner used by automatic backup (debounce + background).
+   * If a write is already running, flags a trailing follow-up instead of dropping changes.
+   */
+  static async triggerAutoBackup(immediate = false): Promise<LocalBackupExportResult | null> {
+    if (!AuraRestore || typeof AuraRestore.exportLocalBackup !== 'function') return null;
+
+    if (!this.isHydrated) {
+      await Promise.all([
+        ensureSettingsHydrated(),
+        waitForPersistHydration(useLikesStore),
+        waitForPersistHydration(usePlaylistStore),
+        waitForPersistHydration(useTasteProfileStore),
+        waitForPersistHydration(useAnalyticsStore),
+      ]);
+      this.isHydrated = true;
+    }
+
+    if (!this.canAutoBackup()) {
+      if (this.debounceTimer) {
+        clearTimeout(this.debounceTimer);
+        this.debounceTimer = null;
+      }
+      this.pendingAutoFollowUp = false;
+      this.notifyStatusListeners();
+      return null;
+    }
+
+    if (immediate && this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+
+    if (this.isExporting && this.activeExportPromise) {
+      this.pendingAutoFollowUp = true;
+      this.notifyStatusListeners();
+      return this.activeExportPromise;
+    }
+
+    const runLoop = async (): Promise<LocalBackupExportResult | null> => {
+      this.isExporting = true;
+      this.pendingAutoFollowUp = false;
+      this.notifyStatusListeners();
+
+      let latestResult: LocalBackupExportResult | null = null;
+      try {
+        while (true) {
+          if (!this.canAutoBackup()) {
+            this.pendingAutoFollowUp = false;
+            break;
+          }
+          try {
+            latestResult = await this.executeSingleExport();
+            console.info('[LocalBackupService] Auto backup completed successfully:', latestResult);
+          } catch (e: any) {
+            // Preserve lastSuccessfulBackupAt & lastMetadata on interrupted/failed write
+            this.lastError = e?.message || 'Auto backup failed';
+            this.pendingAutoFollowUp = false;
+            console.warn('[LocalBackupService] Auto backup failed (previous backup preserved):', this.lastError);
+            break;
+          }
+
+          if (!this.pendingAutoFollowUp) {
+            break;
+          }
+          this.pendingAutoFollowUp = false;
+        }
+      } finally {
+        this.isExporting = false;
+        this.activeExportPromise = null;
+        this.notifyStatusListeners();
+      }
+      return latestResult;
+    };
+
+    this.activeExportPromise = runLoop();
+    return this.activeExportPromise;
+  }
+
+  /**
+   * Triggers a manual user backup now, waiting for any active background write to settle
+   * so two exports never write concurrently.
+   */
+  static async exportManualBackup(): Promise<LocalBackupExportResult> {
+    if (!AuraRestore || typeof AuraRestore.exportLocalBackup !== 'function') {
+      throw new Error('Native Local Backup engine is not available on this device');
+    }
+
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+
+    if (this.activeExportPromise) {
+      try {
+        await this.activeExportPromise;
+      } catch (_) {}
+    }
+
+    const manualRun = (async () => {
+      this.isExporting = true;
+      this.notifyStatusListeners();
+      try {
+        const result = await this.executeSingleExport();
+        // If edits arrived during manual export and auto-backup is enabled, trigger trailing sync.
+        if (this.pendingAutoFollowUp && useSettingsStore.getState().localAutoBackupEnabled) {
+          setTimeout(() => {
+            this.triggerAutoBackup(true);
+          }, 0);
+        }
+        return result;
+      } catch (e: any) {
+        this.lastError = e?.message || 'Manual backup failed';
+        throw e;
+      } finally {
+        this.isExporting = false;
+        this.activeExportPromise = null;
+        this.notifyStatusListeners();
+      }
+    })();
+
+    this.activeExportPromise = manualRun;
+    return await manualRun;
   }
 
   /**
@@ -123,7 +438,18 @@ export class LocalBackupService {
       return { exists: false };
     }
     try {
-      return await AuraRestore.checkForLocalBackup();
+      const meta = await AuraRestore.checkForLocalBackup();
+      if (meta?.exists && meta?.checksumValid !== false) {
+        this.lastMetadata = meta;
+        if (meta.timestamp) {
+          this.lastSuccessfulBackupAt = meta.timestamp;
+          try {
+            useSettingsStore.getState().setLastLocalBackupAt(meta.timestamp);
+          } catch (_) {}
+        }
+        this.notifyStatusListeners();
+      }
+      return meta;
     } catch (e) {
       console.warn('[LocalBackupService] Failed to check for backup:', e);
       return { exists: false };
@@ -228,13 +554,14 @@ export class LocalBackupService {
 
   /**
    * Collects client preferences and state to bundle into the JSON backup.
+   * Explicitly excludes any account tokens or credentials.
    */
   private static gatherClientPayload() {
     const settings = useSettingsStore.getState();
     const likes = useLikesStore.getState();
     const taste = useTasteProfileStore.getState();
 
-    return {
+    return stripSensitiveKeys({
       settings: {
         streamingQualityWifi: settings.streamingQualityWifi,
         streamingQualityCellular: settings.streamingQualityCellular,
@@ -253,7 +580,7 @@ export class LocalBackupService {
       },
       likedTrackIds: likes.likedTrackIds || {},
       likedAt: likes.likedAt || {},
-      likedMetadata: likes.trackMetadata || {},
+      likedMetadata: sanitizeLikedMetadata(likes.trackMetadata),
       tasteProfile: {
         name: taste.name,
         favoriteArtists: taste.favoriteArtists,
@@ -261,7 +588,7 @@ export class LocalBackupService {
         genres: taste.genres,
         onboardingCompleted: taste.onboardingCompleted,
       },
-    };
+    });
   }
 
   /**
@@ -331,5 +658,36 @@ export class LocalBackupService {
         console.warn('[LocalBackupService] Failed to update taste profile state:', e);
       }
     }
+  }
+
+  /**
+   * Tears down active listeners (used in automated tests or cleanup).
+   */
+  static resetForTesting(options?: { debounceMs?: number }) {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    this.unsubscribers.forEach((unsub) => {
+      try {
+        unsub();
+      } catch (_) {}
+    });
+    this.unsubscribers = [];
+    try {
+      this.appStateSub?.remove?.();
+    } catch (_) {}
+    this.appStateSub = null;
+    this.isInitialized = false;
+    this.isHydrated = false;
+    this.isExporting = false;
+    this.activeExportPromise = null;
+    this.pendingAutoFollowUp = false;
+    this.lastObservedSignature = null;
+    this.lastSuccessfulBackupAt = null;
+    this.lastError = null;
+    this.lastMetadata = null;
+    this.DEBOUNCE_MS = options?.debounceMs ?? 6000;
+    this.notifyStatusListeners();
   }
 }

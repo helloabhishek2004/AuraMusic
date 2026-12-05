@@ -414,12 +414,21 @@ const ConnectedPlaylistHeader = memo(
         {/* Playlist Title */}
         <Text style={styles.playlistTitle}>{playlist.title}</Text>
 
+        {playlist.sourceLabel ? (
+          <Text style={[styles.playlistSub, { marginTop: 2, opacity: 0.85 }]}>
+            {playlist.sourceLabel}
+          </Text>
+        ) : null}
+
         {/* Metadata Subtitle */}
         <View style={styles.metaRow}>
           <Text style={styles.playlistSub}>
             {trackCount > 0 ? `${trackCount} tracks` : `${playlist.trackCount} tracks`}
             {playableCount > 0 && playableCount !== trackCount
               ? ` · ${playableCount} playable`
+              : ''}
+            {playlist.unavailableCount && playlist.unavailableCount > 0
+              ? ` · ${playlist.unavailableCount} unavailable omitted`
               : ''}
           </Text>
 
@@ -728,7 +737,7 @@ export const ConnectedPlaylistView = memo(function ConnectedPlaylistView({
   const executeHydration = useCallback(
     async (forceRefresh = false) => {
       const currentCache = getCachedPlaylist(playlist.providerId, playlist.externalId);
-      const isStale = isPlaylistCacheStale(currentCache);
+      const isStale = isPlaylistCacheStale(currentCache, playlist.kind === 'likes');
 
       // If we already have fresh cached data and forceRefresh is false, no network needed
       if (!forceRefresh && currentCache && !isStale) {

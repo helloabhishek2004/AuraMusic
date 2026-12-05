@@ -10,7 +10,7 @@ assignees: ''
 A clear and concise description of the bug.
 
 ## Environment
-- **AuraMusic Version**: [e.g., 3.0.0]
+- **AuraMusic Version**: [e.g., 5.0.0]
 - **Device Model**: [e.g., Google Pixel 7, Samsung Galaxy S23, iQOO Neo6, Vivo I2202]
 - **Android Version**: [e.g., Android 14, Android 13]
 - **Connection Type**: [e.g., Wi-Fi, 5G/LTE, Offline]
@@ -20,6 +20,8 @@ A clear and concise description of the bug.
 2. Tap on '....'
 3. Scroll down to '....'
 4. See error
+
+For unlock issues, say whether audio kept playing and whether a system overlay stayed visible. For Downloads issues, include the affected screen and the number of active or queued transfers.
 
 ## Expected Behavior
 A clear and concise description of what you expected to happen.

@@ -22,7 +22,7 @@ export const ROUTE_SEO_CONFIG: Record<SeoRoute, RouteSeoMetadata> = {
     description:
       'Download AuraMusic for Android: a 100% free, ad-free offline music player with native Media3 audio, direct downloads, synced lyrics, and local library support.',
     keywords:
-      'free music player for Android, music player with no ads, ad-free music player, offline music player Android, free offline music player, local music player Android, AuraMusic APK, AuraMusic v3.1.0 download, AndroidX Media3 music player',
+      'free music player for Android, music player with no ads, ad-free music player, offline music player Android, free offline music player, local music player Android, AuraMusic APK, AuraMusic Android download, AndroidX Media3 music player',
     canonicalUrl: `${CANONICAL_ORIGIN}/`,
     ogType: 'website',
     ogImage: `${CANONICAL_ORIGIN}/aura_screen.png`,

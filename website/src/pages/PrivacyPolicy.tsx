@@ -451,6 +451,12 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
                       <td className="p-3 font-semibold text-emerald-400">NO</td>
                     </tr>
                     <tr>
+                      <td className="p-3 font-mono text-[#DAB9FF]">Device administrator</td>
+                      <td className="p-3 font-mono">Optional</td>
+                      <td className="p-3">Lets the Sleep Timer lock the screen when you enable that option. You can remove this access in Android's device administrator settings.</td>
+                      <td className="p-3 font-semibold text-emerald-400">NO</td>
+                    </tr>
+                    <tr>
                       <td className="p-3 font-mono text-[#DAB9FF]">WAKE_LOCK & MODIFY_AUDIO_SETTINGS</td>
                       <td className="p-3 font-mono">Normal</td>
                       <td className="p-3">Prevents CPU sleep during playback to stop audio stuttering; routes audio through equalizer and handles audio focus changes.</td>
@@ -477,7 +483,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
                   </h3>
                   <div className="text-xs text-white/70 leading-relaxed space-y-2">
                     <p>
-                      AuraMusic utilizes official Google Sign-In and YouTube API Services to allow you to view and play your personal YouTube Music playlists. By connecting your Google account, you agree to be bound by the{' '}
+                      AuraMusic uses Google Sign-In and YouTube API Services to show your YouTube playlists and music liked on YouTube or YouTube Music. By connecting your Google account, you agree to be bound by the{' '}
                       <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer" className="text-[#DAB9FF] underline hover:text-white">YouTube Terms of Service</a> and the{' '}
                       <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" className="text-[#DAB9FF] underline hover:text-white">Google Privacy Policy</a>.
                     </p>
@@ -485,7 +491,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
                       <strong>Requested Scope:</strong> Strictly limited to read-only access: <code className="text-[#46F5E0]">https://www.googleapis.com/auth/youtube.readonly</code>.
                     </p>
                     <p>
-                      <strong>Data Accessed:</strong> Your Google account display name/email (for identification in the Connected Apps UI), user-owned playlists (IDs, titles, thumbnails, item counts), and playlist items (video IDs, titles, thumbnails, durations). AuraMusic <strong>never sees, handles, or stores your Google password</strong>.
+                      <strong>Data Accessed:</strong> Your Google account display name or email for Connected Apps, metadata about your playlists, and metadata about playlist items and liked videos. AuraMusic uses video category and availability to select music for Liked Music. AuraMusic <strong>never sees, handles, or stores your Google password</strong>.
                     </p>
                     <p>
                       <strong>Token Management:</strong> Google OAuth 2.0 access tokens are held exclusively in volatile memory via native Google Play Services on your device. They are <strong>never stored</strong> in AuraMusic's databases, persistent AsyncStorage, SecureStore, or any developer server. No long-lived refresh tokens exist on your device (<code className="text-white">offlineAccess: false</code>).
@@ -496,7 +502,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
                       (Section III.D), cached playlist and track metadata are stored locally on your device for a maximum of 30 calendar days. Any cached YouTube data exceeding 30 days is deterministically purged.
                     </p>
                     <p>
-                      <strong>Disconnect & Programmatic Revocation:</strong> When you disconnect YouTube Music via Settings → Connected Apps, AuraMusic attempts programmatic OAuth revocation via Google Play Services (<code className="text-white">GoogleSignin.revokeAccess()</code>), terminates the local session, and permanently deletes all imported playlists and cached track listings from local storage. If device network connectivity prevents immediate server-side revocation confirmation, AuraMusic alerts the user and provides a direct path to Google Account Security Settings to verify or revoke access directly.
+                      <strong>Disconnect & Programmatic Revocation:</strong> When you disconnect YouTube Music via Settings → Connected Apps, AuraMusic attempts programmatic OAuth revocation via Google Play Services (<code className="text-white">GoogleSignin.revokeAccess()</code>), terminates the local session, and clears imported playlists, liked music, and cached track listings from local storage. If device network connectivity prevents immediate server-side revocation confirmation, AuraMusic alerts the user and provides a direct path to Google Account Security Settings to verify or revoke access directly.
                     </p>
                     <p>
                       <strong>Google Security Settings:</strong> You can view or revoke AuraMusic's access directly at any time via{' '}

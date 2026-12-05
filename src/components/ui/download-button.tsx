@@ -4,9 +4,11 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from '@/src/utils/haptics';
 import Svg, { Circle } from 'react-native-svg';
 import Animated, {
+  cancelAnimation,
   useSharedValue,
   useAnimatedProps,
   useAnimatedStyle,
+  withRepeat,
   withTiming,
   withSpring,
   Easing as ReanimatedEasing,
@@ -26,42 +28,87 @@ interface DownloadButtonProps {
 }
 
 export const DownloadButton = memo(({ track, size = 24, color = palette.ink, style }: DownloadButtonProps) => {
-  const downloadedTracks = useDownloadStore(s => s.downloadedTracks);
-  const activeTasks = useDownloadStore(s => s.activeTasks);
+  const trackId = track.id;
+  const downloaded = useDownloadStore(useCallback(s => !!s.downloadedTracks[trackId], [trackId]));
+  const taskStatus = useDownloadStore(useCallback(s => s.activeTasks[trackId]?.status, [trackId]));
+  const rawProgress = useDownloadStore(useCallback(s => s.activeTasks[trackId]?.progress ?? 0, [trackId]));
   const addDownload = useDownloadStore(s => s.addDownload);
 
-  const downloaded = !!downloadedTracks[track.id];
-  const task = activeTasks[track.id];
-  const downloading = task?.status === 'downloading' || task?.status === 'queued' || task?.status === 'preparing';
+  const downloading = taskStatus === 'downloading' || taskStatus === 'queued' || taskStatus === 'preparing';
 
   // Normalize progress to [0, 1]
-  const rawProgress = task?.progress || 0;
   const progressRatio = rawProgress > 1 ? Math.min(1, rawProgress / 100) : Math.max(0, Math.min(1, rawProgress));
+  const isIndeterminate = downloading && (taskStatus === 'queued' || taskStatus === 'preparing' || progressRatio <= 0.01);
 
-  const progressSV = useSharedValue(progressRatio);
+  const progressSV = useSharedValue(isIndeterminate ? 0.22 : progressRatio);
+  const ringRotateDeg = useSharedValue(-90);
   const completionScale = useSharedValue(1);
   const pressScale = useSharedValue(1);
 
+  const prevTrackIdRef = useRef(trackId);
   const prevDownloadedRef = useRef(downloaded);
   const wasDownloadingRef = useRef(downloading);
 
-  // Smoothly update progress with Reanimated timing
+  // Reset immediately on track switch so previous track's progress never tweens into the next track
+  useEffect(() => {
+    if (prevTrackIdRef.current !== trackId) {
+      prevTrackIdRef.current = trackId;
+      cancelAnimation(progressSV);
+      cancelAnimation(ringRotateDeg);
+      cancelAnimation(completionScale);
+      progressSV.value = downloaded ? 1 : (isIndeterminate ? 0.22 : progressRatio);
+      ringRotateDeg.value = -90;
+      completionScale.value = 1;
+      prevDownloadedRef.current = downloaded;
+      wasDownloadingRef.current = downloading;
+    }
+  }, [trackId, downloaded, downloading, isIndeterminate, progressRatio, progressSV, ringRotateDeg, completionScale]);
+
+  // Smoothly drive indeterminate sweep and monotonic progress arc
   useEffect(() => {
     if (downloading) {
-      progressSV.value = withTiming(progressRatio, {
-        duration: 250,
-        easing: ReanimatedEasing.out(ReanimatedEasing.quad),
+      if (isIndeterminate) {
+        progressSV.value = withTiming(0.24, {
+          duration: 240,
+          easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+        });
+        ringRotateDeg.value = -90;
+        ringRotateDeg.value = withRepeat(
+          withTiming(270, { duration: 1050, easing: ReanimatedEasing.linear }),
+          -1,
+          false
+        );
+      } else {
+        cancelAnimation(ringRotateDeg);
+        ringRotateDeg.value = withTiming(-90, {
+          duration: 180,
+          easing: ReanimatedEasing.out(ReanimatedEasing.quad),
+        });
+        const nextTarget = Math.max(progressSV.value, progressRatio);
+        progressSV.value = withTiming(nextTarget, {
+          duration: 220,
+          easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+        });
+      }
+    } else if (downloaded) {
+      cancelAnimation(ringRotateDeg);
+      ringRotateDeg.value = -90;
+      progressSV.value = withTiming(1, {
+        duration: 160,
+        easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
       });
     } else {
+      cancelAnimation(ringRotateDeg);
+      ringRotateDeg.value = -90;
       progressSV.value = 0;
     }
-  }, [downloading, progressRatio, progressSV]);
+  }, [downloading, downloaded, isIndeterminate, progressRatio, progressSV, ringRotateDeg]);
 
-  // Handle completion animation: triggered ONLY when transitioning into completed state
+  // Handle completion animation: triggered ONLY when transitioning into completed state for the same track
   useEffect(() => {
     if (!prevDownloadedRef.current && downloaded && wasDownloadingRef.current) {
-      completionScale.value = 0.55;
-      completionScale.value = withSpring(1, { damping: 9, stiffness: 220 });
+      completionScale.value = 0.78;
+      completionScale.value = withSpring(1, { damping: 14, stiffness: 260, mass: 0.7 });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
     prevDownloadedRef.current = downloaded;
@@ -71,9 +118,9 @@ export const DownloadButton = memo(({ track, size = 24, color = palette.ink, sty
   const handlePress = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
-    pressScale.value = withSpring(0.85, { damping: 12, stiffness: 300 }, (finished) => {
+    pressScale.value = withSpring(0.88, { damping: 14, stiffness: 320 }, (finished) => {
       if (finished) {
-        pressScale.value = withSpring(1, { damping: 12, stiffness: 200 });
+        pressScale.value = withSpring(1, { damping: 14, stiffness: 240 });
       }
     });
 
@@ -109,6 +156,10 @@ export const DownloadButton = memo(({ track, size = 24, color = palette.ink, sty
     };
   });
 
+  const spinnerRotateStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${ringRotateDeg.value}deg` }],
+  }));
+
   const completionAnimatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: completionScale.value }],
   }));
@@ -120,7 +171,7 @@ export const DownloadButton = memo(({ track, size = 24, color = palette.ink, sty
   const renderContent = () => {
     if (downloaded) {
       return (
-        <Animated.View style={completionAnimatedStyle}>
+        <Animated.View style={[styles.slot, { width: size, height: size }, completionAnimatedStyle]}>
           <Ionicons name="checkmark-circle" size={size} color={palette.primary} />
         </Animated.View>
       );
@@ -128,37 +179,43 @@ export const DownloadButton = memo(({ track, size = 24, color = palette.ink, sty
 
     if (downloading) {
       return (
-        <View style={{ width: size, height: size, justifyContent: 'center', alignItems: 'center' }}>
-          <Svg width={size} height={size} style={{ position: 'absolute', transform: [{ rotate: '-90deg' }] }}>
-            {/* Background Track Ring */}
-            <Circle
-              cx={cx}
-              cy={cy}
-              r={radius}
-              fill="transparent"
-              stroke="rgba(255,255,255,0.18)"
-              strokeWidth={strokeWidth}
-            />
-            {/* Dynamic Real Progress Ring */}
-            <AnimatedCircle
-              cx={cx}
-              cy={cy}
-              r={radius}
-              fill="transparent"
-              stroke={palette.primary}
-              strokeWidth={strokeWidth}
-              strokeDasharray={circumference}
-              animatedProps={animatedCircleProps}
-              strokeLinecap="round"
-            />
-          </Svg>
+        <View style={[styles.slot, { width: size, height: size }]}>
+          <Animated.View style={[StyleSheet.absoluteFill, spinnerRotateStyle]}>
+            <Svg width={size} height={size}>
+              {/* Background Track Ring */}
+              <Circle
+                cx={cx}
+                cy={cy}
+                r={radius}
+                fill="transparent"
+                stroke="rgba(255,255,255,0.18)"
+                strokeWidth={strokeWidth}
+              />
+              {/* Dynamic Real Progress Ring */}
+              <AnimatedCircle
+                cx={cx}
+                cy={cy}
+                r={radius}
+                fill="transparent"
+                stroke={palette.primary}
+                strokeWidth={strokeWidth}
+                strokeDasharray={circumference}
+                animatedProps={animatedCircleProps}
+                strokeLinecap="round"
+              />
+            </Svg>
+          </Animated.View>
           {/* Subtle Center Icon */}
           <Ionicons name="arrow-down" size={Math.round(size * 0.45)} color={palette.primary} />
         </View>
       );
     }
 
-    return <Ionicons name="cloud-download-outline" size={size} color={color} />;
+    return (
+      <View style={[styles.slot, { width: size, height: size }]}>
+        <Ionicons name="cloud-download-outline" size={size} color={color} />
+      </View>
+    );
   };
 
   return (
@@ -177,9 +234,16 @@ export const DownloadButton = memo(({ track, size = 24, color = palette.ink, sty
           : `Download ${track.title}`
       }
     >
-      <Animated.View style={containerAnimatedStyle}>
+      <Animated.View style={[styles.slot, { width: size, height: size }, containerAnimatedStyle]}>
         {renderContent()}
       </Animated.View>
     </TouchableOpacity>
   );
+});
+
+const styles = StyleSheet.create({
+  slot: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
 });

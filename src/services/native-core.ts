@@ -66,6 +66,23 @@ interface AuraPlayerModuleInterface {
   openSystemEqualizer(): Promise<boolean>;
   setTrackLiked(trackId: string, isLiked: boolean): void;
   syncLikedTrackIds(trackIds: string[]): void;
+  setSleepTimer(durationMs: number): Promise<NativeSleepTimerState>;
+  setSleepTimerEndOfTrack(): Promise<NativeSleepTimerState>;
+  cancelSleepTimer(): Promise<NativeSleepTimerState>;
+  getSleepTimerState(): Promise<NativeSleepTimerState>;
+  setSleepTimerTurnOffScreen(enabled: boolean): Promise<NativeSleepTimerState>;
+  requestScreenOffPermission(): Promise<boolean>;
+}
+
+export interface NativeSleepTimerState {
+  active: boolean;
+  mode: 'off' | 'duration' | 'end_of_track';
+  durationMs: number;
+  remainingMs: number;
+  endAtEpochMs: number;
+  reason: string;
+  turnOffScreen?: boolean;
+  screenOffPermissionGranted?: boolean;
 }
 
 interface AuraYouTubeModuleInterface {
@@ -189,6 +206,14 @@ export function onNotificationLikeToggled(
   return emitter.addListener('onNotificationLikeToggled', callback);
 }
 
+export function onSleepTimerChanged(
+  callback: (state: NativeSleepTimerState) => void
+) {
+  const emitter = getEmitter();
+  if (!emitter) return { remove: () => {} };
+  return emitter.addListener('onSleepTimerChanged', callback);
+}
+
 // ─── Download Module Types & Access ────────────────────────────────
 
 export interface NativeDownloadProgress {
@@ -196,6 +221,8 @@ export interface NativeDownloadProgress {
   bytesDownloaded: number;
   totalBytes: number;
   percentage: number;
+  speedBytesPerSecond?: number;
+  etaSeconds?: number;
 }
 
 export interface NativeDownloadState {
@@ -206,7 +233,15 @@ export interface NativeDownloadState {
   bytesDownloaded?: number;
   contentLength?: number;
   percentage?: number;
+  notMetRequirements?: number;
+  stopReason?: number;
+  failureReason?: number;
   error?: string;
+}
+
+export interface NativeAllDownloadsState {
+  downloads: NativeDownloadState[];
+  notMetRequirements: number;
 }
 
 export interface NativeDownloadedTrack {
@@ -248,6 +283,9 @@ interface AuraDownloadModuleInterface {
   removeDownload(trackId: string): Promise<boolean>;
   pauseDownload(trackId: string): Promise<boolean>;
   resumeDownload(trackId: string): Promise<boolean>;
+  pauseAllDownloads?(): Promise<boolean>;
+  resumeAllDownloads?(): Promise<boolean>;
+  getAllDownloadsState?(): Promise<NativeAllDownloadsState>;
   getDownloadState(trackId: string): Promise<NativeDownloadState>;
   isTrackDownloaded(trackId: string): Promise<boolean>;
   getDownloadedTracks(): Promise<NativeDownloadedTrack[]>;

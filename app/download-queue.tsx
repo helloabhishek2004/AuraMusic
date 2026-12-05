@@ -15,7 +15,7 @@ import {
   Text,
   TouchableOpacity,
   View,
-  ScrollView,
+  SectionList,
   StatusBar,
   Animated,
   Easing,
@@ -78,13 +78,15 @@ const SectionHeader = React.memo(({ title, count, isCollapsed, onToggle }: Secti
   const rotation = useRef(new Animated.Value(isCollapsed ? 0 : 1)).current;
 
   useEffect(() => {
-    Animated.timing(rotation, {
+    const animation = Animated.timing(rotation, {
       toValue: isCollapsed ? 0 : 1,
       duration: 250,
       easing: Easing.bezier(0.25, 1, 0.5, 1),
       useNativeDriver: true,
-    }).start();
-  }, [isCollapsed]);
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [isCollapsed, rotation]);
 
   const rotateInterpolate = rotation.interpolate({
     inputRange: [0, 1],
@@ -162,15 +164,19 @@ const DownloadingRow = React.memo(({ item }: RowProps) => {
             <View style={[styles.progressBar, { width: `${item.progress}%` }]} />
           </View>
           <Text style={styles.progressText}>
-            {item.status === "preparing"
+            {item.waitingReason === "wifi"
+              ? "Waiting for Wi-Fi"
+              : item.waitingReason === "network"
+              ? "Waiting for network"
+              : item.status === "preparing"
               ? "Preparing..."
               : item.status === "verifying"
               ? "Verifying..."
               : isPaused
               ? "Paused"
               : `${item.progress}%`}
-            {speedStr && !isPaused && ` · ${speedStr}`}
-            {etaStr && !isPaused && ` · ${etaStr}`}
+            {speedStr && !isPaused && !item.waitingReason && ` · ${speedStr}`}
+            {etaStr && !isPaused && !item.waitingReason && ` · ${etaStr}`}
           </Text>
         </View>
       </View>
@@ -324,29 +330,36 @@ export default function DownloadQueueScreen() {
   const clearCompleted = useDownloadStore((s) => s.clearCompleted);
   const clearFailed = useDownloadStore((s) => s.clearFailed);
 
-  // Split queue categories
-  const downloading = useMemo(
-    () => queue.filter((item) => ["downloading", "preparing", "verifying", "paused"].includes(item.status)),
-    [queue]
-  );
-  const queued = useMemo(
-    () => queue.filter((item) => item.status === "queued"),
-    [queue]
-  );
-  const completed = useMemo(
-    () => queue.filter((item) => item.status === "completed"),
-    [queue]
-  );
-  const failed = useMemo(
-    () => queue.filter((item) => item.status === "failed"),
-    [queue]
-  );
-
-  // Collapse status
   const [downloadingCollapsed, setDownloadingCollapsed] = useState(false);
   const [queuedCollapsed, setQueuedCollapsed] = useState(false);
   const [completedCollapsed, setCompletedCollapsed] = useState(false);
   const [failedCollapsed, setFailedCollapsed] = useState(false);
+
+  const sections = useMemo(() => {
+    const downloading: DownloadQueueItem[] = [];
+    const queued: DownloadQueueItem[] = [];
+    const completed: DownloadQueueItem[] = [];
+    const failed: DownloadQueueItem[] = [];
+    for (const item of queue) {
+      switch (item.status) {
+        case "queued": queued.push(item); break;
+        case "completed": completed.push(item); break;
+        case "failed": failed.push(item); break;
+        default: downloading.push(item);
+      }
+    }
+    return [
+      { key: "downloading", title: "Downloading", items: downloading, collapsed: downloadingCollapsed, setCollapsed: setDownloadingCollapsed },
+      { key: "queued", title: "Queued", items: queued, collapsed: queuedCollapsed, setCollapsed: setQueuedCollapsed },
+      { key: "completed", title: "Completed", items: completed, collapsed: completedCollapsed, setCollapsed: setCompletedCollapsed },
+      { key: "failed", title: "Failed", items: failed, collapsed: failedCollapsed, setCollapsed: setFailedCollapsed },
+    ].filter(({ items }) => items.length > 0).map((section) => ({
+      ...section,
+      data: section.collapsed ? [] : section.items,
+    }));
+  }, [queue, downloadingCollapsed, queuedCollapsed, completedCollapsed, failedCollapsed]);
+
+  const hasActiveDownloads = sections[0]?.key === "downloading";
 
   // Header height logic
   const headerPaddingTop = insets.top + 12;
@@ -356,140 +369,116 @@ export default function DownloadQueueScreen() {
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
       <AmbientBG />
 
-      <ScrollView
+      <SectionList
+        sections={sections}
+        keyExtractor={(item) => item.id || item.trackId}
+        stickySectionHeadersEnabled={false}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: insets.bottom + 120 }}
-      >
-        <View style={[styles.headerContainer, { paddingTop: headerPaddingTop }]}>
-          {/* Back Button and Screen Title */}
-          <View style={styles.navRow}>
-            <TouchableOpacity
-              style={styles.backBtn}
-              onPress={() => router.back()}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Ionicons name="chevron-back" size={22} color={C.primary} />
-            </TouchableOpacity>
-            <Text style={styles.headerTitle}>Download Queue</Text>
-            <View style={{ width: 44 }} />
+        renderSectionHeader={({ section }) => (
+          <View style={styles.listContent}>
+            <SectionHeader
+              title={section.title}
+              count={section.items.length}
+              isCollapsed={section.collapsed}
+              onToggle={() => section.setCollapsed((collapsed) => !collapsed)}
+            />
           </View>
+        )}
+        renderItem={({ item, index, section }) => (
+          <View style={styles.listContent}>
+            {section.key === "downloading" && <DownloadingRow item={item} />}
+            {section.key === "queued" && <QueuedRow item={item} position={index + 1} />}
+            {section.key === "completed" && <CompletedRow item={item} />}
+            {section.key === "failed" && <FailedRow item={item} />}
+          </View>
+        )}
+        ListEmptyComponent={queue.length === 0 ? (
+          <View style={[styles.listContent, styles.emptyContainer]}>
+            <View style={styles.emptyIconCircle}>
+              <Ionicons name="cloud-download-outline" size={32} color={C.muted} />
+            </View>
+            <Text style={styles.emptyText}>Download queue is empty</Text>
+          </View>
+        ) : null}
+        ListHeaderComponent={
+          <View style={[styles.headerContainer, { paddingTop: headerPaddingTop }]}>
+            {/* Back Button and Screen Title */}
+            <View style={styles.navRow}>
+              <TouchableOpacity
+                style={styles.backBtn}
+                onPress={() => router.back()}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Ionicons name="chevron-back" size={22} color={C.primary} />
+              </TouchableOpacity>
+              <Text style={styles.headerTitle}>Download Queue</Text>
+              <View style={{ width: 44 }} />
+            </View>
 
-          {/* Main Controls Card */}
-          <LiquidGlass style={styles.controlsCard} borderRadius={24} intensity={40}>
-            <View style={styles.controlsCardInner}>
-              <View style={styles.controlsLeft}>
-                <Text style={styles.controlsLabel}>Queue Status</Text>
-                <Text style={styles.controlsStatus}>
-                  {isQueuePaused ? "Paused" : downloading.length > 0 ? "Downloading" : "Idle"}
-                </Text>
+            {/* Main Controls Card */}
+            <LiquidGlass style={styles.controlsCard} borderRadius={24} intensity={40}>
+              <View style={styles.controlsCardInner}>
+                <View style={styles.controlsLeft}>
+                  <Text style={styles.controlsLabel}>Queue Status</Text>
+                  <Text style={styles.controlsStatus}>
+                    {isQueuePaused ? "Paused" : hasActiveDownloads ? "Downloading" : "Idle"}
+                  </Text>
+                </View>
+
+                <View style={styles.controlsRight}>
+                  <TouchableOpacity
+                    style={styles.mainControlBtn}
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                      if (isQueuePaused) {
+                        resumeQueue();
+                      } else {
+                        pauseQueue();
+                      }
+                    }}
+                  >
+                    <Ionicons
+                      name={isQueuePaused ? "play" : "pause"}
+                      size={20}
+                      color="#FFF"
+                    />
+                    <Text style={styles.mainControlBtnText}>
+                      {isQueuePaused ? "Resume" : "Pause"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
 
-              <View style={styles.controlsRight}>
+              <View style={styles.divider} />
+
+              <View style={styles.quickActionsRow}>
                 <TouchableOpacity
-                  style={styles.mainControlBtn}
+                  style={styles.quickActionBtn}
                   onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                    if (isQueuePaused) {
-                      resumeQueue();
-                    } else {
-                      pauseQueue();
-                    }
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    clearCompleted();
                   }}
                 >
-                  <Ionicons
-                    name={isQueuePaused ? "play" : "pause"}
-                    size={20}
-                    color="#FFF"
-                  />
-                  <Text style={styles.mainControlBtnText}>
-                    {isQueuePaused ? "Resume" : "Pause"}
-                  </Text>
+                  <Ionicons name="checkmark-done-outline" size={16} color={C.muted} />
+                  <Text style={styles.quickActionBtnText}>Clear Completed</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.quickActionBtn}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    clearFailed();
+                  }}
+                >
+                  <Ionicons name="trash-outline" size={16} color={C.danger} />
+                  <Text style={[styles.quickActionBtnText, { color: C.danger }]}>Clear Failed</Text>
                 </TouchableOpacity>
               </View>
-            </View>
-
-            <View style={styles.divider} />
-
-            <View style={styles.quickActionsRow}>
-              <TouchableOpacity
-                style={styles.quickActionBtn}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  clearCompleted();
-                }}
-              >
-                <Ionicons name="checkmark-done-outline" size={16} color={C.muted} />
-                <Text style={styles.quickActionBtnText}>Clear Completed</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.quickActionBtn}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  clearFailed();
-                }}
-              >
-                <Ionicons name="trash-outline" size={16} color={C.danger} />
-                <Text style={[styles.quickActionBtnText, { color: C.danger }]}>Clear Failed</Text>
-              </TouchableOpacity>
-            </View>
-          </LiquidGlass>
-        </View>
-
-        {/* Dynamic Lists */}
-        <View style={styles.listContainer}>
-          {/* Downloading Section */}
-          <SectionHeader
-            title="Downloading"
-            count={downloading.length}
-            isCollapsed={downloadingCollapsed}
-            onToggle={() => setDownloadingCollapsed(!downloadingCollapsed)}
-          />
-          {!downloadingCollapsed &&
-            downloading.map((item, idx) => <DownloadingRow key={`dl-${item.trackId}-${idx}`} item={item} />)}
-
-          {/* Queued Section */}
-          <SectionHeader
-            title="Queued"
-            count={queued.length}
-            isCollapsed={queuedCollapsed}
-            onToggle={() => setQueuedCollapsed(!queuedCollapsed)}
-          />
-          {!queuedCollapsed &&
-            queued.map((item, idx) => (
-              <QueuedRow key={`queued-${item.trackId}-${idx}`} item={item} position={idx + 1} />
-            ))}
-
-          {/* Completed Section */}
-          <SectionHeader
-            title="Completed"
-            count={completed.length}
-            isCollapsed={completedCollapsed}
-            onToggle={() => setCompletedCollapsed(!completedCollapsed)}
-          />
-          {!completedCollapsed &&
-            completed.map((item, idx) => <CompletedRow key={`completed-${item.trackId}-${idx}`} item={item} />)}
-
-          {/* Failed Section */}
-          <SectionHeader
-            title="Failed"
-            count={failed.length}
-            isCollapsed={failedCollapsed}
-            onToggle={() => setFailedCollapsed(!failedCollapsed)}
-          />
-          {!failedCollapsed &&
-            failed.map((item, idx) => <FailedRow key={`failed-${item.trackId}-${idx}`} item={item} />)}
-
-          {queue.length === 0 && (
-            <View style={styles.emptyContainer}>
-              <View style={styles.emptyIconCircle}>
-                <Ionicons name="musical-notes-outline" size={32} color={C.muted} />
-              </View>
-              <Text style={styles.emptyText}>Download queue is empty</Text>
-            </View>
-          )}
-        </View>
-      </ScrollView>
+            </LiquidGlass>
+          </View>
+        }
+      />
     </View>
   );
 }
@@ -596,8 +585,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: C.muted,
   },
-  listContainer: {
-    marginTop: 18,
+  listContent: {
     paddingHorizontal: PAD,
   },
   sectionHeader: {

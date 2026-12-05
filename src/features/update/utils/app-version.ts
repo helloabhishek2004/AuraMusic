@@ -10,8 +10,7 @@ export function getInstalledAppVersion(): string {
   const v =
     Constants.expoConfig?.version ??
     (Constants as any).nativeAppVersion ??
-    packageJson.version ??
-    '3.1.0';
+    packageJson.version;
   return v;
 }
 
@@ -19,6 +18,6 @@ export function getAppBuildNumber(): string {
   const build =
     Constants.expoConfig?.android?.versionCode ??
     (Constants as any).nativeBuildVersion ??
-    '5';
+    'Unknown';
   return String(build);
 }

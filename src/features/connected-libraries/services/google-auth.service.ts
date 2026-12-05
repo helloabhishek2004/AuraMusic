@@ -1,5 +1,5 @@
 import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
-import { DisconnectResult } from '../types/provider';
+import type { DisconnectResult } from '../types/provider';
 
 export const YOUTUBE_READONLY_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';
 
@@ -82,6 +82,11 @@ export class GoogleAuthService {
       const user = response.data?.user;
       const accountName = user?.name || user?.email || 'YouTube User';
 
+      const grantedScopes: string[] = Array.isArray((response.data as any)?.scopes)
+        ? (response.data as any).scopes
+        : [];
+      const scopeExplicitlyGranted = grantedScopes.includes(YOUTUBE_READONLY_SCOPE);
+
       // Retrieve tokens to verify authorization
       const tokens = await GoogleSignin.getTokens();
       if (!tokens?.accessToken) {
@@ -91,8 +96,8 @@ export class GoogleAuthService {
         };
       }
 
-      // Verify the youtube.readonly scope was actually granted by the user
-      const isScopeGranted = await this.verifyYouTubeScope(tokens.accessToken);
+      // Verify the youtube.readonly scope was granted (either via Play Services granted scopes or lightweight API probe)
+      const isScopeGranted = scopeExplicitlyGranted || (await this.verifyYouTubeScope(tokens.accessToken));
       if (!isScopeGranted) {
         if (__DEV__) {
           console.warn('[GoogleAuth] youtube.readonly scope was not granted by the user');
@@ -171,11 +176,25 @@ export class GoogleAuthService {
         },
       });
 
-      if (res.status === 403) {
+      if (res.ok) return true;
+
+      if (res.status === 403 || res.status === 404) {
+        const body = await res.json().catch(() => null);
+        const reason = body?.error?.errors?.[0]?.reason || '';
+        // Accounts without a personal YouTube channel still allow reading Liked Videos via myRating=like
+        if (reason === 'channelNotFound' || reason === 'youtubeSignupRequired') {
+          const likesProbe = await fetch('https://www.googleapis.com/youtube/v3/videos?part=id&myRating=like&maxResults=1', {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              Accept: 'application/json',
+            },
+          });
+          return likesProbe.ok;
+        }
         return false;
       }
 
-      return res.ok;
+      return false;
     } catch (err) {
       if (__DEV__) {
         console.warn('[GoogleAuth] Scope verification network probe failed:', err);

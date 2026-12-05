@@ -185,13 +185,14 @@ export class LocalMusicService {
         return `file://${cachedPath}`;
       }
 
-      // Read asset info to extract embedded artwork
-      // MediaLibrary.getAssetInfoAsync returns a localUri if artwork is present
+      // Read asset info to resolve album art when MediaStore exposes an albumId.
+      // Note: MediaLibrary.getAssetInfoAsync returns the audio file path in `localUri`,
+      // never an image — so never pass `localUri` as artwork.
       const assetInfo = await MediaLibrary.getAssetInfoAsync(assetId);
-      
-      // Some versions of Android/MediaLibrary don't extract artwork via getAssetInfoAsync properly
-      // We fall back to the generic content:// albumart URI if extraction fails, but this is known to be spotty on A11+
-      return assetInfo?.localUri || `content://media/external/audio/albumart/${assetInfo?.albumId || ''}`;
+      if (assetInfo?.albumId) {
+        return `content://media/external/audio/albumart/${assetInfo.albumId}`;
+      }
+      return "";
 
     } catch (e) {
       logger.warn(`[LocalSAF] Failed to extract local artwork for ${assetId}:`, e);

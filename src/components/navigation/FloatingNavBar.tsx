@@ -346,12 +346,14 @@ interface SearchCircleButtonProps {
   isFocused: boolean;
   activeAnim: Animated.Value;
   onPress: () => void;
+  onLongPress?: () => void;
 }
 
 const SearchCircleButton = memo(function SearchCircleButton({
   isFocused,
   activeAnim,
   onPress,
+  onLongPress,
 }: SearchCircleButtonProps) {
   const scaleAnim = useRef(new Animated.Value(1)).current;
 
@@ -376,11 +378,14 @@ const SearchCircleButton = memo(function SearchCircleButton({
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={320}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
       accessibilityRole="tab"
       accessibilityState={{ selected: isFocused }}
       accessibilityLabel="Search"
+      accessibilityHint="Tap to open Search"
       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       style={styles.searchButtonOuter}
     >

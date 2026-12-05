@@ -11,9 +11,11 @@ import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from '@/src/utils/haptics';
 import {
     Animated,
+    AppState,
     Dimensions,
     Easing,
     LayoutAnimation,
+    Linking,
     Platform,
     Pressable,
     StatusBar,
@@ -152,81 +154,81 @@ const OnboardingModal = React.memo(({
     onGrantAccess: () => void;
     onDismiss: () => void;
 }) => {
-    const scaleAnim = useRef(new Animated.Value(0.85)).current;
-    const opacityAnim = useRef(new Animated.Value(0)).current;
+    const scaleAnim = useRef(new Animated.Value(0.94)).current;
 
     useEffect(() => {
         if (visible) {
-            Animated.parallel([
-                Animated.spring(scaleAnim, { toValue: 1, tension: 65, friction: 11, useNativeDriver: true }),
-                Animated.timing(opacityAnim, { toValue: 1, duration: 200, useNativeDriver: true }),
-            ]).start();
-        } else {
-            scaleAnim.setValue(0.85);
-            opacityAnim.setValue(0);
+            scaleAnim.setValue(0.94);
+            Animated.spring(scaleAnim, { toValue: 1, tension: 72, friction: 12, useNativeDriver: true }).start();
         }
-    }, [visible]);
+    }, [visible, scaleAnim]);
 
     if (!visible) return null;
 
     return (
-        <Modal transparent visible={visible} animationType="fade" onRequestClose={onDismiss}>
+        <Modal transparent statusBarTranslucent visible={visible} animationType="fade" onRequestClose={onDismiss}>
             <View style={s.onboardingOverlay}>
-                <Animated.View style={[s.onboardingBackdrop, { opacity: opacityAnim }]} />
-                <Animated.View style={[s.onboardingContent, { transform: [{ scale: scaleAnim }], opacity: opacityAnim }]}>
-                    <LiquidGlass borderRadius={32} intensity={26} style={s.onboardingGlass} contentStyle={{ alignItems: "center", width: "100%" }}>
+                <View style={s.onboardingBackdrop} />
+                <Animated.View style={[s.onboardingContent, { transform: [{ scale: scaleAnim }] }]}>
+                    <View style={s.onboardingGlass}>
                         <LinearGradient
-                            colors={[GLASS_TINT, GLASS_TINT_HI]}
-                            style={[StyleSheet.absoluteFill, { borderRadius: 32 }]}
+                            colors={["rgba(191,90,242,0.14)", "rgba(255,255,255,0.03)", "rgba(255,255,255,0.01)"]}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                            style={[StyleSheet.absoluteFill, { borderRadius: 30 }]}
                             pointerEvents="none"
                         />
                         <View style={s.onboardingSpecular} pointerEvents="none" />
 
-                        <View style={s.onboardingIconWrap}>
-                            <LinearGradient
-                                colors={["rgba(191,90,242,0.22)", "rgba(120,40,200,0.10)"]}
-                                style={s.onboardingIconBg}
-                            >
-                                <Ionicons name="folder-open" size={44} color={palette.primary} />
-                            </LinearGradient>
-                        </View>
-
-                        <Text style={s.onboardingTitle}>Access Your Music</Text>
-                        <Text style={s.onboardingSub}>
-                            AuraMusic needs access to your music folders to scan and play audio files stored on your device.
-                        </Text>
-                        <Text style={s.onboardingNote}>
-                            Your files are never uploaded. We only scan them locally to build your offline library.
-                        </Text>
-
-                        <View style={s.onboardingActions}>
-                            <PressScale
-                                style={s.onboardingPrimaryBtn}
-                                wrapperStyle={{ width: "100%" }}
-                                onPress={onGrantAccess}
-                                haptic={Haptics.ImpactFeedbackStyle.Medium}
-                            >
+                        <View style={s.onboardingGlassInner}>
+                            <View style={s.onboardingIconWrap}>
                                 <LinearGradient
-                                    colors={[palette.primary, "#7B42F6"]}
-                                    start={{ x: 0, y: 0 }}
-                                    end={{ x: 1, y: 0 }}
-                                    style={StyleSheet.absoluteFill}
-                                />
-                                <View style={s.onboardingBtnSpec} pointerEvents="none" />
-                                <Ionicons name="folder-open" size={18} color="#fff" />
-                                <Text style={s.onboardingPrimaryBtnText}>Grant Folder Access</Text>
-                            </PressScale>
+                                    colors={["rgba(191,90,242,0.24)", "rgba(120,40,200,0.10)"]}
+                                    style={s.onboardingIconBg}
+                                >
+                                    <Ionicons name="musical-notes" size={38} color={palette.primary} />
+                                </LinearGradient>
+                            </View>
 
-                            <PressScale
-                                style={s.onboardingSecondaryBtn}
-                                wrapperStyle={{ width: "100%" }}
-                                onPress={onDismiss}
-                                haptic={Haptics.ImpactFeedbackStyle.Light}
-                            >
-                                <Text style={s.onboardingSecondaryBtnText}>Not Now</Text>
-                            </PressScale>
+                            <View style={s.privacyPill}>
+                                <Ionicons name="shield-checkmark" size={13} color="rgba(226,221,238,0.82)" />
+                                <Text style={s.privacyPillText}>100% On-Device • Never Uploaded</Text>
+                            </View>
+
+                            <Text style={s.onboardingTitle}>Access Your Local Music</Text>
+                            <Text style={s.onboardingSub}>
+                                Allow AuraMusic to read audio files on your phone so you can browse folders and play offline music cleanly.
+                            </Text>
+
+                            <View style={s.onboardingActions}>
+                                <PressScale
+                                    style={s.onboardingPrimaryBtn}
+                                    wrapperStyle={{ width: "100%" }}
+                                    onPress={onGrantAccess}
+                                    haptic={Haptics.ImpactFeedbackStyle.Medium}
+                                >
+                                    <LinearGradient
+                                        colors={[palette.primary, "#7B42F6"]}
+                                        start={{ x: 0, y: 0 }}
+                                        end={{ x: 1, y: 0 }}
+                                        style={StyleSheet.absoluteFill}
+                                    />
+                                    <View style={s.onboardingBtnSpec} pointerEvents="none" />
+                                    <Ionicons name="folder-open" size={18} color="#fff" />
+                                    <Text style={s.onboardingPrimaryBtnText}>Continue & Allow</Text>
+                                </PressScale>
+
+                                <PressScale
+                                    style={s.onboardingSecondaryBtn}
+                                    wrapperStyle={{ width: "100%" }}
+                                    onPress={onDismiss}
+                                    haptic={Haptics.ImpactFeedbackStyle.Light}
+                                >
+                                    <Text style={s.onboardingSecondaryBtnText}>Not Now</Text>
+                                </PressScale>
+                            </View>
                         </View>
-                    </LiquidGlass>
+                    </View>
                 </Animated.View>
             </View>
         </Modal>
@@ -238,81 +240,88 @@ const OnboardingModal = React.memo(({
 const PermissionDeniedModal = React.memo(({
     visible,
     onRetry,
+    onOpenSettings,
     onDismiss,
 }: {
     visible: boolean;
     onRetry: () => void;
+    onOpenSettings: () => void;
     onDismiss: () => void;
 }) => {
-    const scaleAnim = useRef(new Animated.Value(0.85)).current;
-    const opacityAnim = useRef(new Animated.Value(0)).current;
+    const scaleAnim = useRef(new Animated.Value(0.94)).current;
 
     useEffect(() => {
         if (visible) {
-            Animated.parallel([
-                Animated.spring(scaleAnim, { toValue: 1, tension: 65, friction: 11, useNativeDriver: true }),
-                Animated.timing(opacityAnim, { toValue: 1, duration: 200, useNativeDriver: true }),
-            ]).start();
-        } else {
-            scaleAnim.setValue(0.85);
-            opacityAnim.setValue(0);
+            scaleAnim.setValue(0.94);
+            Animated.spring(scaleAnim, { toValue: 1, tension: 72, friction: 12, useNativeDriver: true }).start();
         }
-    }, [visible]);
+    }, [visible, scaleAnim]);
 
     if (!visible) return null;
 
     return (
-        <Modal transparent visible={visible} animationType="fade" onRequestClose={onDismiss}>
+        <Modal transparent statusBarTranslucent visible={visible} animationType="fade" onRequestClose={onDismiss}>
             <View style={s.onboardingOverlay}>
-                <Animated.View style={[s.onboardingBackdrop, { opacity: opacityAnim }]} />
-                <Animated.View style={[s.onboardingContent, { transform: [{ scale: scaleAnim }], opacity: opacityAnim }]}>
-                    <LiquidGlass borderRadius={28} intensity={26} style={s.onboardingGlass} contentStyle={{ alignItems: "center", width: "100%" }}>
+                <View style={s.onboardingBackdrop} />
+                <Animated.View style={[s.onboardingContent, { transform: [{ scale: scaleAnim }] }]}>
+                    <View style={s.onboardingGlass}>
                         <LinearGradient
-                            colors={[GLASS_TINT, GLASS_TINT_HI]}
-                            style={[StyleSheet.absoluteFill, { borderRadius: 28 }]}
+                            colors={["rgba(255,107,107,0.12)", "rgba(191,90,242,0.06)", "rgba(255,255,255,0.02)"]}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                            style={[StyleSheet.absoluteFill, { borderRadius: 30 }]}
                             pointerEvents="none"
                         />
+                        <View style={s.onboardingSpecular} pointerEvents="none" />
 
-                        <View style={s.deniedIconWrap}>
-                            <LinearGradient
-                                colors={["rgba(255,107,107,0.22)", "rgba(220,53,69,0.10)"]}
-                                style={s.onboardingIconBg}
-                            >
-                                <Ionicons name="lock-closed" size={36} color={palette.coral} />
-                            </LinearGradient>
-                        </View>
-
-                        <Text style={s.onboardingTitle}>Permission Required</Text>
-                        <Text style={s.onboardingSub}>
-                            Folder access was denied. Please enable it in your device settings to browse local music.
-                        </Text>
-
-                        <View style={s.onboardingActions}>
-                            <PressScale
-                                style={s.onboardingPrimaryBtn}
-                                wrapperStyle={{ width: "100%" }}
-                                onPress={onRetry}
-                                haptic={Haptics.ImpactFeedbackStyle.Medium}
-                            >
+                        <View style={s.onboardingGlassInner}>
+                            <View style={s.deniedIconWrap}>
                                 <LinearGradient
-                                    colors={[palette.primary, "#7B42F6"]}
-                                    start={{ x: 0, y: 0 }}
-                                    end={{ x: 1, y: 0 }}
-                                    style={StyleSheet.absoluteFill}
-                                />
-                                <Text style={s.onboardingPrimaryBtnText}>Try Again</Text>
-                            </PressScale>
+                                    colors={["rgba(255,107,107,0.24)", "rgba(220,53,69,0.10)"]}
+                                    style={s.onboardingIconBg}
+                                >
+                                    <Ionicons name="lock-closed" size={34} color={palette.coral} />
+                                </LinearGradient>
+                            </View>
 
-                            <PressScale
-                                style={s.onboardingSecondaryBtn}
-                                wrapperStyle={{ width: "100%" }}
-                                onPress={onDismiss}
-                                haptic={Haptics.ImpactFeedbackStyle.Light}
-                            >
-                                <Text style={s.onboardingSecondaryBtnText}>Cancel</Text>
-                            </PressScale>
+                            <Text style={s.onboardingTitle}>Audio Permission Needed</Text>
+                            <Text style={s.onboardingSub}>
+                                Audio file access was denied. Enable Music & Audio permission in App Settings or try prompting again.
+                            </Text>
+
+                            <View style={s.onboardingActions}>
+                                <PressScale
+                                    style={s.onboardingPrimaryBtn}
+                                    wrapperStyle={{ width: "100%" }}
+                                    onPress={onOpenSettings}
+                                    haptic={Haptics.ImpactFeedbackStyle.Medium}
+                                >
+                                    <LinearGradient
+                                        colors={[palette.primary, "#7B42F6"]}
+                                        start={{ x: 0, y: 0 }}
+                                        end={{ x: 1, y: 0 }}
+                                        style={StyleSheet.absoluteFill}
+                                    />
+                                    <View style={s.onboardingBtnSpec} pointerEvents="none" />
+                                    <Ionicons name="settings-outline" size={18} color="#fff" />
+                                    <Text style={s.onboardingPrimaryBtnText}>Open App Settings</Text>
+                                </PressScale>
+
+                                <PressScale
+                                    style={s.onboardingSecondaryBtn}
+                                    wrapperStyle={{ width: "100%" }}
+                                    onPress={onRetry}
+                                    haptic={Haptics.ImpactFeedbackStyle.Light}
+                                >
+                                    <Text style={[s.onboardingSecondaryBtnText, { color: palette.ink }]}>Try Permission Again</Text>
+                                </PressScale>
+
+                                <TouchableOpacity onPress={onDismiss} style={s.modalDismissLink} accessibilityRole="button" accessibilityLabel="Dismiss">
+                                    <Text style={s.modalDismissLinkText}>Dismiss</Text>
+                                </TouchableOpacity>
+                            </View>
                         </View>
-                    </LiquidGlass>
+                    </View>
                 </Animated.View>
             </View>
         </Modal>
@@ -409,7 +418,7 @@ const LocalTrackRow = React.memo(
                             {/* Artwork / fallback */}
                             <View style={s.trackArtWrap}>
                                 <AuraArtwork
-                                    source={resolveArtwork(track, 'card')}
+                                    source={resolveArtwork(cached || track, 'card')}
                                     entityName={displayTitle}
                                     entityType="song"
                                     style={s.trackArt}
@@ -728,44 +737,96 @@ const LoadingState = () => {
 
 const EmptyGrantState = ({
     onGrant,
+    onOpenSettings,
 }: {
     onGrant: () => void;
+    onOpenSettings: () => void;
 }) => (
     <View style={s.stateContainer}>
         <View style={s.stateCard}>
+            <LinearGradient
+                colors={["rgba(191,90,242,0.14)", "rgba(255,255,255,0.03)", "rgba(255,255,255,0.01)"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[StyleSheet.absoluteFill, { borderRadius: 28 }]}
+                pointerEvents="none"
+            />
             <View style={s.stateSpecular} pointerEvents="none" />
 
-            <View style={s.stateIconOuter}>
-                <LinearGradient
-                    colors={["rgba(191,90,242,0.25)", "rgba(120,40,200,0.12)"]}
-                    style={s.stateIconBg}
-                >
-                    <Ionicons name="folder-open-outline" size={36} color={palette.primary} />
-                </LinearGradient>
+            <View style={s.stateCardInner}>
+                <View style={s.stateIconOuter}>
+                    <LinearGradient
+                        colors={["rgba(191,90,242,0.24)", "rgba(120,40,200,0.10)"]}
+                        style={s.stateIconBg}
+                    >
+                        <Ionicons name="musical-notes" size={34} color={palette.primary} />
+                    </LinearGradient>
+                </View>
+
+                <View style={s.privacyPill}>
+                    <Ionicons name="shield-checkmark" size={13} color="rgba(226,221,238,0.82)" />
+                    <Text style={s.privacyPillText}>Offline Device Playback</Text>
+                </View>
+
+                <Text style={s.stateTitle}>Listen to Your Own Files</Text>
+                <Text style={s.stateSub}>
+                    Allow audio access to automatically discover songs, embedded artwork, and folders stored on your device.
+                </Text>
+
+                <View style={s.featureList}>
+                    <View style={s.featureRow}>
+                        <View style={s.featureIconBox}>
+                            <Ionicons name="shield-checkmark-outline" size={16} color="rgba(226,221,238,0.85)" />
+                        </View>
+                        <Text style={s.featureText}>Files stay strictly on your device — never uploaded</Text>
+                    </View>
+                    <View style={s.featureRow}>
+                        <View style={s.featureIconBox}>
+                            <Ionicons name="folder-open-outline" size={16} color={palette.primary} />
+                        </View>
+                        <Text style={s.featureText}>Organizes tracks cleanly by Songs and Folders</Text>
+                    </View>
+                    <View style={s.featureRow}>
+                        <View style={s.featureIconBox}>
+                            <Ionicons name="disc-outline" size={16} color="rgba(226,221,238,0.85)" />
+                        </View>
+                        <Text style={s.featureText}>Supports FLAC, MP3, M4A, WAV & OPUS formats</Text>
+                    </View>
+                </View>
+
+                <View style={s.actionBtnCol}>
+                    <PressScale
+                        style={s.primaryBtn}
+                        wrapperStyle={{ width: "100%" }}
+                        onPress={onGrant}
+                        haptic={Haptics.ImpactFeedbackStyle.Medium}
+                        accessibilityLabel="Allow audio library access"
+                        accessibilityRole="button"
+                    >
+                        <LinearGradient
+                            colors={[palette.primary, "#7B42F6"]}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 0 }}
+                            style={StyleSheet.absoluteFill}
+                        />
+                        <View style={s.primaryBtnSpec} pointerEvents="none" />
+                        <Ionicons name="folder-open" size={18} color="#fff" />
+                        <Text style={s.primaryBtnTxt}>Allow Audio Access</Text>
+                    </PressScale>
+
+                    <PressScale
+                        style={s.ghostBtn}
+                        wrapperStyle={{ width: "100%" }}
+                        onPress={onOpenSettings}
+                        haptic={Haptics.ImpactFeedbackStyle.Light}
+                        accessibilityLabel="Open Android app settings"
+                        accessibilityRole="button"
+                    >
+                        <Ionicons name="settings-outline" size={16} color="rgba(255,255,255,0.78)" />
+                        <Text style={s.ghostBtnTxt}>Open App Settings</Text>
+                    </PressScale>
+                </View>
             </View>
-
-            <Text style={s.stateTitle}>Folder Access Required</Text>
-            <Text style={s.stateSub}>
-                Grant access to your device's music folders to browse, index, and play your offline tracks.
-            </Text>
-
-            <PressScale
-                style={s.primaryBtn}
-                onPress={onGrant}
-                haptic={Haptics.ImpactFeedbackStyle.Medium}
-                accessibilityLabel="Grant music folder access"
-                accessibilityRole="button"
-            >
-                <LinearGradient
-                    colors={[palette.primary, "#7B42F6"]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={StyleSheet.absoluteFill}
-                />
-                <View style={s.primaryBtnSpec} pointerEvents="none" />
-                <Ionicons name="folder-open" size={18} color="#fff" />
-                <Text style={s.primaryBtnTxt}>Grant Music Folder Access</Text>
-            </PressScale>
         </View>
     </View>
 );
@@ -781,51 +842,62 @@ const EmptyNoTracksState = ({
 }) => (
     <View style={s.stateContainer}>
         <View style={s.stateCard}>
+            <LinearGradient
+                colors={[GLASS_TINT, GLASS_TINT_HI]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[StyleSheet.absoluteFill, { borderRadius: 28 }]}
+                pointerEvents="none"
+            />
             <View style={s.stateSpecular} pointerEvents="none" />
 
-            <View style={s.stateIconOuter}>
-                <LinearGradient
-                    colors={["rgba(191,90,242,0.25)", "rgba(120,40,200,0.12)"]}
-                    style={s.stateIconBg}
-                >
-                    <Ionicons name="musical-notes" size={36} color={palette.primary} />
-                </LinearGradient>
-            </View>
-
-            <Text style={s.stateTitle}>No Music Found</Text>
-            <Text style={s.stateSub}>
-                We couldn't find any supported audio files in your granted folders. Add a music folder to start listening offline.
-            </Text>
-
-            <View style={s.actionBtnCol}>
-                <PressScale
-                    style={s.primaryBtn}
-                    onPress={onAddFolder}
-                    haptic={Haptics.ImpactFeedbackStyle.Medium}
-                    accessibilityLabel="Add folder"
-                    accessibilityRole="button"
-                >
+            <View style={s.stateCardInner}>
+                <View style={s.stateIconOuter}>
                     <LinearGradient
-                        colors={[palette.primary, "#7B42F6"]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 0 }}
-                        style={StyleSheet.absoluteFill}
-                    />
-                    <View style={s.primaryBtnSpec} pointerEvents="none" />
-                    <Ionicons name="folder-open" size={18} color="#fff" />
-                    <Text style={s.primaryBtnTxt}>Add Music Folder</Text>
-                </PressScale>
+                        colors={["rgba(191,90,242,0.24)", "rgba(120,40,200,0.10)"]}
+                        style={s.stateIconBg}
+                    >
+                        <Ionicons name="musical-notes" size={34} color={palette.primary} />
+                    </LinearGradient>
+                </View>
 
-                <PressScale
-                    style={s.ghostBtn}
-                    onPress={onScan}
-                    haptic={Haptics.ImpactFeedbackStyle.Light}
-                    accessibilityLabel="Scan again"
-                    accessibilityRole="button"
-                >
-                    <Ionicons name="refresh" size={17} color={palette.primary} />
-                    <Text style={s.ghostBtnTxt}>Scan Folders Again</Text>
-                </PressScale>
+                <Text style={s.stateTitle}>No Local Audio Found</Text>
+                <Text style={s.stateSub}>
+                    No supported audio files (MP3, FLAC, M4A, WAV, OPUS) were found yet. Add audio to Music or Downloads and scan again.
+                </Text>
+
+                <View style={s.actionBtnCol}>
+                    <PressScale
+                        style={s.primaryBtn}
+                        wrapperStyle={{ width: "100%" }}
+                        onPress={onScan}
+                        haptic={Haptics.ImpactFeedbackStyle.Medium}
+                        accessibilityLabel="Scan device audio again"
+                        accessibilityRole="button"
+                    >
+                        <LinearGradient
+                            colors={[palette.primary, "#7B42F6"]}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 0 }}
+                            style={StyleSheet.absoluteFill}
+                        />
+                        <View style={s.primaryBtnSpec} pointerEvents="none" />
+                        <Ionicons name="refresh" size={18} color="#fff" />
+                        <Text style={s.primaryBtnTxt}>Scan Folders Again</Text>
+                    </PressScale>
+
+                    <PressScale
+                        style={s.ghostBtn}
+                        wrapperStyle={{ width: "100%" }}
+                        onPress={onAddFolder}
+                        haptic={Haptics.ImpactFeedbackStyle.Light}
+                        accessibilityLabel="Check folder permissions"
+                        accessibilityRole="button"
+                    >
+                        <Ionicons name="folder-open" size={17} color={palette.primary} />
+                        <Text style={s.ghostBtnTxt}>Check Folder Permissions</Text>
+                    </PressScale>
+                </View>
             </View>
         </View>
     </View>
@@ -973,21 +1045,46 @@ export default function LocalLibraryScreen() {
         }
     }, [spinOnce]);
 
-    // First access check
+    // First access check & AppState return-from-settings sync
     useEffect(() => {
         const checkFirstAccess = async () => {
-            const hasAccess = await LocalMusicService.hasAccessedBefore();
-            const hasPerm = await LocalMusicService.hasPermission();
+            try {
+                const hasAccess = await LocalMusicService.hasAccessedBefore();
+                const hasPerm = await LocalMusicService.hasPermission();
 
-            // If first time AND no permission granted yet, show onboarding
-            if (!hasAccess && !hasPerm) {
-                setShowOnboarding(true);
-            } else {
-                loadLocalMedia();
+                // If first time AND no permission granted yet, show onboarding cleanly
+                if (!hasAccess && !hasPerm) {
+                    setIsLoading(false);
+                    setHasInitiallyLoaded(true);
+                    setShowOnboarding(true);
+                } else {
+                    loadLocalMedia();
+                }
+            } catch {
+                setIsLoading(false);
+                setHasInitiallyLoaded(true);
             }
         };
 
         checkFirstAccess();
+
+        const sub = AppState.addEventListener("change", async (nextState) => {
+            if (nextState === "active") {
+                const hasPerm = await LocalMusicService.hasPermission();
+                if (hasPerm) {
+                    setShowOnboarding(false);
+                    setShowPermissionDenied(false);
+                    await LocalMusicService.markFirstAccess();
+                    loadLocalMedia();
+                }
+            }
+        });
+        return () => sub.remove();
+    }, []);
+
+    const handleOpenSettings = useCallback(() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        void Linking.openSettings();
     }, []);
 
     const handleGrantAccess = async () => {
@@ -1073,7 +1170,7 @@ export default function LocalLibraryScreen() {
         if (isLoading) return <LoadingState />;
 
         if (grantedFolders.length === 0) {
-            return <EmptyGrantState onGrant={handleGrantAccess} />;
+            return <EmptyGrantState onGrant={handleGrantAccess} onOpenSettings={handleOpenSettings} />;
         }
 
         if (tracks.length === 0) {
@@ -1165,7 +1262,7 @@ export default function LocalLibraryScreen() {
                     style={s.bgGlowOne}
                 />
                 <LinearGradient
-                    colors={["rgba(70,245,224,0.08)", "transparent"]}
+                    colors={["rgba(191,90,242,0.08)", "transparent"]}
                     start={{ x: 1, y: 0 }}
                     end={{ x: 0, y: 1 }}
                     style={s.bgGlowTwo}
@@ -1285,6 +1382,7 @@ export default function LocalLibraryScreen() {
             <PermissionDeniedModal
                 visible={showPermissionDenied}
                 onRetry={handleRetryPermission}
+                onOpenSettings={handleOpenSettings}
                 onDismiss={() => setShowPermissionDenied(false)}
             />
         </View>
@@ -1868,18 +1966,70 @@ const s = StyleSheet.create({
     },
     stateContainer: {
         paddingHorizontal: PAD,
-        marginTop: SP20,
+        marginTop: SP12,
     },
     stateCard: {
-        backgroundColor: "rgba(20, 18, 30, 0.82)",
+        width: "100%",
         borderRadius: 28,
+        backgroundColor: "rgba(22, 22, 32, 0.94)",
         borderWidth: 1,
-        borderColor: "rgba(255, 255, 255, 0.10)",
-        paddingHorizontal: SP24,
-        paddingVertical: SP32,
-        alignItems: "center",
-        position: "relative",
+        borderColor: "rgba(255, 255, 255, 0.14)",
         overflow: "hidden",
+    },
+    stateCardInner: {
+        paddingHorizontal: SP24,
+        paddingVertical: SP24 + 4,
+        alignItems: "center",
+        width: "100%",
+    },
+    privacyPill: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        paddingHorizontal: 12,
+        paddingVertical: 5,
+        borderRadius: 999,
+        borderWidth: 0.75,
+        borderColor: "rgba(255,255,255,0.14)",
+        backgroundColor: "rgba(255,255,255,0.06)",
+        marginBottom: SP12,
+    },
+    privacyPillText: {
+        fontSize: 11,
+        fontWeight: "700",
+        color: "rgba(226,221,238,0.85)",
+        letterSpacing: 0.3,
+    },
+    featureList: {
+        width: "100%",
+        gap: SP8 + 2,
+        marginBottom: SP24,
+    },
+    featureRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: SP12,
+        paddingHorizontal: SP12,
+        paddingVertical: SP8 + 2,
+        borderRadius: 16,
+        backgroundColor: "rgba(255,255,255,0.04)",
+        borderWidth: 0.5,
+        borderColor: "rgba(255,255,255,0.08)",
+    },
+    featureIconBox: {
+        width: 30,
+        height: 30,
+        borderRadius: 10,
+        backgroundColor: "rgba(255,255,255,0.06)",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    featureText: {
+        flex: 1,
+        fontSize: 12.5,
+        fontWeight: "600",
+        color: "rgba(255,255,255,0.82)",
+        lineHeight: 18,
     },
     stateSpecular: {
         position: "absolute",
@@ -1995,18 +2145,31 @@ const s = StyleSheet.create({
     },
     onboardingBackdrop: {
         ...StyleSheet.absoluteFillObject,
-        backgroundColor: "rgba(0,0,0,0.72)",
+        backgroundColor: "rgba(6,6,12,0.78)",
     },
     onboardingContent: {
         width: "100%",
         maxWidth: 360,
     },
     onboardingGlass: {
+        width: "100%",
+        borderRadius: 30,
+        backgroundColor: "rgba(22, 22, 32, 0.96)",
+        borderWidth: 1,
+        borderColor: "rgba(255,255,255,0.14)",
+        overflow: "hidden",
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 18 },
+        shadowOpacity: 0.45,
+        shadowRadius: 32,
+        elevation: 18,
+    },
+    onboardingGlassInner: {
+        width: "100%",
         paddingHorizontal: SP24,
-        paddingTop: SP32,
+        paddingTop: SP24 + 6,
         paddingBottom: SP24,
         alignItems: "center",
-        overflow: "hidden",
     },
     onboardingSpecular: {
         position: "absolute",
@@ -2104,5 +2267,15 @@ const s = StyleSheet.create({
     // ── Permission Denied Modal
     deniedIconWrap: {
         marginBottom: SP20,
+    },
+    modalDismissLink: {
+        paddingVertical: SP8,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    modalDismissLinkText: {
+        color: "rgba(255,255,255,0.56)",
+        fontSize: 13,
+        fontWeight: "600",
     },
 });
