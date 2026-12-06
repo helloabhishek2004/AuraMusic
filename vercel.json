@@ -4,7 +4,10 @@
   "buildCommand": "cd website && npm run build",
   "outputDirectory": "website/dist",
   "framework": "vite",
+  "functions": {
+    "api/android-update.mjs": { "includeFiles": "certs/certificate.pem" }
+  },
   "rewrites": [
-    { "source": "/(.*)", "destination": "/" }
+    { "source": "/((?!api/).*)", "destination": "/" }
   ]
 }

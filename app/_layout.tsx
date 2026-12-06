@@ -38,6 +38,7 @@ SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 import PlayerOverlay from '../src/components/PlayerOverlay';
 import { RestoreBanner } from '../src/components/RestoreBanner';
+import { ReleasePrompts } from '../src/features/update/components/ReleasePrompts';
 import { AnimatedSplashReveal } from '../src/components/ui/AnimatedSplashReveal';
 
 
@@ -358,6 +359,7 @@ export default function RootLayout() {
             </Animated.View>
             <PlayerOverlay expandProgress={expandProgress} />
             <RestoreBanner />
+            {!showSplashReveal && <ReleasePrompts />}
             </BackPriorityProvider>
             {showSplashReveal && (
               <AnimatedSplashReveal

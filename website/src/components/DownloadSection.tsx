@@ -134,7 +134,7 @@ export const DownloadSection: React.FC = () => {
           <ShareButton variant="pill" className="w-full sm:w-auto !py-3.5 !px-5 !text-sm justify-center shadow-sm" label="Share with Friends" />
         </div>
 
-        {/^v?5\.0\.0$/.test(release.tag) && (
+        {/^v?(?:4\.1\.|5\.0\.0$)/.test(release.tag) && (
           <p className="mt-4 text-sm text-white/70">
             Upgrading from v3.1.0 or earlier? Back up your library before uninstalling the older app.{' '}
             <a className="underline underline-offset-4" href={release.releasesPage}>Read the migration instructions</a>.

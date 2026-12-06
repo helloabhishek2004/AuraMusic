@@ -1,38 +1,26 @@
-# AuraMusic 5.0.0
+# AuraMusic 4.1.0
 
-V5 improves playback after unlocking, offline listening, and large download batches. It also adds a sleep timer and brings your latest liked music into the Library.
+This release continues the build previously published as 5.0.0 under the 4.1 version name.
 
 ## What's new
 
-- **Playback and Now Playing.** Playback uses complete downloaded or cached audio when available, including offline. After unlocking or skipping, the player does less work to keep the screen responsive and track transitions smooth.
-- **Downloads.** The queue handles larger batches, retries temporary failures, recovers after a restart, and shows clearer Android notifications for progress, waiting, and completion. Both download screens remain responsive during transfers.
-- **Liked Music.** Connect YouTube Music to see music you liked on YouTube and YouTube Music, newest first. AuraMusic uses YouTube's Music category and keeps user playlists in their own section.
-- **Local backup.** AuraMusic automatically backs up library metadata and preferences to `Documents/AuraMusic/backup.json`. On first setup it waits until onboarding or restore is complete before writing an automatic backup.
-- **Sleep timer.** Set a duration or pause at the end of the track. The timer can fade playback out and optionally lock the screen if you enable that permission.
-- **Home and Library.** Home loads personalized music collections progressively, and collection pages keep their last playable tracks when a refresh fails. Local Library permissions and empty states are clearer.
-- **Removed.** The Gemini assistant and OS voice-assistant integrations have been retired.
+- Android Media3 controls are registered when playback starts, including for the notification shade, lock screen, and compatible media controllers.
+- Autoplay builds a continuation from the current song and artist when the queue runs low. It preserves the current queue when you switch playlists while a recommendation is loading.
+- The app shows release highlights when it finds a newer APK. The Software Update screen stays in place while checking and gives you separate download and installation controls.
+- Compatible JavaScript and asset fixes can arrive as signed updates between APK releases. Native changes still require a new APK.
+- Lyrics.ovh supplies a plain-text fallback when the existing lyrics providers return no match.
+- Home can use the current India and global music charts, with cached results and search fallback when the charts are unavailable.
+- Playlist pages put Play first, group Shuffle and Download beside it, and display artwork in a restrained glass frame.
+- An occasional GitHub reminder can be closed with the X button.
 
-## Installing V5
+## Installing 4.1
 
-V5 keeps the same Android app ID and uses a new release signing certificate. If you already installed a V5 build signed with that certificate, Android can apply this update in place.
+The Android package uses app ID `com.anonymous.AuraMusic` and build code `7`. It supports Android 7.0 or later on arm64-v8a, armeabi-v7a, and x86_64.
 
-For the older published release, including v3.1.0, use these steps:
+- **From 5.0.0 signed with the current key.** Download 4.1 manually from GitHub and install the APK over 5.0.0. Android uses the higher build code to accept the update.
+- **From the original 3.1.0.** In **Settings → Local Backup & Restore**, run **Manual Backup Now** and save a separate copy of `Documents/AuraMusic/backup.json`. Preserve any audio files you want to keep. Uninstall 3.1.0, install 4.1, and select **Restore Local Backup**. The signing key changed since that release.
+- **For a first install.** Open the official APK from your browser or file manager and follow Android’s prompts.
 
-1. In AuraMusic, open **Settings → Local Backup & Restore → Manual Backup Now**. Copy `Documents/AuraMusic/backup.json` somewhere safe outside the app and keep it until you confirm the restore.
-2. Keep separate copies of any audio files you need. The backup covers library metadata and preferences. In-app downloads and cache may need to be downloaded again, and connected accounts may need a new sign-in.
-3. Uninstall the older AuraMusic, install the signed V5 APK, then select **Restore Local Backup**. Use **Choose File** to restore the saved copy if needed.
-4. Verify your library and preferences before discarding the saved copy.
+YouTube Music sign-in remains available to registered test accounts.
 
-YouTube Music sign-in currently requires an account on the Google project's test-user list. Local playback, downloads, and local backup are available without connecting a YouTube account.
-
-## Android package
-
-- App ID `com.anonymous.AuraMusic`
-- Version `5.0.0` and Android version code `6`
-- Android 7.0 or later
-- Release asset `AuraMusic-v5.0.0-universal.apk`
-- Architectures `arm64-v8a`, `armeabi-v7a`, and `x86_64`
-- Size 97,260,473 bytes
-- SHA-256 `e148ff683741a0abefd34ecb7d187988cf7d5bbab771928bc21bd3265bac7e90`
-
-[GitHub Releases](https://github.com/helloabhishek2004/AuraMusic/releases) · [Changelog](CHANGELOG.md) · [Previous v3.1.0 release](https://github.com/helloabhishek2004/AuraMusic/releases/tag/v3.1.0)
+[GitHub Releases](https://github.com/helloabhishek2004/AuraMusic/releases) · [Changelog](CHANGELOG.md)

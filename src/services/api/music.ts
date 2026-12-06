@@ -138,6 +138,15 @@ function mapPlaylistResult(item: any): SearchEntity | null {
  * Music Service
  * Handles all music-related API calls.
  */
+type MusicCharts = { trending: any[]; songs: any[]; artists: any[]; isChart: boolean };
+const CHART_CACHE_TTL = 6 * 60 * 60 * 1000;
+const CHART_PLAYLISTS = {
+  global: 'PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i',
+  IN: 'PL4fGSI1pDJn40WjZ6utkIuj2rNg-7iGsq',
+};
+const chartCache = new Map<string, { fetchedAt: number; result: MusicCharts }>();
+const chartRequests = new Map<string, Promise<MusicCharts>>();
+
 export const musicService = {
   /**
    * Unified search - fetches all entity types in parallel with proper filtering
@@ -660,52 +669,31 @@ export const musicService = {
   },
 
   /**
-   * Fetch trending and top charts natively on-device.
+   * Resolves a current music chart playlist and keeps its source order.
    */
-  getCharts: async (country?: string): Promise<{ trending: any[]; songs: any[]; artists: any[] }> => {
-    try {
-      if (isNativeCoreAvailable() && AuraYouTube) {
-        const query = country === 'IN' ? 'Trending Songs India' : 'Top Global Hits';
-        if (typeof AuraYouTube.searchUnified === 'function') {
-          const res = await AuraYouTube.searchUnified(query);
-          if (res) {
-            const songs = (res.songs || []).map((t: any) => ({
-              id: t.id,
-              title: t.title,
-              artist: t.artistName || t.artist || 'Unknown Artist',
-              album: t.albumName || t.album || '',
-              duration: t.duration || '--:--',
-              art: t.thumbnail || t.artworkUrl || '',
-              musicVideoType: t.musicVideoType,
-              source: 'ytmusic',
-            })).filter(isMusicOnlyCandidate);
-            const artists = (res.artists || []).map((a: any) => ({
-              id: a.id || a.browseId,
-              title: a.title || a.name || 'Unknown Artist',
-              art: a.thumbnail || a.art || '',
-            })).filter(isMusicOnlyCandidate);
-            return { trending: songs, songs, artists };
-          }
-        }
-        if (typeof AuraYouTube.search === 'function') {
-          const rawSongs = await AuraYouTube.search(query);
-          const songs = (rawSongs || []).map((t: any) => ({
-            id: t.id,
-            title: t.title,
-            artist: t.artist || 'Unknown Artist',
-            album: t.album || '',
-            duration: t.duration ? `${Math.floor(t.duration / 60)}:${(t.duration % 60).toString().padStart(2, '0')}` : '--:--',
-            art: t.artworkUrl || '',
-            source: 'ytmusic',
-          })).filter(isMusicOnlyCandidate);
-          return { trending: songs, songs, artists: [] };
-        }
-      }
+  getCharts: async (country?: string): Promise<MusicCharts> => {
+    const region = country === 'IN' ? 'IN' : 'global';
+    const cached = chartCache.get(region);
+    if (cached && Date.now() - cached.fetchedAt < CHART_CACHE_TTL) return cached.result;
+    const pending = chartRequests.get(region);
+    if (pending) return pending;
 
-      return { trending: [], songs: [], artists: [] };
-    } catch (error) {
-      console.error('[MusicAPI] Error fetching charts:', error);
-      return { trending: [], songs: [], artists: [] };
-    }
+    const request = (async () => {
+      const details = await musicService.getPlaylistDetails(CHART_PLAYLISTS[region]);
+      const songs = filterCollectionTracks(details?.tracks ?? []).slice(0, 50);
+      if (!songs.length) {
+        if (cached) return cached.result;
+        const query = region === 'IN' ? 'Trending Songs India' : 'Top Global Hits';
+        const search = await musicService.unifiedSearch(query);
+        const fallback = filterCollectionTracks(search.songs).slice(0, 30);
+        return { trending: fallback, songs: fallback, artists: search.artists, isChart: false };
+      }
+      const result = { trending: songs, songs, artists: [], isChart: true };
+      chartCache.set(region, { fetchedAt: Date.now(), result });
+      return result;
+    })().catch(() => cached?.result ?? { trending: [], songs: [], artists: [], isChart: false })
+      .finally(() => chartRequests.delete(region));
+    chartRequests.set(region, request);
+    return request;
   },
 };

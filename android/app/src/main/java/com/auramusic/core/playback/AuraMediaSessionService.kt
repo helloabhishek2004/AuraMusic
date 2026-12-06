@@ -312,7 +312,7 @@ class AuraMediaSessionService : MediaLibraryService() {
 
         val player = AuraPlayer.getInstance(applicationContext)
         try {
-            mediaLibrarySession = player.getOrCreateMediaLibrarySession(this, libraryCallback)
+            mediaLibrarySession = player.getOrCreateMediaLibrarySession(this, libraryCallback).also(::addSession)
             Log.i(TAG, "[MediaSessionTrace] MediaLibrarySession registered")
         } catch (e: Exception) {
             Log.w(TAG, "[MediaSessionTrace] getOrCreateMediaLibrarySession error: ${e.message}")
@@ -340,6 +340,11 @@ class AuraMediaSessionService : MediaLibraryService() {
 
     override fun onDestroy() {
         Log.i(TAG, "[MediaSessionTrace] SERVICE_DESTROYED")
+        mediaLibrarySession?.let { session ->
+            removeSession(session)
+            AuraPlayer.getInstance(applicationContext).releaseMediaLibrarySession(session)
+        }
+        mediaLibrarySession = null
         serviceScope.cancel()
         super.onDestroy()
     }

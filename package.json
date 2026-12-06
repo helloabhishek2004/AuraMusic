@@ -1,7 +1,7 @@
 {
   "name": "auramusic",
   "main": "index.js",
-  "version": "5.0.0",
+  "version": "4.1.0",
   "scripts": {
     "dev": "npm --prefix website run dev",
     "build": "npm --prefix website run build",
@@ -50,6 +50,7 @@
     "expo-splash-screen": "~55.0.21",
     "expo-status-bar": "~55.0.5",
     "expo-system-ui": "~55.0.18",
+    "expo-updates": "~55.0.24",
     "expo-web-browser": "~55.0.16",
     "jsdom": "^29.1.1",
     "react": "19.2.0",

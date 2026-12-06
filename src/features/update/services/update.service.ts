@@ -71,7 +71,7 @@ class UpdateServiceClass {
 
       // Filter: ONLY published, non-draft, non-prerelease, containing a valid .apk asset
       const eligibleReleases = releases.filter((rel) => {
-        if (rel.draft || rel.prerelease) return false;
+        if (rel.draft || rel.prerelease || rel.tag_name === 'v5.0.0') return false;
         const hasApk = Array.isArray(rel.assets) && rel.assets.some((a) => a.name.toLowerCase().endsWith('.apk'));
         return hasApk;
       });

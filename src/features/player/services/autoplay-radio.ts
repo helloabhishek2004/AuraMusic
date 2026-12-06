@@ -1,6 +1,6 @@
 import { PlayerTrack } from "../types/player";
 import { useAnalyticsStore } from "../../analytics/store/analytics.store";
-import { useRecommendationsStore } from "../../recommendations/store/recommendations.store";
+import { isMusicOnlyCandidate } from "../../recommendations/utils/music-only-filter";
 import { buildTasteClusters } from "../../recommendations/services/recommendation-engine";
 import { AuraYouTube, isNativeCoreAvailable } from "../../../services/native-core";
 import { usePlayerStore } from "../store/player.store";
@@ -37,7 +37,7 @@ export const AutoplayRadio = {
         if (Array.isArray(rawAutomix) && rawAutomix.length > 0) {
           automixTracks = rawAutomix
             .filter((item: any) => item && item.id && item.id !== anchorTrack.id)
-            .filter((item: any) => item.musicVideoType !== 'MUSIC_VIDEO_TYPE_PODCAST_EPISODE')
+            .filter(isMusicOnlyCandidate)
             .map((item: any, idx: number) => ({
               id: item.id,
               title: item.title,
@@ -54,6 +54,25 @@ export const AutoplayRadio = {
         }
       } catch (e) {
         console.warn('[AutoplayRadio] Automix fetch error:', e);
+      }
+    }
+
+    if (automixTracks.length < 4 && anchorTrack.title) {
+      const { useNetworkStore } = require('../../network/store/network.store');
+      if (useNetworkStore.getState().isOnline) {
+        const { musicService } = require('../../../services/api/music');
+        const songs = await musicService.searchSongs(`${anchorTrack.title} ${anchorTrack.artist || ''}`).catch(() => []);
+        const existing = new Set(automixTracks.map(track => track.id));
+        for (const song of songs.filter(isMusicOnlyCandidate).slice(0, 12)) {
+          if (!song.id || song.id === anchorTrack.id || existing.has(song.id)) continue;
+          existing.add(song.id);
+          const duration = String(song.duration || '').split(':').reduce((total, part) => total * 60 + Number(part), 0);
+          automixTracks.push({
+            id: song.id, title: song.title, artist: song.artist || '', art: song.art || '',
+            album: song.album, url: '', duration: Number.isFinite(duration) ? duration : 0,
+            musicVideoType: song.musicVideoType, source: 'radio',
+          });
+        }
       }
     }
 
@@ -113,13 +132,13 @@ export const AutoplayRadio = {
       if (!candidateMap.has(t.id)) candidateMap.set(t.id, t);
     });
 
-    const allCandidates = Array.from(candidateMap.values());
-    if (allCandidates.length === 0) return [];
-
     // Active session tracks to avoid repetition
     const activeQueue = usePlayerStore.getState().queue || [];
     const activeTrackIds = new Set(activeQueue.map((t: PlayerTrack) => t.id));
     const activeArtists = new Set(activeQueue.map((t: PlayerTrack) => (t.artist || '').toLowerCase().trim()));
+    const allCandidates = Array.from(candidateMap.values()).filter(track =>
+      !activeTrackIds.has(track.id) && isMusicOnlyCandidate(track)
+    );
 
     // ── 3. Mathematical Scoring Model ─────────────────────────
     // Score = Relational + Affinity + Session - Fatigue

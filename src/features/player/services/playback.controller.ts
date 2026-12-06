@@ -16,7 +16,11 @@ export class PlaybackController {
   private static sessionStartedAt: number = 0;
   private static sessionStartPositionMs: number = 0;
   private static maxPositionMs: number = 0;
-  private static isReplenishingQueue: boolean = false;
+  private static continuation: {
+    trackId: string;
+    queue: ReturnType<typeof usePlayerStore.getState>['queue'];
+    completed: boolean;
+  } | null = null;
 
   static initialize() {
     if (this.isInitialized || _controllerInitialized) return;
@@ -97,7 +101,7 @@ export class PlaybackController {
   static resetForTests() {
     this.lastState = null;
     this.clearSession();
-    this.isReplenishingQueue = false;
+    this.continuation = null;
   }
 
   private static resolveTrackFromQueue(
@@ -212,6 +216,37 @@ export class PlaybackController {
     }
   }
 
+  private static requestContinuation(trackId: string, completed: boolean) {
+    const { useSettingsStore } = require('../../settings/store/settings.store');
+    const state = usePlayerStore.getState();
+    const anchor = state.currentTrack;
+    const remaining = state.queue.length - state.currentIndex - 1;
+    if (!useSettingsStore.getState().autoplayEnabled || state.repeatMode !== 'off' ||
+      !anchor || anchor.id !== trackId || remaining > (completed ? 0 : 2)) return;
+
+    if (this.continuation?.trackId === trackId && this.continuation.queue === state.queue) {
+      this.continuation.completed ||= completed;
+      return;
+    }
+
+    const request = { trackId, queue: state.queue, completed };
+    this.continuation = request;
+    const { AutoplayRadio } = require('./autoplay-radio');
+    void AutoplayRadio.generateContinuationQueue(anchor).then(async (tracks: typeof state.queue) => {
+      const latest = usePlayerStore.getState();
+      if (this.continuation !== request || latest.currentTrack?.id !== trackId ||
+        latest.queue !== request.queue || latest.repeatMode !== 'off' ||
+        !useSettingsStore.getState().autoplayEnabled || !tracks.length) return;
+
+      if (request.completed) await latest.injectAutoplayQueue(tracks);
+      else await latest.appendQueue(tracks);
+    }).catch((error: unknown) => {
+      console.warn('[PlaybackController] Could not extend the queue:', error);
+    }).finally(() => {
+      if (this.continuation === request) this.continuation = null;
+    });
+  }
+
   static handleNativeTrackEvent(data: { event: string; trackId: string }) {
     const store = usePlayerStore.getState();
     console.log(
@@ -262,71 +297,17 @@ export class PlaybackController {
         if (refreshed.lyrics?.trackId !== nextTrack.id && !refreshed.isLyricsLoading) {
           void refreshed.fetchLyrics(nextTrack);
         }
+        this.requestContinuation(data.trackId, false);
         break;
       }
 
         case 'QUEUE_NEARING_END':
-          try {
-            const { useSettingsStore } = require('../../settings/store/settings.store');
-            const autoplayEnabled = useSettingsStore.getState().autoplayEnabled;
-            const isRepeatOff = store.repeatMode === 'off';
-
-            if (autoplayEnabled && isRepeatOff && store.currentTrack && !this.isReplenishingQueue) {
-              this.isReplenishingQueue = true;
-              const requestedTrackId = store.currentTrack.id;
-              console.log(`[PlaybackController] QUEUE_NEARING_END received for ${data.trackId}; generating proactive continuation`);
-              const { AutoplayRadio } = require('./autoplay-radio');
-              AutoplayRadio.generateContinuationQueue(store.currentTrack)
-                .then((continuationTracks: any[]) => {
-                  const currentStore = usePlayerStore.getState();
-                  if (currentStore.currentTrack?.id !== requestedTrackId) {
-                    console.log(`[PlaybackController] Discarding stale continuation for ${requestedTrackId} (user moved to ${currentStore.currentTrack?.id})`);
-                    return;
-                  }
-                  if (continuationTracks && continuationTracks.length > 0) {
-                    console.log(`[PlaybackController] Proactively appended ${continuationTracks.length} tracks to queue`);
-                    currentStore.appendQueue(continuationTracks);
-                  }
-                })
-                .catch((err: any) => {
-                  console.warn('[PlaybackController] Error proactively generating continuation queue:', err);
-                })
-                .finally(() => {
-                  setTimeout(() => {
-                    this.isReplenishingQueue = false;
-                  }, 5000);
-                });
-            }
-          } catch (e) {
-            console.warn('[PlaybackController] Proactive replenishment error:', e);
-            this.isReplenishingQueue = false;
-          }
+          this.requestContinuation(data.trackId, false);
           break;
 
         case 'PLAY_COMPLETED':
           this.flushCurrentSession(true);
-          try {
-            const { useSettingsStore } = require('../../settings/store/settings.store');
-            const autoplayEnabled = useSettingsStore.getState().autoplayEnabled;
-            const isAtEnd = store.currentIndex >= store.queue.length - 1;
-            const isRepeatOff = store.repeatMode === 'off';
-
-            if (autoplayEnabled && isAtEnd && isRepeatOff && store.currentTrack) {
-              const { AutoplayRadio } = require('./autoplay-radio');
-              AutoplayRadio.generateContinuationQueue(store.currentTrack)
-                .then((continuationTracks: any[]) => {
-                  if (continuationTracks && continuationTracks.length > 0) {
-                    console.log(`[AutoplayRadio] Injected ${continuationTracks.length} continuation tracks at queue end`);
-                    usePlayerStore.getState().injectAutoplayQueue(continuationTracks);
-                  }
-                })
-                .catch((err: any) => {
-                  console.warn('[AutoplayRadio] Error generating continuation queue:', err);
-                });
-            }
-          } catch (e) {
-            console.warn('[PlaybackController] Autoplay trigger error:', e);
-          }
+          this.requestContinuation(data.trackId, true);
           break;
 
         case 'PLAY_SKIPPED':

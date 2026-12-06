@@ -2,7 +2,16 @@
   "expo": {
     "name": "AuraMusic",
     "slug": "AuraMusic",
-    "version": "5.0.0",
+    "version": "4.1.0",
+    "runtimeVersion": "auramusic-android-7",
+    "updates": {
+      "url": "https://listenwith-auramusic.vercel.app/api/android-update",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "codeSigningCertificate": "./certs/certificate.pem",
+      "codeSigningMetadata": { "keyid": "main", "alg": "rsa-v1_5-sha256" },
+      "requestHeaders": { "expo-channel-name": "production" }
+    },
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "auramusic",
@@ -17,7 +26,7 @@
     },
     "android": {
       "allowBackup": true,
-      "versionCode": 6,
+      "versionCode": 7,
       "adaptiveIcon": {
         "backgroundColor": "#57278A",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

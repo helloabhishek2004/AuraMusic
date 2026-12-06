@@ -8,6 +8,7 @@ import com.auramusic.core.lyrics.models.LyricsResult
 import com.auramusic.core.lyrics.parser.LyricsParser
 import com.auramusic.core.lyrics.provider.KuGouLyricsProvider
 import com.auramusic.core.lyrics.provider.LrcLibLyricsProvider
+import com.auramusic.core.lyrics.provider.LyricsOvhProvider
 import com.auramusic.core.lyrics.provider.LyricsProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,7 +19,8 @@ class LyricsRepository(
     private val database: AuraDatabase,
     private val providers: List<LyricsProvider> = listOf(
         LrcLibLyricsProvider(),
-        KuGouLyricsProvider()
+        KuGouLyricsProvider(),
+        LyricsOvhProvider()
     )
 ) {
     private val TAG = "Lyrics"
@@ -120,7 +122,7 @@ class LyricsRepository(
 
         Log.i(TAG, "[Lyrics] cache miss trackId=$trackId -> fetching from online providers")
 
-        // 4. Sequential Provider Fetch (LRCLIB -> KuGou)
+        // 4. Try synced providers before the plain-lyrics fallback.
         for (provider in providers) {
             // Check if generation is still active (user didn't skip to another track)
             if (activeGenerations[key] != generation) {

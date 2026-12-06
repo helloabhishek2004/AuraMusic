@@ -373,7 +373,7 @@ async function hydrateTrendingForYou(seed: RecommendationSeed): Promise<PlayerTr
       const popularity = Math.max(0, 30 - index * 1.2);
 
       // 2. Affinity (max 25 pts)
-      const affinityMetric = artistAffinities[trackArtist];
+      const affinityMetric = artistAffinities[cleanArtist] ?? artistAffinities[trackArtist];
       const affinity = affinityMetric ? Math.max(0, Math.min(25, affinityMetric.score)) : 0;
 
       // 3. Similarity (max 15 pts)
@@ -383,18 +383,18 @@ async function hydrateTrendingForYou(seed: RecommendationSeed): Promise<PlayerTr
       }
 
       // 4. Recency (max 10 pts)
-      const isRecent = history.slice(0, 20).some(h => h.artist.toLowerCase().trim() === cleanArtist);
+      const isRecent = history.slice(0, 20).some(h => (h.artist || "").toLowerCase().trim() === cleanArtist);
       const recency = isRecent ? 10 : 0;
 
       // 5. Novelty (max 15 pts - penalizes top 3 rotation, rewards adjacent artists)
       let novelty = 15;
-      const isTopArtist = history.slice(0, 5).some(h => h.artist.toLowerCase().trim() === cleanArtist);
+      const isTopArtist = history.slice(0, 5).some(h => (h.artist || "").toLowerCase().trim() === cleanArtist);
       if (isTopArtist) {
         novelty = -15; // Penalize heavy repetition to enforce discovery in charts
       }
 
       // 6. Freshness (max 10 pts)
-      const freshness = 10; // trending charts songs are inherently fresh
+      const freshness = charts.isChart ? 10 : 0;
 
       const totalScore = popularity + affinity + similarity + recency + novelty + freshness;
 

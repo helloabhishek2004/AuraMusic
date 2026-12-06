@@ -92,10 +92,10 @@ const { width, height } = Dimensions.get("window");
 
 // ── Design Tokens ─────────────────────────────────────────────────────────────
 const COLORS = {
-  primary: "#BF5AF2",
-  primaryMid: "#9B38DA",
-  primaryDeep: "#7B2FBE",
-  primaryContainer: "#6200EE",
+  primary: "#C9B7D8",
+  primaryMid: "#897394",
+  primaryDeep: "#6C5879",
+  primaryContainer: "#514059",
   surface: "rgba(18,18,22,0.72)",
   surfaceMid: "rgba(28,28,36,0.68)",
   onSurface: "#FFFFFF",
@@ -103,7 +103,7 @@ const COLORS = {
   borderGlass: "rgba(255,255,255,0.09)",
   borderHighlight: "rgba(255,255,255,0.18)",
   topEdgeLight: "rgba(255,255,255,0.13)",
-  accent: "#46f5e0",
+  accent: "#B8C7BE",
 };
 
 // ── iOS 26 Liquid Glass Tokens ────────────────────────────────────────────────
@@ -546,50 +546,21 @@ const ListHeader = React.memo(
     playPress,
     downloadPress,
     sharePress,
-    glowPulse,
-    glowScale,
     onAddSongsPress,
     isLikedPlaylist,
     searchQuery = "",
     onSearchChange,
   }: any) => {
     const [isExplanationExpanded, setIsExplanationExpanded] = React.useState(playlist?._isExpanded || false);
-    const artGlowAnim = useSharedValue(isCurrentPlaylistPlaying ? 1 : 0.4);
-
-    useEffect(() => {
-      artGlowAnim.value = withSpring(isCurrentPlaylistPlaying ? 1 : 0.4, { damping: 24, stiffness: 160 });
-    }, [isCurrentPlaylistPlaying]);
-
+    const reduceMotion = useReducedMotionPreference();
     const artParallaxStyle = useAnimatedStyle(() => ({
-      transform: [{ translateY: interpolate(scrollY.value, [0, 300], [0, -60], Extrapolation.CLAMP) }],
-    }));
-
-    const artAmbientGlowStyle = useAnimatedStyle(() => {
-      const glowVal = artGlowAnim.value;
-      return {
-        opacity: interpolate(glowVal, [0.4, 1], [0.18, 0.42], Extrapolation.CLAMP),
-        shadowOpacity: interpolate(glowVal, [0.4, 1], [0.3, 0.8], Extrapolation.CLAMP),
-        shadowRadius: interpolate(glowVal, [0.4, 1], [28, 50], Extrapolation.CLAMP),
-      };
-    });
-
-    const leftGlowStyle = useAnimatedStyle(() => ({
-      opacity: interpolate(artGlowAnim.value, [0.4, 1], [0.14, 0.35], Extrapolation.CLAMP),
+      transform: [{ translateY: reduceMotion ? 0 : interpolate(scrollY.value, [0, 300], [0, -28], Extrapolation.CLAMP) }],
     }));
 
     const downloadSpinStyle = useAnimatedStyle(() => {
       const rotate = interpolate(downloadSpin.value, [0, 1], [0, 360], Extrapolation.CLAMP);
       return { transform: [{ rotate: `${rotate}deg` }] };
     });
-
-    const playGlowStyle = useAnimatedStyle(() => ({
-      opacity: interpolate(glowPulse.value, [0.4, 1], [0.18, 0.38], Extrapolation.CLAMP),
-      transform: [{ scale: glowScale.value }],
-    }));
-
-    const playGlowRingStyle = useAnimatedStyle(() => ({
-      transform: [{ scale: glowScale.value }],
-    }));
 
     const heroFadeStyle = useAnimatedStyle(() => ({
       opacity: interpolate(scrollY.value, [0, 200], [1, 0], Extrapolation.CLAMP),
@@ -603,106 +574,17 @@ const ListHeader = React.memo(
             artParallaxStyle,
           ]}
         >
-          <AnimatedReanimated.View
-            style={[
-              styles.artAmbientGlow,
-              {
-                backgroundColor: gradientColors[0],
-                shadowColor: gradientColors[0],
-              },
-              artAmbientGlowStyle,
-            ]}
-            pointerEvents="none"
-          />
-          <View style={styles.artAmbientGlowInner} />
-
           <View style={styles.artGlassFrame}>
-            <BlurView
-              intensity={30}
-              tint="dark"
-              style={StyleSheet.absoluteFill}
-            />
-            <View
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 24,
-                right: 24,
-                height: 1.5,
-                backgroundColor: GLASS.specularTop,
-                zIndex: 10,
-              }}
-            />
-            <View
-              style={{
-                position: "absolute",
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: 3,
-                backgroundColor: GLASS.specularLeft,
-                zIndex: 10,
-              }}
-            />
-            <AnimatedReanimated.View
-              style={[
-                {
-                  position: "absolute",
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: 18,
-                  backgroundColor: gradientColors[0],
-                  zIndex: 9,
-                },
-                leftGlowStyle,
-              ]}
-              pointerEvents="none"
-            />
-
+            <BlurView intensity={22} tint="dark" style={StyleSheet.absoluteFill} />
             <PlaylistArtwork
               playlist={playlist}
               tracks={resolvedTracks}
               isLikedCollection={isLikedPlaylist}
-              size={width * 0.76}
+              size={width * 0.76 - 16}
               style={styles.heroArt}
               cachePolicy="memory-disk"
             />
-
-            <View
-              style={{
-                ...StyleSheet.absoluteFillObject,
-                borderRadius: 24,
-                borderWidth: 1,
-                borderColor: GLASS.borderMed,
-                backgroundColor: "rgba(255,255,255,0.025)",
-              }}
-            />
           </View>
-
-          <GlassPane
-            style={styles.enhancedBadge}
-            borderRadius={20}
-            blurIntensity={50}
-            accentGlow
-            accentColor={gradientColors[0]}
-          >
-            <View style={styles.badgeContent}>
-              <View
-                style={[
-                  styles.badgeDot,
-                  { backgroundColor: gradientColors[0] },
-                ]}
-              />
-              <Ionicons
-                name="sparkles"
-                size={11}
-                color={gradientColors[0]}
-                style={{ marginRight: 5 }}
-              />
-              <Text style={styles.badgeText}>{playlist?.mood || "MY VIBE"}</Text>
-            </View>
-          </GlassPane>
         </AnimatedReanimated.View>
 
         <AnimatedReanimated.View
@@ -758,94 +640,61 @@ const ListHeader = React.memo(
             </View>
           ) : null}
 
-          <View style={styles.heroActions}>
-            <AnimatedReanimated.View style={downloadPress.style}>
-              <TouchableOpacity
-                activeOpacity={1}
-                onPressIn={downloadPress.onIn}
-                onPressOut={downloadPress.onOut}
-                onPress={handleDownload}
-                accessibilityRole="button"
-              >
-                <LiquidGlassSurface
-                  style={styles.actionBtn}
-                  borderRadius={28}
-                  blurIntensity={60}
-                  glowColor={downloadStatus === "updated" ? COLORS.accent : COLORS.primary}
-                  glowOpacity={downloadStatus === "updated" ? 0.2 : 0}
-                  showLeftGlow={downloadStatus === "updated"}
-                  enableRipple
-                >
-                  {downloadStatus === "downloading" ? (
-                    <AnimatedReanimated.View style={downloadSpinStyle}>
-                      <Ionicons name="sync" size={22} color={gradientColors[0]} />
-                    </AnimatedReanimated.View>
-                  ) : (
-                    <Ionicons
-                      name={downloadStatus === "updated" ? "cloud-done" : "download-outline"}
-                      size={22}
-                      color={downloadStatus === "updated" ? COLORS.accent : "#FFF"}
-                    />
-                  )}
-                </LiquidGlassSurface>
-              </TouchableOpacity>
-            </AnimatedReanimated.View>
-          </View>
         </AnimatedReanimated.View>
 
         {resolvedTracks.length > 0 && (
           <View style={[styles.controlSection, { paddingHorizontal: 0, marginTop: 24, marginBottom: 0 }]}>
-            <AnimatedReanimated.View style={[styles.shuffleBtnOuter, shufflePress.style]}>
+            <AnimatedReanimated.View style={[styles.mainPlay, playPress.style]}>
+              <TouchableOpacity
+                onPress={() => handlePlayAll(false)}
+                onPressIn={playPress.onIn}
+                onPressOut={playPress.onOut}
+                activeOpacity={0.82}
+                accessibilityRole="button"
+                style={styles.playBtnShell}
+              >
+                <Ionicons name={isCurrentPlaylistPlaying ? "pause" : "play"} size={20} color="#211B27" />
+                <Text style={styles.playLabel}>{isCurrentPlaylistPlaying ? "Pause" : "Play"}</Text>
+              </TouchableOpacity>
+            </AnimatedReanimated.View>
+            <AnimatedReanimated.View style={shufflePress.style}>
               <TouchableOpacity
                 onPress={() => handlePlayAll(true)}
                 onPressIn={shufflePress.onIn}
                 onPressOut={shufflePress.onOut}
-                activeOpacity={1}
-                style={{ flex: 1 }}
+                accessibilityRole="button"
+                accessibilityLabel="Shuffle"
+                accessibilityState={{ selected: isShuffle }}
+                style={[styles.actionBtn, isShuffle && styles.selectedAction]}
               >
-                <LiquidGlassSurface
-                  style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 }}
-                  borderRadius={31}
-                  glowColor={isShuffle ? gradientColors[0] : COLORS.primary}
-                  glowOpacity={isShuffle ? 0.25 : 0}
-                  showLeftGlow={isShuffle}
-                  enableRipple
-                >
-                  {isShuffle && (
-                    <LinearGradient
-                      colors={[hexToRgba(gradientColors[0], 0.55), hexToRgba(gradientColors[0], 0.3), "transparent"]}
-                      style={StyleSheet.absoluteFill}
-                    />
-                  )}
-                  <Ionicons name="shuffle" size={28} color={isShuffle ? "#FFF" : "rgba(255,255,255,0.35)"} />
-                  <Text style={[styles.shuffleLabel, !isShuffle && { color: "rgba(255,255,255,0.35)" }]}>Shuffle All</Text>
-                </LiquidGlassSurface>
+                <Ionicons name="shuffle" size={23} color="#F0E9F4" />
               </TouchableOpacity>
             </AnimatedReanimated.View>
-
-            <View style={styles.playBtnWrapper}>
-              <AnimatedReanimated.View style={[styles.playBtnGlow, { backgroundColor: gradientColors[0] }, playGlowStyle]} />
-              <AnimatedReanimated.View style={[styles.playBtnGlowRing, { borderColor: hexToRgba(gradientColors[0], 0.22) }, playGlowRingStyle]} />
-              <AnimatedReanimated.View style={playPress.style}>
-                <TouchableOpacity
-                  activeOpacity={1}
-                  onPressIn={playPress.onIn}
-                  onPressOut={playPress.onOut}
-                  onPress={() => handlePlayAll(false)}
-                  style={styles.playBtnShell}
-                >
-                  <LinearGradient colors={[gradientColors[0], COLORS.primaryMid, COLORS.primaryDeep]} style={StyleSheet.absoluteFill} />
-                  <Ionicons name={isCurrentPlaylistPlaying ? "pause" : "play"} size={34} color="#FFF" style={{ marginLeft: isCurrentPlaylistPlaying ? 0 : 4 }} />
-                </TouchableOpacity>
-              </AnimatedReanimated.View>
-            </View>
+            <AnimatedReanimated.View style={downloadPress.style}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Download playlist"
+                onPressIn={downloadPress.onIn}
+                onPressOut={downloadPress.onOut}
+                onPress={handleDownload}
+                style={styles.actionBtn}
+              >
+                {downloadStatus === "downloading" ? (
+                  <AnimatedReanimated.View style={downloadSpinStyle}>
+                    <Ionicons name="sync" size={21} color="#F0E9F4" />
+                  </AnimatedReanimated.View>
+                ) : (
+                  <Ionicons name={downloadStatus === "updated" ? "cloud-done" : "download-outline"} size={21} color="#F0E9F4" />
+                )}
+              </TouchableOpacity>
+            </AnimatedReanimated.View>
           </View>
         )}
 
-        {!isLikedPlaylist && (
+        {!isLikedPlaylist && !playlist?.isSeed && (
           <View style={{ marginTop: 24, width: "100%", marginBottom: 10 }}>
             <TouchableOpacity style={styles.addSongsBtn} activeOpacity={0.85} onPress={onAddSongsPress}>
-              <LiquidGlassSurface style={{ paddingVertical: 14, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 8 }} borderRadius={20} showLeftGlow enableRipple>
+              <LiquidGlassSurface style={{ paddingVertical: 14, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 8 }} borderRadius={16} enableRipple>
                 <Ionicons name="add" size={20} color="#FFF" />
                 <Text style={{ color: "#FFF", fontSize: 16, fontWeight: "700" }}>Add Songs</Text>
               </LiquidGlassSurface>
@@ -1309,7 +1158,7 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
   }, [isSeedPlaylist, refreshCollection, seed?.id]);
 
   const playlist = useMemo(() => {
-    if (isLikedPlaylist) return { id: "liked-songs", name: "Liked Songs", description: "Your favorite tracks.", trackIds: [], gradientColors: [COLORS.primary, "#7B2FBE"] as [string, string], mood: "LIKES" };
+    if (isLikedPlaylist) return { id: "liked-songs", name: "Liked Songs", description: "Your favorite tracks.", trackIds: [], gradientColors: [COLORS.primary, "#6C5879"] as [string, string], mood: "LIKES" };
     if (isSeedPlaylist && seed) {
       const firstArt = seedTracks[0]?.art || (seedTracks[0] as any)?.artwork || (seed.tracks && (seed.tracks[0]?.art || (seed.tracks[0] as any)?.artwork));
       const coverArt = seed.image || firstArt;
@@ -1318,7 +1167,7 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
         name: seed.title || "Mix", 
         description: seed.type === 'playlist' ? (seed as any).reason : `Vibe playlist from ${seed.title}.`, 
         trackIds: seed.trackIds || seedTracks.map(t => t.id), 
-        gradientColors: ['#9B38DA', '#46f5e0'] as [string, string], 
+        gradientColors: ['#897394', '#B8C7BE'] as [string, string],
         mood: seed.type?.toUpperCase() || "MIX", 
         coverArt, 
         isSeed: true, 
@@ -1332,7 +1181,7 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
         name: onlinePlaylist.title || "Playlist",
         description: onlinePlaylist.artist || onlinePlaylist.year || "Curated playlist",
         trackIds: (onlinePlaylist.tracks || []).map((t: any) => t.id),
-        gradientColors: ['#9B38DA', '#46f5e0'] as [string, string],
+        gradientColors: ['#897394', '#B8C7BE'] as [string, string],
         mood: "PLAYLIST",
         coverArt: onlinePlaylist.thumbnail || onlinePlaylist.art || (onlinePlaylist.tracks?.[0]?.art),
         isOnline: true,
@@ -1417,8 +1266,6 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
     enqueueDownloads(unDownloaded, 'NORMAL');
   }, [resolvedTracks]);
   const scrollY = useSharedValue(0);
-  const glowPulse = useSharedValue(0.5);
-  const glowScale = useSharedValue(1.0);
   const scrollHandler = useAnimatedScrollHandler({ onScroll: (e) => { scrollY.value = e.contentOffset.y; } });
 
   // Unified single back button transition: Hero back button fades out, Sticky compact header fades in
@@ -1444,8 +1291,6 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
   const sharePress = usePressScale();
 
   useEffect(() => {
-    glowPulse.value = withRepeat(withTiming(1, { duration: 900 }), -1, true);
-    glowScale.value = withRepeat(withTiming(1.3, { duration: 900 }), -1, true);
   }, []);
 
   const handleBack = useCallback(() => {
@@ -1472,7 +1317,7 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const store = usePlayerStore.getState();
     if (store.currentTrack?.id === track.id) { isPlaying ? await pause() : await play(); return; }
-    if (activeContextId === playlistId && store.queue.length === resolvedTracks.length) await store.jumpToQueueIndex(index);
+    if (activeContextId === playlistId && store.queue[index]?.id === resolvedTracks[index]?.id) await store.jumpToQueueIndex(index);
     else { await setQueue(resolvedTracks, index, { sourceId: playlistId, sourceType: "playlist", generatedAt: Date.now() }); store.setActiveContext({ type: "playlist", id: playlistId, name: playlist?.name || "Playlist" } as any); }
   }, [isResolving, isPlaying, pause, play, setQueue, resolvedTracks, playlistId, playlist?.name, activeContextId]);
 
@@ -1628,8 +1473,6 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
               playPress={playPress}
               downloadPress={downloadPress}
               sharePress={sharePress}
-              glowPulse={glowPulse}
-              glowScale={glowScale}
               onAddSongsPress={() => setIsAddSongsVisible(true)}
               isLikedPlaylist={isLikedPlaylist}
               searchQuery={searchQuery}
@@ -1686,8 +1529,6 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
               playPress={playPress}
               downloadPress={downloadPress}
               sharePress={sharePress}
-              glowPulse={glowPulse}
-              glowScale={glowScale}
               onAddSongsPress={() => setIsAddSongsVisible(true)}
               isLikedPlaylist={isLikedPlaylist}
               searchQuery={searchQuery}
@@ -1744,14 +1585,8 @@ const styles = StyleSheet.create({
   backBtnCircle: { width: 44, height: 44, borderRadius: 22, justifyContent: "center", alignItems: "center", overflow: "hidden" },
   heroSection: { flexDirection: "column", alignItems: "center", paddingHorizontal: 20, marginBottom: 32 },
   artWrapper: { width: width * 0.76, aspectRatio: 1, borderRadius: 24, marginBottom: 28, position: "relative" },
-  artAmbientGlow: { position: "absolute", inset: -20, borderRadius: 44, shadowOffset: { width: 0, height: 8 }, shadowRadius: 36 },
-  artAmbientGlowInner: { position: "absolute", inset: -12, borderRadius: 36 },
-  artGlassFrame: { flex: 1, borderRadius: 24, overflow: "hidden", backgroundColor: "rgba(18,18,22,0.72)" },
-  heroArt: { flex: 1, borderRadius: 24 },
-  enhancedBadge: { position: "absolute", bottom: 14, left: 14, paddingHorizontal: 14, paddingVertical: 7 },
-  badgeContent: { flexDirection: "row", alignItems: "center" },
-  badgeDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.primary, marginRight: 5 },
-  badgeText: { color: "#FFF", fontSize: 10, fontWeight: "900", letterSpacing: 1.5 },
+  artGlassFrame: { flex: 1, padding: 7, borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, borderColor: "#504853", overflow: "hidden", backgroundColor: "#29252E" },
+  heroArt: { flex: 1, borderRadius: 17, overflow: "hidden" },
   heroTextContainer: { width: "100%" },
   heroTitle: { color: "#FFF", fontSize: 44, fontWeight: "900", letterSpacing: -1.5, lineHeight: 46, marginBottom: 8 },
   heroDescription: { color: "rgba(170,170,185,0.55)", fontSize: 14, marginBottom: 6, lineHeight: 20 },
@@ -1762,18 +1597,15 @@ const styles = StyleSheet.create({
   explanationHeaderTitle: { flex: 1, color: "rgba(255,255,255,0.75)", fontSize: 13, fontWeight: "600" },
   explanationBody: { paddingHorizontal: 14, paddingBottom: 14, borderTopWidth: 1, borderTopColor: GLASS.borderSubtle, paddingTop: 10 },
   explanationBodyText: { color: "rgba(170,170,185,0.7)", fontSize: 13, lineHeight: 18 },
-  heroActions: { flexDirection: "row", gap: 12 },
-  actionBtn: { width: 56, height: 56, justifyContent: "center", alignItems: "center" },
+  actionBtn: { width: 48, height: 48, borderRadius: 14, backgroundColor: "#2F2937", justifyContent: "center", alignItems: "center" },
+  selectedAction: { backgroundColor: "#514459" },
   controlSection: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 20, marginBottom: 28 },
-  shuffleBtnOuter: { flex: 1, height: 62, borderRadius: 31, overflow: "hidden" },
-  shuffleLabel: { color: "#FFF", fontSize: 17, fontWeight: "800" },
-  playBtnWrapper: { width: 62, height: 62, alignItems: "center", justifyContent: "center" },
-  playBtnGlow: { position: "absolute", width: 62, height: 62, borderRadius: 31 },
-  playBtnShell: { width: 62, height: 62, borderRadius: 31, justifyContent: "center", alignItems: "center", overflow: "hidden", zIndex: 2 },
-  playBtnGlowRing: { position: "absolute", width: 92, height: 92, borderRadius: 46, borderWidth: 1 },
+  mainPlay: { flex: 1 },
+  playBtnShell: { height: 48, borderRadius: 14, backgroundColor: "#C9B7D8", flexDirection: "row", gap: 8, justifyContent: "center", alignItems: "center" },
+  playLabel: { color: "#211B27", fontSize: 15, fontWeight: "700" },
   floatingHeader: { position: "absolute", left: 20, right: 20, flexDirection: "row", alignItems: "center", zIndex: 120 },
   trackListSection: { gap: 2, marginBottom: 36, paddingHorizontal: 12 },
-  trackRow: { flexDirection: "row", alignItems: "center", paddingVertical: 11, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1, borderColor: "transparent", overflow: "hidden", position: "relative" },
+  trackRow: { flexDirection: "row", alignItems: "center", paddingVertical: 11, paddingHorizontal: 14, borderRadius: 16, backgroundColor: "rgba(50,45,55,0.68)", marginHorizontal: 16, marginBottom: 4, borderWidth: StyleSheet.hairlineWidth, borderColor: "#3B3541", overflow: "hidden", position: "relative" },
   activeTrackRow: { borderRadius: 16, borderColor: "rgba(191,90,242,0.18)" },
   activeAccentBar: { position: "absolute", left: 0, top: 8, bottom: 8, width: 3, borderRadius: 2, backgroundColor: COLORS.primary },
   trackIndexContainer: { width: 28, justifyContent: "center", alignItems: "center" },

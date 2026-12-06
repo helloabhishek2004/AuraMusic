@@ -190,7 +190,10 @@ async function resolveTrendingSeedLiveAsync(
     if (isOnline) {
       const { musicService } = require('../../../services/api/music');
       const query = seed.query || seed.title;
-      const searchSongs = (await musicService.searchSongs(query)) || [];
+      const chart = seed.id === 'trending-global' || seed.id === 'trending-india'
+        ? await musicService.getCharts(seed.id === 'trending-india' ? 'IN' : undefined)
+        : null;
+      const searchSongs = chart?.songs.length ? chart.songs : (await musicService.searchSongs(query)) || [];
       const musicSongs = searchSongs.filter(isMusicOnlyCandidate);
       const picked = pickDynamicSeedArtwork({
         tracks: musicSongs,

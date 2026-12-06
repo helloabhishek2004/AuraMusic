@@ -84,10 +84,10 @@ export const useUpdateStore = create<UpdateState>()(
           return;
         }
 
-        if (state.isChecking) return;
+        if (state.isChecking || ['DOWNLOADING', 'READY_TO_INSTALL', 'INSTALLING'].includes(state.phase)) return;
 
         set({ isChecking: true, errorMessage: null });
-        if (state.phase === 'IDLE' || force) {
+        if (state.phase === 'IDLE') {
           set({ phase: 'CHECKING' });
         }
 
@@ -270,11 +270,10 @@ export const useUpdateStore = create<UpdateState>()(
     {
       name: '@auramusic_update_store',
       storage: createJSONStorage(() => AsyncStorage),
+      version: 1,
+      migrate: (persisted) => ({ dismissedTag: (persisted as Partial<UpdateState> | undefined)?.dismissedTag ?? null }),
       partialize: (state) => ({
-        lastCheckedTimestamp: state.lastCheckedTimestamp,
         dismissedTag: state.dismissedTag,
-        releaseInfo: state.releaseInfo,
-        hasUpdate: state.hasUpdate,
       }),
     }
   )

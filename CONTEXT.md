@@ -2,7 +2,7 @@
 
 **Repository:** `helloabhishek2004/AuraMusic`  
 **Branch:** `master`  
-**Version:** `5.0.0` (Android `versionCode 6`)
+**Version:** `4.1.0` (Android `versionCode 7`)
 **Package:** `com.anonymous.AuraMusic`  
 **Target Platform:** Android (Android-First, SDK 24 to 36)  
 **Last Updated:** December 2026

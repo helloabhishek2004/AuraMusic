@@ -16,6 +16,9 @@ const stateListeners = [];
 const trackChangedListeners = [];
 const likeListeners = [];
 const sleepTimerListeners = [];
+let autoplayEnabled = false;
+let resolveContinuation;
+let continuationRequests = 0;
 
 let mockNativeSleepState = {
   active: false,
@@ -151,6 +154,17 @@ const mocks = {
     },
   },
   '@/src/services/native-core': mockNativeCore,
+  './autoplay-radio': {
+    AutoplayRadio: {
+      generateContinuationQueue: () => {
+        continuationRequests++;
+        return new Promise((resolve) => { resolveContinuation = resolve; });
+      },
+    },
+  },
+  '../../settings/store/settings.store': {
+    useSettingsStore: { getState: () => ({ autoplayEnabled }) },
+  },
   '@/src/features/cache/store/media-cache.store': {
     useMediaCacheStore: {
       getState: () => ({
@@ -173,6 +187,7 @@ const mocks = {
       seek: async () => {},
       reset: async () => {},
       syncQueue: async () => {},
+      appendQueue: async () => {},
       updateMetadata: () => {},
       updateMediaItem: async () => {},
       setVolume: async () => {},
@@ -334,6 +349,33 @@ const {
 const trackA = { id: 'trk-A', title: 'Track Alpha', artist: 'Artist 1', art: 'https://art/a.jpg', url: '', duration: 180 };
 const trackB = { id: 'trk-B', title: 'Track Beta', artist: 'Artist 2', art: 'https://art/b.jpg', url: '', duration: 210 };
 const trackC = { id: 'trk-C', title: 'Track Gamma', artist: 'Artist 3', art: 'https://art/c.jpg', url: '', duration: 240 };
+
+test('Autoplay reuses an in-flight continuation at track end and discards it after a queue change', async () => {
+  PlaybackController.resetForTests();
+  autoplayEnabled = true;
+  continuationRequests = 0;
+  const queue = [trackA];
+  usePlayerStore.setState({ queue, originalQueue: queue, currentIndex: 0, currentTrack: trackA, repeatMode: 'off' });
+  try {
+    PlaybackController.handleNativeTrackEvent({ event: 'QUEUE_NEARING_END', trackId: trackA.id });
+    PlaybackController.handleNativeTrackEvent({ event: 'PLAY_COMPLETED', trackId: trackA.id });
+    assert.equal(continuationRequests, 1);
+    resolveContinuation([trackB]);
+    await new Promise(setImmediate);
+    assert.deepEqual(usePlayerStore.getState().queue.map(track => track.id), [trackA.id, trackB.id]);
+    assert.equal(usePlayerStore.getState().currentTrack.id, trackB.id);
+
+    PlaybackController.handleNativeTrackEvent({ event: 'QUEUE_NEARING_END', trackId: trackB.id });
+    assert.equal(continuationRequests, 2);
+    usePlayerStore.setState({ queue: [trackA], currentIndex: 0, currentTrack: trackA });
+    resolveContinuation([trackC]);
+    await new Promise(setImmediate);
+    assert.deepEqual(usePlayerStore.getState().queue.map(track => track.id), [trackA.id]);
+  } finally {
+    autoplayEnabled = false;
+    PlaybackController.resetForTests();
+  }
+});
 
 test('Now Playing transitions wait for native confirmation, reset progress, and block stale late events', async () => {
   PlaybackController.resetForTests();

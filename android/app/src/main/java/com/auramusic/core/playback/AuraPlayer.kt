@@ -607,6 +607,11 @@ class AuraPlayer(
         return libSession
     }
 
+    fun releaseMediaLibrarySession(session: MediaSession) {
+        if (mediaSession === session) mediaSession = null
+        session.release()
+    }
+
     fun launchExternalQueue(tracks: List<TrackMetadata>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
         scope.launch(Dispatchers.Main) {

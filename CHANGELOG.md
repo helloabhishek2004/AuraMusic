@@ -8,6 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-06
+
+- Registered the Android Media3 session with its service at playback startup.
+- Built autoplay continuations from the active song, deduplicated concurrent requests, and dropped stale results after queue changes.
+- Added a release highlights dialog, an opaque Software Update screen, and signed updates for compatible JavaScript and assets.
+- Added Lyrics.ovh as a final plaintext provider and refreshed recommendations from live music charts.
+- Simplified playlist playback controls, artwork framing, and track cards. Added an occasional dismissible GitHub reminder.
+
+Android build code 7 follows the previously published 5.0.0 build. See the [upgrade instructions](RELEASE_NOTES.md#installing-41).
+
 ## [5.0.0] - 2026-12-06
 
 ### Production candidate

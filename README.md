@@ -11,7 +11,7 @@
 
   <!-- Badges -->
   <p align="center">
-    <a href="#-tech-stack"><img src="https://img.shields.io/badge/Version-v5.0.0-8A2BE2?style=for-the-badge&logo=android&logoColor=white" alt="Version" /></a>
+    <a href="#-tech-stack"><img src="https://img.shields.io/badge/Version-v4.1.0-8A2BE2?style=for-the-badge&logo=android&logoColor=white" alt="Version" /></a>
     <a href="#-tech-stack"><img src="https://img.shields.io/badge/Platform-Android%20First-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Platform" /></a>
     <a href="#-architecture"><img src="https://img.shields.io/badge/Core-Kotlin%20%7C%20Media3-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Native Core" /></a>
     <a href="#-tech-stack"><img src="https://img.shields.io/badge/Framework-Expo%20SDK%2055-000020?style=for-the-badge&logo=expo&logoColor=white" alt="Expo" /></a>
@@ -38,11 +38,11 @@
     <a href="#-ai-engineering-tooling"><b>AI Tools</b></a>
   </p>
 
-  <sub>🚀 <b>V5 · v5.0.0</b> | Distributed as source code & standalone signed APK builds.</sub>
+  <sub>🚀 <b>v4.1.0</b> | Distributed as source code & standalone signed APK builds.</sub>
 
 </div>
 
-Download the signed Android APK from [GitHub Releases](https://github.com/helloabhishek2004/AuraMusic/releases). If you already use AuraMusic 3.1.0 or earlier, read the [V5 migration steps](RELEASE_NOTES.md#installing-v5) before installing.
+Download the signed Android APK from [GitHub Releases](https://github.com/helloabhishek2004/AuraMusic/releases). If you already use AuraMusic 3.1.0 or earlier, read the [4.1 migration steps](RELEASE_NOTES.md#installing-41) before installing.
 
 ---
 
@@ -523,7 +523,7 @@ Please include the following details in your report:
 - [x] **Phase 3.** Smooth Now Playing track transitions driven by native confirmation and a native-owned Sleep Timer. On the iQOO Neo6, rapid skips, horizontal card/backdrop/metadata swipes, auto-advance, Android media keys, local fallback gradients, Queue/Lyrics/Back navigation, `-`/`+`/numeric custom Sleep Timer inputs, `End of Track`, restart persistence, `1500ms` fade-out pause, and Device Admin screen-off on expiry were verified.
 - [x] **Phase 4.** Show music-only YouTube likes in Library and Connected Apps. Verified a live refresh and automatic local backup on the iQOO Neo6.
 
-See the [V5 release notes](RELEASE_NOTES.md) for installation and migration from older APKs. [GitHub Releases](https://github.com/helloabhishek2004/AuraMusic/releases) lists published downloads.
+See the [Current release notes](RELEASE_NOTES.md) for installation and migration from older APKs. [GitHub Releases](https://github.com/helloabhishek2004/AuraMusic/releases) lists published downloads.
 
 ### Planned (Near-Term)
 - [ ] Enhanced local library tag editing and embedded ID3 artwork extraction.

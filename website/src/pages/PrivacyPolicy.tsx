@@ -423,7 +423,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
                     <tr>
                       <td className="p-3 font-mono text-[#DAB9FF]">INTERNET</td>
                       <td className="p-3 font-mono">Normal</td>
-                      <td className="p-3">Required to connect directly to YouTube Music, Googlevideo CDN, LRCLIB, KuGou, and GitHub.</td>
+                      <td className="p-3">Required to connect directly to YouTube Music, Googlevideo CDN, LRCLIB, KuGou, Lyrics.ovh, and GitHub.</td>
                       <td className="p-3">Only to request requested content</td>
                     </tr>
                     <tr>

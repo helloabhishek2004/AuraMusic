@@ -121,3 +121,14 @@ When testing a separately signed APK alongside an installed release, use a disti
   * [Feature Request](.github/ISSUE_TEMPLATE/feature_request.md)
   * [Performance Issue](.github/ISSUE_TEMPLATE/performance_issue.md)
 * For security vulnerabilities, follow the private disclosure process in [SECURITY.md](SECURITY.md).
+
+## Android updates between APK releases
+
+The Android APK checks the signed update endpoint from the same site used for AuraMusic downloads. A new APK and runtime version are required whenever Android code, native dependencies, or the bundled signing certificate changes.
+
+For JavaScript and asset changes compatible with Android build 7:
+
+1. Export the reviewed source with `npx expo export --platform android --output-dir dist/android-update-export`.
+2. Run `node scripts/pack-android-update.mjs dist/android-update-export dist/packed-android-update PRIVATE_KEY_PATH` with the matching OTA private key kept outside Git.
+3. In an isolated checkout of the `ota-android-7` branch, copy the new bundle and assets alongside the existing ones. Replace `manifest.json` and `manifest.sig` together in one commit. Retain older content-addressed assets for clients still downloading them.
+4. Review the commit before pushing it. Check a compatible release build by reopening the app, then restarting when the update is ready. To roll back a JavaScript patch, repack and sign the last known good source so it has a newer update timestamp.
