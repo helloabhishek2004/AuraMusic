@@ -1317,7 +1317,7 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const store = usePlayerStore.getState();
     if (store.currentTrack?.id === track.id) { isPlaying ? await pause() : await play(); return; }
-    const queueIndex = store.queue.findIndex((item) => item.id === track.id);
+    const queueIndex = store.queue.findIndex((item: PlayerTrack) => item.id === track.id);
     if (activeContextId === playlistId && queueIndex >= 0) {
       await store.jumpToQueueIndex(queueIndex);
       return;
