@@ -455,6 +455,15 @@ export const usePlayerStore = create<any>()(
 
       next: async () => {
         try {
+          const { queue, currentIndex, repeatMode, jumpToQueueIndex } = get();
+          const targetIndex = repeatMode === "queue" && queue.length > 0
+            ? (currentIndex + 1) % queue.length
+            : currentIndex + 1;
+          const target = queue[targetIndex];
+          if (target && PlaybackService.getLocalTrackUri(target)) {
+            await jumpToQueueIndex(targetIndex);
+            return;
+          }
           await PlaybackService.skipToNext();
         } catch (e) {
           console.warn("[PlayerStore] next failed:", e);
@@ -496,10 +505,13 @@ export const usePlayerStore = create<any>()(
       },
 
       removeFromQueue: (index: number) => {
-        const { queue, originalQueue, currentIndex } = get();
+        const { queue, originalQueue, currentIndex, isShuffle } = get();
         if (index < 0 || index >= queue.length) return;
         const newQueue = queue.filter((_: PlayerTrack, i: number) => i !== index);
-        const newOriginal = originalQueue.filter((t: PlayerTrack) => t.id !== queue[index]?.id);
+        const removedTrack = queue[index];
+        const originalIndex = originalQueue.indexOf(removedTrack);
+        const matchingIndex = originalIndex !== -1 ? originalIndex : originalQueue.findIndex((track: PlayerTrack) => track.id === removedTrack.id);
+        const newOriginal = isShuffle ? originalQueue.filter((_: PlayerTrack, i: number) => i !== matchingIndex) : newQueue;
         let newIdx = currentIndex;
         if (index < currentIndex) {
           newIdx = currentIndex - 1;
@@ -516,7 +528,7 @@ export const usePlayerStore = create<any>()(
       },
 
       reorderQueue: (from: number, to: number) => {
-        const { queue, currentIndex } = get();
+        const { queue, currentIndex, isShuffle, originalQueue } = get();
         if (from === to || from < 0 || from >= queue.length || to < 0 || to >= queue.length) return;
         const newQueue = [...queue];
         const [moved] = newQueue.splice(from, 1);
@@ -531,7 +543,7 @@ export const usePlayerStore = create<any>()(
           newIdx = currentIndex + 1;
         }
 
-        set({ queue: newQueue, currentIndex: newIdx });
+        set({ queue: newQueue, currentIndex: newIdx, originalQueue: isShuffle ? originalQueue : newQueue });
         PlaybackService.syncQueue(newQueue, newIdx);
       },
 

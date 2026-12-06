@@ -1,4 +1,8 @@
-import { PlayerTrack } from "../types/player";
+import type { PlayerTrack } from "../types/player";
+
+export function isDeviceLocalTrack(track: Pick<PlayerTrack, "id" | "source">): boolean {
+    return track.source === "local" || /^(file|content):\/\//.test(track.id);
+}
 
 /**
  * Normalizes a string by lowercasing and removing non-alphanumeric characters.

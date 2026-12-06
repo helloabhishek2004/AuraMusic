@@ -3,6 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { DownloadStore, DownloadedTrack, DownloadStatus, DownloadQueueItem, DownloadTask, DownloadState, WaitingReason } from '../types/download';
 import type { PlayerTrack } from '../../player/types/player';
+import { isDeviceLocalTrack } from '../../player/utils/track-identity';
 
 const scheduleQueueProcess = () => {
   import('../services/download-queue-manager').then(({ DownloadQueueManager }) => {
@@ -72,104 +73,15 @@ export const useDownloadStore = create<DownloadStore>()(
         get().enqueueDownload(track, 'HIGH');
       },
 
-      enqueueDownload: (track: PlayerTrack, priority: 'HIGH' | 'NORMAL' | 'LOW' = 'HIGH') => {
-        const { downloadedTracks, queue } = get();
-
-        // 0. Pre-enrich from hot cache if album is missing
-        let enrichedTrack = { ...track };
-        try {
-          const { MetadataCache } = require('@/src/features/cache/services/metadata-cache.service');
-          const hotCache = MetadataCache.getHotEntry(track);
-          if (hotCache?.album && hotCache.album !== "Unknown Album") {
-            enrichedTrack.album = hotCache.album;
-            if (hotCache.albumId) enrichedTrack.albumId = hotCache.albumId;
-            if (hotCache.artistId && !enrichedTrack.artistId) enrichedTrack.artistId = hotCache.artistId;
-          }
-        } catch {}
-
-        if (!enrichedTrack.album || enrichedTrack.album === "Unknown Album" || enrichedTrack.album.trim().length === 0) {
-          enrichedTrack.album = enrichedTrack.artist ? `Single — ${enrichedTrack.artist}` : "Single";
-        }
-
-        // Check duplicates: Queued, Preparing, Downloading, Verifying, or Completed
-        const existingItem = queue.find(
-          (item) =>
-            (item.trackId === enrichedTrack.id || (item.downloadUrl && enrichedTrack.url && item.downloadUrl === enrichedTrack.url)) &&
-            ['queued', 'preparing', 'downloading', 'verifying', 'completed'].includes(item.status)
-        );
-
-        if (existingItem) {
-          return existingItem;
-        }
-
-        const isCompleted = !!downloadedTracks[enrichedTrack.id];
-        if (isCompleted) {
-          const completedItem = queue.find(item => item.trackId === enrichedTrack.id && item.status === 'completed');
-          if (completedItem) return completedItem;
-          
-          // If in downloadedTracks but not in queue list, create completed item in queue
-          const newItem: DownloadQueueItem = {
-            id: enrichedTrack.id,
-            trackId: enrichedTrack.id,
-            title: enrichedTrack.title,
-            artist: enrichedTrack.artist,
-            artwork: enrichedTrack.art,
-            status: 'completed',
-            progress: 100,
-            retryCount: 0,
-            queuedAt: Date.now(),
-            completedAt: Date.now(),
-            priority,
-            downloadUrl: enrichedTrack.url,
-          };
-          set((state) => ({
-            queue: pruneQueue([...state.queue, newItem]),
-          }));
-          return newItem;
-        }
-
-        const newItem: DownloadQueueItem = {
-          id: enrichedTrack.id,
-          trackId: enrichedTrack.id,
-          title: enrichedTrack.title,
-          artist: enrichedTrack.artist,
-          artwork: enrichedTrack.art,
-          status: 'queued',
-          progress: 0,
-          retryCount: 0,
-          queuedAt: Date.now(),
-          priority,
-          downloadUrl: enrichedTrack.url,
-        };
-
-        const newTask: DownloadTask = {
-          track: enrichedTrack,
-          status: 'queued',
-          progress: 0,
-          retryCount: 0,
-        };
-
-        set((state) => ({
-          queue: pruneQueue([...state.queue, newItem]),
-          // Keep backward compatibility in sync
-          downloadQueue: [...state.downloadQueue, track.id],
-          activeTasks: {
-            ...state.activeTasks,
-            [track.id]: newTask,
-          },
-        }));
-
-        // Trigger scheduler
-        scheduleQueueProcess();
-
-        return newItem;
-      },
+      enqueueDownload: (track: PlayerTrack, priority: 'HIGH' | 'NORMAL' | 'LOW' = 'HIGH') =>
+        get().enqueueDownloads([track], priority)[0],
 
       enqueueDownloads: (tracks: PlayerTrack[], priority: 'HIGH' | 'NORMAL' | 'LOW' = 'NORMAL') => {
         const { downloadedTracks, queue } = get();
         if (!tracks || tracks.length === 0) return [];
 
-        const currentQueue = [...queue];
+        const newEntries: DownloadQueueItem[] = [];
+        const replacedIds = new Set<string>();
         const currentDownloadQueue = [...get().downloadQueue];
         const downloadQueueSet = new Set(currentDownloadQueue);
         const newActiveTasks: Record<string, DownloadTask> = { ...get().activeTasks };
@@ -178,8 +90,8 @@ export const useDownloadStore = create<DownloadStore>()(
         const activeOrCompletedIds = new Map<string, DownloadQueueItem>();
         const activeOrCompletedUrls = new Map<string, DownloadQueueItem>();
         const completedQueueById = new Map<string, DownloadQueueItem>();
-        const activeStatuses = new Set(['queued', 'preparing', 'downloading', 'verifying', 'completed']);
-        for (const item of currentQueue) {
+        const activeStatuses = new Set(['queued', 'preparing', 'downloading', 'verifying', 'paused', 'completed']);
+        for (const item of queue) {
           if (activeStatuses.has(item.status)) {
             if (!activeOrCompletedIds.has(item.trackId)) {
               activeOrCompletedIds.set(item.trackId, item);
@@ -200,7 +112,7 @@ export const useDownloadStore = create<DownloadStore>()(
 
         const now = Date.now();
         for (const track of tracks) {
-          if (!track?.id) continue;
+          if (!track?.id || isDeviceLocalTrack(track)) continue;
           const enrichedTrack = { ...track };
           if (MetadataCache) {
             try {
@@ -247,7 +159,8 @@ export const useDownloadStore = create<DownloadStore>()(
               priority,
               downloadUrl: enrichedTrack.url,
             };
-            currentQueue.push(newItem);
+            newEntries.push(newItem);
+            replacedIds.add(newItem.trackId);
             activeOrCompletedIds.set(enrichedTrack.id, newItem);
             completedQueueById.set(enrichedTrack.id, newItem);
             resultItems.push(newItem);
@@ -275,7 +188,8 @@ export const useDownloadStore = create<DownloadStore>()(
             retryCount: 0,
           };
 
-          currentQueue.push(newItem);
+          newEntries.push(newItem);
+          replacedIds.add(newItem.trackId);
           activeOrCompletedIds.set(enrichedTrack.id, newItem);
           if (enrichedTrack.url) activeOrCompletedUrls.set(enrichedTrack.url, newItem);
           if (!downloadQueueSet.has(enrichedTrack.id)) {
@@ -286,8 +200,10 @@ export const useDownloadStore = create<DownloadStore>()(
           resultItems.push(newItem);
         }
 
+        if (newEntries.length === 0) return resultItems;
+
         set({
-          queue: pruneQueue(currentQueue),
+          queue: pruneQueue([...queue.filter((item) => !replacedIds.has(item.trackId)), ...newEntries]),
           downloadQueue: currentDownloadQueue,
           activeTasks: newActiveTasks,
         });

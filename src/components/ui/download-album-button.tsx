@@ -17,6 +17,7 @@ export const DownloadAlbumButton = memo(({ tracks, style }: DownloadAlbumButtonP
   const downloadedTracks = useDownloadStore(s => s.downloadedTracks);
   const activeTasks = useDownloadStore(s => s.activeTasks);
   const enqueueDownloads = useDownloadStore(s => s.enqueueDownloads);
+  const resumeDownload = useDownloadStore(s => s.resumeDownload);
 
   const stats = useMemo(() => {
     let downloadedCount = 0;
@@ -28,7 +29,7 @@ export const DownloadAlbumButton = memo(({ tracks, style }: DownloadAlbumButtonP
       if (downloadedTracks[track.id]) {
         downloadedCount++;
         totalProgress += 1;
-      } else if (activeTasks[track.id]) {
+      } else if (activeTasks[track.id] && activeTasks[track.id].status !== 'failed' && activeTasks[track.id].status !== 'paused') {
         inQueueCount++;
         totalProgress += activeTasks[track.id].progress;
         if (activeTasks[track.id].status === 'downloading') {
@@ -54,14 +55,17 @@ export const DownloadAlbumButton = memo(({ tracks, style }: DownloadAlbumButtonP
   const handlePress = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (!stats.isDownloading && !stats.isCompleted) {
+      tracks.forEach(track => {
+        if (activeTasks[track.id]?.status === 'paused') resumeDownload(track.id);
+      });
       const toQueue = tracks.filter(
-        track => !downloadedTracks[track.id] && !activeTasks[track.id]
+        track => !downloadedTracks[track.id] && (!activeTasks[track.id] || activeTasks[track.id].status === 'failed')
       );
       if (toQueue.length > 0) {
         enqueueDownloads(toQueue, 'HIGH');
       }
     }
-  }, [tracks, stats, downloadedTracks, activeTasks, enqueueDownloads]);
+  }, [tracks, stats, downloadedTracks, activeTasks, enqueueDownloads, resumeDownload]);
 
   if (stats.isDownloading) {
     const { width, minWidth, flex, ...containerStyle } = StyleSheet.flatten(style || {});

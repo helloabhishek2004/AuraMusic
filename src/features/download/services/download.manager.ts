@@ -158,15 +158,9 @@ export class DownloadManager {
         if (scheme === 'file' || scheme === 'content') {
           logger.info(`[Download] Importing local file for ${task.track.title} (${trackId})`);
 
-          const localSourceUri = streamUrl.startsWith('file://') ? streamUrl : `file://${streamUrl}`;
           const audioPath = StorageService.getAudioPath(trackId);
 
-          try {
-            await FileSystem.copyAsync({ from: localSourceUri, to: audioPath });
-          } catch (copyErr) {
-            logger.warn(`[Download] Copy failed for local source, trying move...`, copyErr);
-            await FileSystem.moveAsync({ from: localSourceUri, to: audioPath });
-          }
+          await FileSystem.copyAsync({ from: streamUrl, to: audioPath });
 
           const localUri = audioPath.startsWith('file://') ? audioPath : `file://${audioPath}`;
 
@@ -271,6 +265,10 @@ export class DownloadManager {
       const audioResult = await audioResumable.downloadAsync();
 
       if (!audioResult) throw new Error("Audio download failed");
+      if (audioResult.status < 200 || audioResult.status >= 300) {
+        delete resolvedStreamCache[trackId];
+        throw new Error(`Audio download returned HTTP ${audioResult.status}`);
+      }
 
       // Atomic Move
       await FileSystem.moveAsync({ from: tempAudioPath, to: audioPath });

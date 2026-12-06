@@ -17,6 +17,13 @@ This release continues the build previously published as 5.0.0 under the 4.1 ver
 
 On Android 13 and later, Local Library requests access to music and audio. You can browse and play local tracks while keeping photo and video access disabled. AuraMusic 4.1.0 receives the signed fix over the air. If **Software Update** shows that a maintenance update is ready, tap **Restart AuraMusic** to apply it.
 
+## Player, playlists, and downloads maintenance update
+
+- In the player queue, each track’s options open beside its three-dot button. Like tracks, move a track to Play Next, add it to a playlist, or remove it from the queue.
+- Synced lyrics return to the current line after you finish scrolling. The redundant refresh button has been removed.
+- Related Songs displays a duration when the track has timing data. Playlist pages show the complete track list, and Home’s Top Tracks has larger artwork and clearer play controls.
+- Failed downloads can be retried from track and collection screens. Connected playlists queue their downloads in a batch.
+
 ## Installing 4.1
 
 The Android package uses app ID `com.anonymous.AuraMusic` and build code `7`. It supports Android 7.0 or later on arm64-v8a, armeabi-v7a, and x86_64.

@@ -70,6 +70,22 @@ export function parseDuration(duration: any): number {
   return norm !== null ? norm : 0;
 }
 
+export function getTrackDurationSeconds(track: {
+  durationMs?: number;
+  duration?: number | string;
+  time?: string;
+  subtitle?: string;
+}): number | undefined {
+  if (typeof track.durationMs === "number" && Number.isFinite(track.durationMs) && track.durationMs > 0) {
+    return Math.max(1, Math.round(track.durationMs / 1000));
+  }
+  const duration = normalizeDuration(track.duration) ?? normalizeDuration(track.time);
+  if (duration && duration > 0) return duration;
+  // Some search shelves provide the duration as a standalone subtitle field.
+  const subtitleTime = track.subtitle?.split(/\s*[•·]\s*/).find((part) => /^(?:\d+:)?\d+:[0-5]\d$/.test(part.trim()));
+  return normalizeDuration(subtitleTime) ?? undefined;
+}
+
 /**
  * Formats seconds into a human-readable string (e.g., 225 -> "3:45").
  */

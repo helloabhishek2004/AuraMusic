@@ -80,7 +80,7 @@ import { usePlaylistStore } from "@/src/features/playlist/store/playlist.store";
 import { useRecommendationsStore } from "@/src/features/recommendations/store/recommendations.store";
 import { hydrateRecommendationSeed } from "@/src/features/recommendations/services/recommendation-hydrator";
 import { openArtistByName } from "@/src/navigation/music-navigation";
-import { getTrackArtwork, getArtworkUrl } from "@/src/features/player/utils/track-identity";
+import { getTrackArtwork, getArtworkUrl, isDeviceLocalTrack } from "@/src/features/player/utils/track-identity";
 import { resolveArtwork } from "@/src/features/player/utils/artwork-resolver";
 import { AuraArtwork } from "@/src/components/ui/aura-artwork";
 import { ConnectedPlaylistView, useConnectedLibrariesStore } from "@/src/features/connected-libraries";
@@ -548,8 +548,6 @@ const ListHeader = React.memo(
     sharePress,
     onAddSongsPress,
     isLikedPlaylist,
-    searchQuery = "",
-    onSearchChange,
   }: any) => {
     const [isExplanationExpanded, setIsExplanationExpanded] = React.useState(playlist?._isExpanded || false);
     const reduceMotion = useReducedMotionPreference();
@@ -670,7 +668,7 @@ const ListHeader = React.memo(
                 <Ionicons name="shuffle" size={23} color="#F0E9F4" />
               </TouchableOpacity>
             </AnimatedReanimated.View>
-            <AnimatedReanimated.View style={downloadPress.style}>
+            {!!resolvedTracks.some((track: PlayerTrack) => !isDeviceLocalTrack(track)) && <AnimatedReanimated.View style={downloadPress.style}>
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityLabel="Download playlist"
@@ -687,7 +685,7 @@ const ListHeader = React.memo(
                   <Ionicons name={downloadStatus === "updated" ? "cloud-done" : "download-outline"} size={21} color="#F0E9F4" />
                 )}
               </TouchableOpacity>
-            </AnimatedReanimated.View>
+            </AnimatedReanimated.View>}
           </View>
         )}
 
@@ -702,34 +700,6 @@ const ListHeader = React.memo(
           </View>
         )}
 
-        {resolvedTracks.length > 0 && onSearchChange && (
-          <View style={{ marginTop: 18, width: "100%", marginBottom: 8 }}>
-            <View style={styles.playlistSearchBar}>
-              <Ionicons name="search" size={17} color={searchQuery ? gradientColors[0] : "rgba(255,255,255,0.4)"} style={{ marginLeft: 14, marginRight: 8 }} />
-              <TextInput
-                style={styles.playlistSearchInput}
-                placeholder="Search tracks by title, artist, album..."
-                placeholderTextColor="rgba(255,255,255,0.35)"
-                value={searchQuery}
-                onChangeText={onSearchChange}
-                returnKeyType="search"
-                clearButtonMode="while-editing"
-                autoCorrect={false}
-                autoCapitalize="none"
-              />
-              {searchQuery.length > 0 && (
-                <TouchableOpacity
-                  onPress={() => onSearchChange("")}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  style={{ padding: 8, marginRight: 6 }}
-                  accessibilityLabel="Clear search"
-                >
-                  <Ionicons name="close-circle" size={18} color="rgba(255,255,255,0.45)" />
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
-        )}
       </View>
     );
   },
@@ -1239,13 +1209,12 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
   }, [activeContextId, activeContextType, playlistId, resolvedTracks]);
 
   const downloadStatus = useMemo(() => {
-    const list = resolvedTracks.length > 0 ? resolvedTracks : (playlist?.trackIds || []);
-    if (!list.length) return "none";
-    const ids: string[] = resolvedTracks.length > 0 ? resolvedTracks.map((t: PlayerTrack) => t.id) : playlist.trackIds;
+    const ids = resolvedTracks.filter(track => !isDeviceLocalTrack(track)).map(track => track.id);
+    if (!ids.length) return "none";
     const dlCount = ids.filter((id: string) => downloadedTracks[id]).length;
     if (dlCount === ids.length) return "updated";
-    return ids.some((id: string) => activeTasks[id]) ? "downloading" : "none";
-  }, [resolvedTracks, playlist?.trackIds, downloadedTracks, activeTasks]);
+    return ids.some((id: string) => activeTasks[id] && !["failed", "paused"].includes(activeTasks[id].status)) ? "downloading" : "none";
+  }, [resolvedTracks, downloadedTracks, activeTasks]);
 
   const downloadSpin = useSharedValue(0);
 
@@ -1260,9 +1229,12 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
   const handleDownload = useCallback(async () => {
     if (!resolvedTracks || resolvedTracks.length === 0) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const { enqueueDownloads, downloadedTracks: dlMap } = useDownloadStore.getState();
-    const unDownloaded = resolvedTracks.filter((t: PlayerTrack) => !dlMap[t.id]);
+    const { enqueueDownloads, resumeDownload, downloadedTracks: dlMap, activeTasks: tasks } = useDownloadStore.getState();
+    const unDownloaded = resolvedTracks.filter(t => !dlMap[t.id] && !isDeviceLocalTrack(t));
     if (unDownloaded.length === 0) return;
+    unDownloaded.forEach(track => {
+      if (tasks[track.id]?.status === "paused") resumeDownload(track.id);
+    });
     enqueueDownloads(unDownloaded, 'NORMAL');
   }, [resolvedTracks]);
   const scrollY = useSharedValue(0);
@@ -1392,24 +1364,10 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
     }
   }, [isLikedPlaylist, isSeedPlaylist, playlistId, removeTrack]);
 
-  const [searchQuery, setSearchQuery] = useState("");
-
-  const filteredTracks = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return resolvedTracks;
-    return resolvedTracks.filter((t) => {
-      const title = (t.title || "").toLowerCase();
-      const artist = (t.artist || (t as any).artistName || "").toLowerCase();
-      const album = (t.album || (t as any).albumName || "").toLowerCase();
-      const lang = ((t as any).language || "").toLowerCase();
-      return title.includes(q) || artist.includes(q) || album.includes(q) || lang.includes(q);
-    });
-  }, [resolvedTracks, searchQuery]);
-
   const gradientColors = useMemo(() => playlist?.gradientColors || [COLORS.primary, COLORS.primaryDeep] as [string, string], [playlist?.gradientColors]);
 
   const renderFlashItem = useCallback(({ item, index }: any) => <TrackRowItem item={item} handlePlayTrack={handlePlayTrack} index={index} handleDeleteTrack={handleDeleteTrack} playlistId={playlistId} />, [handlePlayTrack, handleDeleteTrack, playlistId]);
-  const renderDraggableItem = useCallback(({ item, drag, isActive }: any) => { const idx = filteredTracks.findIndex(t => t.id === item.id); return <TrackRowItem item={item} drag={drag} isActive={isActive} handlePlayTrack={handlePlayTrack} index={idx} handleDeleteTrack={handleDeleteTrack} playlistId={playlistId} />; }, [filteredTracks, handlePlayTrack, handleDeleteTrack, playlistId]);
+  const renderDraggableItem = useCallback(({ item, drag, isActive, getIndex }: RenderItemParams<PlayerTrack>) => { const idx = getIndex?.() ?? -1; return <TrackRowItem item={item} drag={drag} isActive={isActive} handlePlayTrack={handlePlayTrack} index={idx} handleDeleteTrack={handleDeleteTrack} playlistId={playlistId} />; }, [handlePlayTrack, handleDeleteTrack, playlistId]);
 
   if (isOnlineLoading && !playlist && resolvedTracks.length === 0) {
     return (
@@ -1457,7 +1415,7 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
 
       {isLikedPlaylist ? (
         <AnimatedFlashList
-          data={filteredTracks}
+          data={resolvedTracks}
           keyExtractor={(t: any, i: number) => `${t.id}-${i}`}
           renderItem={renderFlashItem}
           estimatedItemSize={72}
@@ -1483,8 +1441,6 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
               sharePress={sharePress}
               onAddSongsPress={() => setIsAddSongsVisible(true)}
               isLikedPlaylist={isLikedPlaylist}
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
             />
           }
           ListEmptyComponent={
@@ -1495,20 +1451,12 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
                   Curating tracks for your mix...
                 </Text>
               </View>
-            ) : searchQuery.trim().length > 0 ? (
-              <View style={{ paddingVertical: 48, alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name="search-outline" size={36} color="rgba(255,255,255,0.3)" style={{ marginBottom: 12 }} />
-                <Text style={{ color: '#FFF', fontSize: 16, fontWeight: '700' }}>No matching tracks</Text>
-                <Text style={{ color: 'rgba(255,255,255,0.4)', marginTop: 6, fontSize: 13 }}>
-                  No songs match "{searchQuery.trim()}"
-                </Text>
-              </View>
             ) : null
           }
         />
       ) : (
         <AnimatedDraggableFlatList
-          data={filteredTracks}
+          data={resolvedTracks}
           refreshing={refreshingCollection}
           onRefresh={isSeedPlaylist ? () => refreshCollection(true) : undefined}
           onDragEnd={({ from, to }) => {
@@ -1539,8 +1487,6 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
               sharePress={sharePress}
               onAddSongsPress={() => setIsAddSongsVisible(true)}
               isLikedPlaylist={isLikedPlaylist}
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
             />
           }
           ListEmptyComponent={
@@ -1549,14 +1495,6 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
                 <ActivityIndicator size="large" color={gradientColors[0]} />
                 <Text style={{ color: 'rgba(255,255,255,0.7)', marginTop: 14, fontSize: 14, fontWeight: '600' }}>
                   Curating tracks for your mix...
-                </Text>
-              </View>
-            ) : searchQuery.trim().length > 0 ? (
-              <View style={{ paddingVertical: 48, alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name="search-outline" size={36} color="rgba(255,255,255,0.3)" style={{ marginBottom: 12 }} />
-                <Text style={{ color: '#FFF', fontSize: 16, fontWeight: '700' }}>No matching tracks</Text>
-                <Text style={{ color: 'rgba(255,255,255,0.4)', marginTop: 6, fontSize: 13 }}>
-                  No songs match "{searchQuery.trim()}"
                 </Text>
               </View>
             ) : isSeedPlaylist ? (
@@ -1632,21 +1570,4 @@ const styles = StyleSheet.create({
   emptyContainer: { alignItems: "center", justifyContent: "center", paddingVertical: 64, paddingHorizontal: 28 },
   emptyTitle: { fontSize: 22, fontWeight: "800", color: "#FFF", marginTop: 4, marginBottom: 8 },
   emptySubtitle: { fontSize: 14, color: "rgba(170,170,185,0.65)", textAlign: "center", lineHeight: 20, marginBottom: 28 },
-  playlistSearchBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: "rgba(255,255,255,0.06)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.1)",
-  },
-  playlistSearchInput: {
-    flex: 1,
-    height: "100%",
-    color: "#FFF",
-    fontSize: 14,
-    fontWeight: "500",
-    paddingRight: 12,
-  },
 });

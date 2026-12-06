@@ -28,6 +28,7 @@ import {
 import Animated, {
   Easing,
   FadeIn,
+  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -36,7 +37,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePlayerStore } from "../store/player.store";
 import { PlayerTrack } from "../types/player";
-import { QueueActionSheet } from "./QueueActionSheet";
+import { QueueActionSheet, type QueueMenuAnchor } from "./QueueActionSheet";
 import AddToPlaylistSheet from "@/src/features/playlist/components/AddToPlaylistSheet";
 import { getTrackArtwork, getArtworkUrl } from "@/src/features/player/utils/track-identity";
 import { resolveArtwork } from "@/src/features/player/utils/artwork-resolver";
@@ -213,8 +214,6 @@ export const QueueSheet = ({
   const isShuffle = usePlayerStore((s) => s.isShuffle);
   const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
   const reorderQueue = usePlayerStore((s) => s.reorderQueue);
-  const playNext = usePlayerStore((s) => s.playNext);
-  const addToQueue = usePlayerStore((s) => s.addToQueue);
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
   const isReordering = usePlayerStore((s) => s.isReordering);
 
@@ -266,23 +265,30 @@ export const QueueSheet = ({
     }
   }, [isVisible, queue.length]);
 
-  // Action sheet state
-  const [actionTrack, setActionTrack] = useState<PlayerTrack | null>(null);
-  const [actionIndex, setActionIndex] = useState<number>(-1);
+  const queueSurfaceRef = useRef<View>(null);
+  const [menu, setMenu] = useState<{ track: PlayerTrack; index: number; anchor: QueueMenuAnchor } | null>(null);
   const [addToPlaylistTrack, setAddToPlaylistTrack] = useState<PlayerTrack | null>(null);
   const reduceMotion = useReducedMotionPreference();
+
+  useEffect(() => {
+    if (!isVisible) {
+      setMenu(null);
+      setAddToPlaylistTrack(null);
+    }
+  }, [isVisible]);
 
   // Sheet gesture-dismiss
   const handleY = useSharedValue(0);
   const sheetAnim = useSharedValue(SHEET_H);
 
   useEffect(() => {
+    if (isVisible) handleY.value = 0;
     if (reduceMotion) {
       sheetAnim.value = withTiming(isVisible ? 0 : SHEET_H, { duration: 150 });
       return;
     }
     sheetAnim.value = withSpring(isVisible ? 0 : SHEET_H, SPR_SHEET);
-  }, [isVisible, sheetAnim, reduceMotion]);
+  }, [isVisible, sheetAnim, handleY, reduceMotion]);
 
   const sheetStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: sheetAnim.value + Math.max(0, handleY.value) }],
@@ -312,12 +318,12 @@ export const QueueSheet = ({
       ) {
         if (translationY > 90 || velocityY > 600) {
           if (reduceMotion) {
-            handleY.value = withTiming(SHEET_H, { duration: 140 }, () => {
-              onClose();
+            handleY.value = withTiming(SHEET_H, { duration: 140 }, (finished) => {
+              if (finished) runOnJS(onClose)();
             });
           } else {
-            handleY.value = withSpring(SHEET_H, { ...SPR_SHEET, velocity: velocityY }, () => {
-              onClose();
+            handleY.value = withSpring(SHEET_H, { ...SPR_SHEET, velocity: velocityY }, (finished) => {
+              if (finished) runOnJS(onClose)();
             });
           }
         } else {
@@ -355,21 +361,35 @@ export const QueueSheet = ({
   );
 
   const handleMenuPress = useCallback(
-    (track: PlayerTrack, index: number) => {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      setActionTrack(track);
-      setActionIndex(index);
+    (track: PlayerTrack, index: number, button: View) => {
+      const surface = queueSurfaceRef.current;
+      if (!surface || index < 0) return;
+      button.measureLayout(surface, (x, y, width, height) => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        setMenu({ track, index, anchor: { x, y, width, height } });
+      }, () => {});
     },
     [],
   );
 
   const handleRemove = useCallback(
-    (index: number) => {
+    () => {
+      if (!menu) return;
+      const state = usePlayerStore.getState();
+      if (state.queue[menu.index] !== menu.track || menu.index === state.currentIndex) return;
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-      removeFromQueue(index);
+      removeFromQueue(menu.index);
     },
-    [removeFromQueue],
+    [menu, removeFromQueue],
   );
+
+  const handlePlayNext = useCallback(() => {
+    if (!menu) return;
+    const state = usePlayerStore.getState();
+    if (state.queue[menu.index] !== menu.track || menu.index === state.currentIndex) return;
+    const targetIndex = state.currentIndex + (menu.index > state.currentIndex ? 1 : 0);
+    state.reorderQueue(menu.index, Math.max(0, targetIndex));
+  }, [menu]);
 
   const renderItem = useCallback(
     ({ item, getIndex, drag, isActive }: RenderItemParams<PlayerTrack>) => {
@@ -379,21 +399,15 @@ export const QueueSheet = ({
       return (
         <ScaleDecorator>
           <ShadowDecorator>
-            <TouchableOpacity
-              onLongPress={drag}
-              disabled={isActive}
-              activeOpacity={1}
-            >
               <QueueRow
                 item={item}
                 accentColor={accentColor}
                 isPlaying={isPlaying}
                 isActive={isActive}
                 onPress={() => handleTrackPress(itemIndex)}
-                onMenuPress={() => handleMenuPress(item, itemIndex)}
+                onMenuPress={(button) => handleMenuPress(item, itemIndex, button)}
                 onDrag={drag}
               />
-            </TouchableOpacity>
           </ShadowDecorator>
         </ScaleDecorator>
       );
@@ -404,6 +418,8 @@ export const QueueSheet = ({
 
   return (
     <View
+      ref={queueSurfaceRef}
+      collapsable={false}
       style={[StyleSheet.absoluteFill, { zIndex: 1000 }]}
       pointerEvents={isVisible ? "auto" : "none"}
     >
@@ -506,19 +522,16 @@ export const QueueSheet = ({
         </View>
       </Animated.View>
 
-      <QueueActionSheet
-        visible={actionTrack !== null}
-        track={actionTrack}
-        onClose={() => {
-          setActionTrack(null);
-          setActionIndex(-1);
-        }}
-        onPlayNext={playNext}
-        onAddToQueue={addToQueue}
-        onRemove={handleRemove}
-        onAddToPlaylist={(track) => setAddToPlaylistTrack(track)}
-        trackIndex={actionIndex}
-      />
+      {isVisible && menu && queue[menu.index] === menu.track && (
+        <QueueActionSheet
+          anchor={menu.anchor}
+          track={menu.track}
+          onClose={() => setMenu(null)}
+          onPlayNext={menu.index !== currentIndex && menu.index !== currentIndex + 1 ? handlePlayNext : undefined}
+          onRemove={menu.index !== currentIndex ? handleRemove : undefined}
+          onAddToPlaylist={() => setAddToPlaylistTrack(menu.track)}
+        />
+      )}
       <AddToPlaylistSheet
         visible={addToPlaylistTrack !== null}
         track={addToPlaylistTrack}
@@ -534,7 +547,7 @@ interface QueueRowProps {
   isPlaying: boolean;
   isActive: boolean;
   onPress: () => void;
-  onMenuPress: () => void;
+  onMenuPress: (button: View) => void;
   onDrag: () => void;
 }
 
@@ -548,6 +561,7 @@ const QueueRow = React.memo(
     onMenuPress,
     onDrag,
   }: QueueRowProps) => {
+    const menuButtonRef = useRef<View>(null);
     const durationSec = typeof item.duration === 'number'
       ? (item.duration > 1000 ? Math.floor(item.duration / 1000) : item.duration)
       : (item as any).durationMs 
@@ -600,6 +614,8 @@ const QueueRow = React.memo(
               <TouchableOpacity
                 style={s.rowPressable}
                 onPress={onPress}
+                onLongPress={onDrag}
+                disabled={isActive}
                 activeOpacity={0.7}
               >
                 <View style={s.artWrap}>
@@ -642,21 +658,27 @@ const QueueRow = React.memo(
                   </Text>
                 </View>
 
+              </TouchableOpacity>
                 <View style={s.rowRight}>
                   {!isPlaying && <Text style={s.duration}>{durationText}</Text>}
+                  <View ref={menuButtonRef} collapsable={false}>
                   <TouchableOpacity
-                    onPress={onMenuPress}
-                    hitSlop={{ top: 12, bottom: 12, left: 12, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Options for ${item.title}`}
+                    onPress={() => {
+                      if (menuButtonRef.current) onMenuPress(menuButtonRef.current);
+                    }}
+                    disabled={isActive}
                     style={s.menuBtn}
                   >
                     <Ionicons
                       name="ellipsis-horizontal"
                       size={18}
-                      color="rgba(255,255,255,0.3)"
+                      color="rgba(255,255,255,0.72)"
                     />
                   </TouchableOpacity>
+                  </View>
                 </View>
-              </TouchableOpacity>
             </View>
           </Glass>
         </Animated.View>
@@ -858,6 +880,7 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+    paddingRight: 4,
   },
   duration: {
     fontSize: 12,
@@ -867,7 +890,8 @@ const s = StyleSheet.create({
   },
   menuBtn: {
     padding: 8,
-    minWidth: 36,
+    minWidth: 44,
+    minHeight: 44,
     justifyContent: "center",
     alignItems: "center",
   },

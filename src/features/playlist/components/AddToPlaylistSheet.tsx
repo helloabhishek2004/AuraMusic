@@ -133,7 +133,7 @@ const AddToPlaylistSheet = React.memo(
     if (!visible) return null;
 
     return (
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
         {/* Backdrop */}
         <Animated.View
           entering={FadeIn.duration(220)}

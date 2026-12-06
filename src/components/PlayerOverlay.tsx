@@ -530,21 +530,13 @@ const LyricsSurface = memo(({
     return lyricsData;
   }, [lyricsData, currentTrack?.id]);
 
-  const handleRetryFetch = useCallback(() => {
-    if (currentTrack) {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      usePlayerStore.getState().fetchLyrics(currentTrack);
-    }
-  }, [currentTrack]);
-
   useEffect(() => {
-    if (visible && currentTrack) {
-      const isMissingForCurrent = !lyricsData || (lyricsData.trackId && lyricsData.trackId !== currentTrack.id);
-      if (isMissingForCurrent && !isLoading) {
-        usePlayerStore.getState().fetchLyrics(currentTrack);
-      }
+    const state = usePlayerStore.getState();
+    const track = state.currentTrack;
+    if (visible && track && !state.isLyricsLoading && state.lyrics?.trackId !== track.id) {
+      void state.fetchLyrics(track);
     }
-  }, [visible, currentTrack?.id, lyricsData, isLoading]);
+  }, [visible, currentTrack?.id]);
 
   const lyrics: LyricLineType[] = useMemo(() => activeLyrics?.lyrics || [], [activeLyrics]);
   const isSynced = useMemo(() => activeLyrics?.synced ?? false, [activeLyrics]);
@@ -594,7 +586,7 @@ const LyricsSurface = memo(({
   useAnimatedReaction(() => ({ idx: activeLineIndex.value, scroll: isLyricsUserScrolling.value, canSync: visible }), (cur, prev) => {
     "worklet";
     if (!cur.canSync || cur.scroll || cur.idx < 0) return;
-    if (prev && cur.idx === prev.idx) return;
+    if (prev && cur.idx === prev.idx && !prev.scroll) return;
     runOnJS(scrollToLyric)(cur.idx);
   });
 
@@ -616,15 +608,31 @@ const LyricsSurface = memo(({
 
   const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelResume = useCallback(() => { if (resumeTimer.current) { clearTimeout(resumeTimer.current); resumeTimer.current = null; } }, []);
+  useEffect(() => {
+    isLyricsUserScrolling.value = false;
+    setShowPaused(false);
+    return cancelResume;
+  }, [visible, currentTrack?.id, cancelResume, isLyricsUserScrolling]);
+
   const scheduleResume = useCallback(() => {
     cancelResume();
-    resumeTimer.current = setTimeout(() => { isLyricsUserScrolling.value = false; setShowPaused(false); }, 2000);
-  }, [cancelResume]);
+    resumeTimer.current = setTimeout(() => {
+      resumeTimer.current = null;
+      isLyricsUserScrolling.value = false;
+      setShowPaused(false);
+    }, 2000);
+  }, [cancelResume, isLyricsUserScrolling]);
 
   const scrollHandler = useAnimatedScrollHandler({
-    onBeginDrag: () => { "worklet"; isLyricsUserScrolling.value = true; runOnJS(cancelResume)(); runOnJS(setShowPaused)(true); },
-    onEndDrag: () => { "worklet"; runOnJS(scheduleResume)(); },
-    onMomentumEnd: () => { "worklet"; runOnJS(scheduleResume)(); },
+    onBeginDrag: () => {
+      "worklet";
+      if (!isSynced) return;
+      isLyricsUserScrolling.value = true;
+      runOnJS(cancelResume)();
+      runOnJS(setShowPaused)(true);
+    },
+    onEndDrag: () => { "worklet"; if (isLyricsUserScrolling.value) runOnJS(scheduleResume)(); },
+    onMomentumEnd: () => { "worklet"; if (isLyricsUserScrolling.value) runOnJS(scheduleResume)(); },
   });
 
   const renderItem = useCallback<ListRenderItem<LyricLineType>>(({ item, index }) => (
@@ -679,14 +687,7 @@ const LyricsSurface = memo(({
             </View>
           </View>
 
-          <TouchableOpacity 
-            onPress={handleRetryFetch}
-            activeOpacity={0.7}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            style={st.lyricsCloseBtn}
-          >
-            <Ionicons name="refresh-outline" size={20} color="rgba(255,255,255,0.65)" />
-          </TouchableOpacity>
+          <View style={st.lyricsHeaderSpacer} pointerEvents="none" />
         </View>
 
         <PausedPill visible={showPaused} accent={accentColor} />
@@ -703,16 +704,8 @@ const LyricsSurface = memo(({
             </View>
             <Text style={{ color: "#FFF", fontWeight: "700", fontSize: 17, textAlign: "center" }}>No lyrics available</Text>
             <Text style={{ color: "rgba(255,255,255,0.5)", fontWeight: "400", fontSize: 13, textAlign: "center", lineHeight: 18 }}>
-              We couldn't find synchronized lyrics for this track yet.
+              Lyrics couldn't be found for this track.
             </Text>
-            <TouchableOpacity 
-              onPress={handleRetryFetch}
-              activeOpacity={0.8}
-              style={[st.lyricsRetryBtn, { borderColor: h2r(accentColor, 0.4), backgroundColor: h2r(accentColor, 0.12) }]}
-            >
-              <Ionicons name="refresh" size={16} color={accentColor} />
-              <Text style={{ color: accentColor, fontWeight: "700", fontSize: 13 }}>Search Again</Text>
-            </TouchableOpacity>
           </View>
         ) : (
           <AnimatedFlashList
@@ -1141,7 +1134,7 @@ function PlayerOverlay({ expandProgress }: PlayerOverlayProps) {
       swipePendingResetRef.current = true;
       triggerSwipeResetFallback();
     }
-    PlaybackService.skipToNext();
+    void usePlayerStore.getState().next();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   };
 
@@ -1954,6 +1947,7 @@ const st = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  lyricsHeaderSpacer: { width: 38 },
   lyricsHeaderTitleWrap: {
     flex: 1,
     alignItems: "center",
@@ -2001,15 +1995,6 @@ const st = StyleSheet.create({
     justifyContent: "center",
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.08)",
-  },
-  lyricsRetryBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 18,
-    borderWidth: 1,
   },
   menuModal: { width: "84%", maxWidth: 340, borderRadius: 24, overflow: "hidden", borderWidth: 0.75, borderColor: "rgba(255,255,255,0.2)" },
   menuSheet: { position: "absolute", bottom: 0, left: 0, right: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: "hidden", borderWidth: 0.75, borderTopColor: "rgba(255,255,255,0.22)", borderLeftColor: "rgba(255,255,255,0.08)", borderRightColor: "rgba(255,255,255,0.08)" },

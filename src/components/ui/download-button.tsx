@@ -15,6 +15,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useDownloadStore } from '@/src/features/download/store/download.store';
 import { DownloadManager } from '@/src/features/download/services/download.manager';
+import { isDeviceLocalTrack } from '@/src/features/player/utils/track-identity';
 import { palette } from '@/src/design/tokens';
 import { PlayerTrack } from '@/src/features/player/types/player';
 
@@ -33,8 +34,10 @@ export const DownloadButton = memo(({ track, size = 24, color = palette.ink, sty
   const taskStatus = useDownloadStore(useCallback(s => s.activeTasks[trackId]?.status, [trackId]));
   const rawProgress = useDownloadStore(useCallback(s => s.activeTasks[trackId]?.progress ?? 0, [trackId]));
   const addDownload = useDownloadStore(s => s.addDownload);
+  const resumeDownload = useDownloadStore(s => s.resumeDownload);
 
   const downloading = taskStatus === 'downloading' || taskStatus === 'queued' || taskStatus === 'preparing';
+  const verifying = taskStatus === 'verifying';
 
   // Normalize progress to [0, 1]
   const progressRatio = rawProgress > 1 ? Math.min(1, rawProgress / 100) : Math.max(0, Math.min(1, rawProgress));
@@ -127,13 +130,15 @@ export const DownloadButton = memo(({ track, size = 24, color = palette.ink, sty
     if (downloaded) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       DownloadManager.removeDownload(track.id);
+    } else if (taskStatus === 'paused') {
+      resumeDownload(track.id);
     } else if (downloading) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       DownloadManager.cancelDownload(track.id);
     } else {
       addDownload(track);
     }
-  }, [downloaded, downloading, track, addDownload, pressScale]);
+  }, [downloaded, downloading, taskStatus, track, addDownload, resumeDownload, pressScale]);
 
   const handleLongPress = useCallback(() => {
     if (downloaded) {
@@ -177,7 +182,7 @@ export const DownloadButton = memo(({ track, size = 24, color = palette.ink, sty
       );
     }
 
-    if (downloading) {
+    if (downloading || verifying) {
       return (
         <View style={[styles.slot, { width: size, height: size }]}>
           <Animated.View style={[StyleSheet.absoluteFill, spinnerRotateStyle]}>
@@ -218,6 +223,8 @@ export const DownloadButton = memo(({ track, size = 24, color = palette.ink, sty
     );
   };
 
+  if (isDeviceLocalTrack(track)) return null;
+
   return (
     <TouchableOpacity
       onPress={handlePress}
@@ -226,9 +233,14 @@ export const DownloadButton = memo(({ track, size = 24, color = palette.ink, sty
       activeOpacity={0.7}
       style={style}
       accessibilityRole="button"
+      disabled={verifying}
       accessibilityLabel={
         downloaded
           ? `Downloaded: ${track.title}`
+          : verifying
+          ? `Finishing download for ${track.title}`
+          : taskStatus === 'paused'
+          ? `Resume download for ${track.title}`
           : downloading
           ? `Downloading ${track.title}: ${Math.round(progressRatio * 100)}%`
           : `Download ${track.title}`

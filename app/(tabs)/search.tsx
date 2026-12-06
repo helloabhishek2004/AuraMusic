@@ -27,6 +27,7 @@ import { usePlayerStore } from "@/src/features/player/store/player.store";
 import { useRecentSearchStore } from "@/src/features/search/store/recent-search.store";
 import { RecentSearchItem } from "@/src/features/search/types/recent-search";
 import { useSearch } from "@/src/hooks/use-search";
+import { formatDuration, getTrackDurationSeconds } from "@/src/utils/time";
 import { useMusicNavigation } from "@/src/navigation/music-navigation";
 import { useBackHandler, BackPriority } from "@/src/navigation/back";
 import { MusicTrack } from "@/src/types/music";
@@ -394,6 +395,7 @@ const SongRow = ({
 }: any) => {
   const p = usePress();
   const displayArtist = song.artist || song.artistName || song.subtitle || "Unknown Artist";
+  const duration = getTrackDurationSeconds(song);
   const songData = useMemo(() => ({
     ...song,
     artist: displayArtist,
@@ -455,7 +457,7 @@ const SongRow = ({
           </View>
 
           {/* Duration */}
-          <Text style={s.songTime}>{song.time || song.duration || ""}</Text>
+          {duration !== undefined && <Text style={s.songTime}>{formatDuration(duration)}</Text>}
 
           {/* Heart */}
           <Animated.View style={{ transform: [{ scale: h.sc }] }}>
@@ -481,7 +483,10 @@ const SongRow = ({
               artist: displayArtist,
               art: songData.art,
               url: song.url || "",
-              duration: 0,
+              duration,
+              album: song.album,
+              artistId: song.artistId,
+              albumId: song.albumId,
             }}
             size={18}
             color="rgba(255,255,255,0.25)"
@@ -847,6 +852,7 @@ const TopResultCard = ({
     album: item?.albumName || item?.album || '',
     albumName: item?.albumName,
     albumId: item?.albumId,
+    duration: getTrackDurationSeconds(item ?? {}),
     art: item?.thumbnail || item?.art || ''
   }), [item, displayArtist]);
 
@@ -1061,7 +1067,7 @@ const TopResultCard = ({
                       artist: songData.artist,
                       art: songData.art,
                       url: "",
-                      duration: 0,
+                      duration: songData.duration,
                     }}
                     size={20}
                     color={C.text}
@@ -1532,11 +1538,7 @@ export default function SearchScreen() {
       const displayAlbumId = track.albumId || track.albumBrowseId || "";
       const displayArtistId = track.artistId || track.channelId || "";
       const displayArt = track.art || track.thumbnail || track.artworkUrl || "";
-      const durationSec = typeof track.duration === 'number' 
-        ? track.duration 
-        : track.durationMs 
-        ? Math.floor(track.durationMs / 1000) 
-        : 240;
+      const durationSec = getTrackDurationSeconds(track);
 
       return {
         id: track.id || track.videoId,
@@ -1631,7 +1633,7 @@ export default function SearchScreen() {
         albumId: displayAlbumId,
         art: displayArt,
         thumbnail: displayArt,
-        duration: song.duration,
+        duration: getTrackDurationSeconds(song),
       } as any);
 
       if (playedQueue) {
@@ -1963,7 +1965,9 @@ export default function SearchScreen() {
                 album: item.song.albumName || item.song.album || "",
                 albumName: item.song.albumName,
                 albumId: item.song.albumId,
-                time: item.song.duration || "",
+                duration: item.song.duration,
+                durationMs: item.song.durationMs,
+                subtitle: item.song.subtitle,
                 art: item.song.thumbnail || item.song.art || item.song.artworkUrl || "",
                 thumbnail: item.song.thumbnail || item.song.art || item.song.artworkUrl || "",
               }}

@@ -545,7 +545,7 @@ export const ConnectedPlaylistView = memo(function ConnectedPlaylistView({
     const isAllDownloaded = resolvedTracks.every((t) => !!downloadedTracks[t.id]);
     if (isAllDownloaded) return 'updated';
     const isAnyDownloading = resolvedTracks.some(
-      (t) => !!activeTasks[t.id] && activeTasks[t.id].status !== 'failed'
+      (t) => !!activeTasks[t.id] && !['failed', 'paused'].includes(activeTasks[t.id].status)
     );
     if (isAnyDownloading) return 'downloading';
     return 'none';
@@ -757,11 +757,15 @@ export const ConnectedPlaylistView = memo(function ConnectedPlaylistView({
   // Individual Track Download Handler
   const handleTrackDownload = useCallback((track: PlayerTrack) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    const { enqueueDownload, downloadedTracks: dlMap, activeTasks: taskMap } =
+    const { enqueueDownload, resumeDownload, downloadedTracks: dlMap, activeTasks: taskMap } =
       useDownloadStore.getState();
 
     if (dlMap[track.id]) {
       Alert.alert(track.title, 'This track is already downloaded and available offline.');
+      return;
+    }
+    if (taskMap[track.id]?.status === 'paused') {
+      resumeDownload(track.id);
       return;
     }
     if (taskMap[track.id] && taskMap[track.id].status !== 'failed') {
@@ -781,7 +785,7 @@ export const ConnectedPlaylistView = memo(function ConnectedPlaylistView({
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
-    const { enqueueDownload, downloadedTracks: dlMap } = useDownloadStore.getState();
+    const { enqueueDownloads, resumeDownload, downloadedTracks: dlMap, activeTasks: tasks } = useDownloadStore.getState();
     const unDownloaded = resolvedTracks.filter((t: PlayerTrack) => !dlMap[t.id]);
 
     if (unDownloaded.length === 0) {
@@ -789,9 +793,10 @@ export const ConnectedPlaylistView = memo(function ConnectedPlaylistView({
       return;
     }
 
-    unDownloaded.forEach((track: PlayerTrack) => {
-      enqueueDownload(track, 'NORMAL');
+    unDownloaded.forEach(track => {
+      if (tasks[track.id]?.status === 'paused') resumeDownload(track.id);
     });
+    enqueueDownloads(unDownloaded, 'NORMAL');
   }, [resolvedTracks, playlist.title]);
 
   const renderTrackItem = useCallback(

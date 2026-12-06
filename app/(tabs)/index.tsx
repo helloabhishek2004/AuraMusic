@@ -61,7 +61,7 @@ import { LiquidGlass } from '@/src/components/ui/liquid-glass';
 import { PressScale } from '@/src/components/ui/press-scale';
 import { DownloadButton } from '@/src/components/ui/download-button';
 import { AuraArtwork } from '@/src/components/ui/aura-artwork';
-import { getCanonicalTrackId, getArtworkUrl } from '@/src/features/player/utils/track-identity';
+import { getCanonicalTrackId, getArtworkUrl, isDeviceLocalTrack } from '@/src/features/player/utils/track-identity';
 import { resolveArtwork, getDeterministicGradient } from '@/src/features/player/utils/artwork-resolver';
 import { filterCollectionTracks } from "@/src/features/recommendations/services/live-collection.service";
 import { isMusicOnlyCandidate, isStaticDefaultArtwork } from '@/src/features/recommendations/utils/music-only-filter';
@@ -938,165 +938,80 @@ const hexToRgba = (hex: string, alpha: number) => {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 };
 
-const TopTrackCard = React.memo(({ track, index, onPress, onLongPress }: any) => {
+const TOP_TRACK_WIDTH = Math.min(SW * 0.82, 340);
+const TOP_TRACK_GAP = 14;
+
+type TopTrack = PlayerTrack & { playCount?: number };
+
+const TopTrackCard = memo(({ track, index, onPress, onMore }: {
+  track: TopTrack;
+  index: number;
+  onPress: () => void;
+  onMore: () => void;
+}) => {
   const toggleLike = useLikesStore(s => s.toggleLike);
-  const isFavorite = useLikesStore(s => !!(track.id && s.likedTrackIds[track.id]));
+  const liked = useLikesStore(s => !!s.likedTrackIds[track.id]);
+  const trackId = getCanonicalTrackId(track);
+  const isCurrent = usePlayerStore(s => !!s.currentTrack && getCanonicalTrackId(s.currentTrack) === trackId);
+  const isPlaying = usePlayerStore(s => isCurrent && s.isPlaying);
+  const playCount = track.playCount ?? 0;
+  const status = isPlaying ? 'Playing now' : playCount > 0 ? `${playCount} ${playCount === 1 ? 'play' : 'plays'}` : null;
 
-  const candidateCanonical = getCanonicalTrackId({ id: track.id, title: track.title, artist: track.artist });
-  const isCurrentTrack = usePlayerStore(s => !!(s.currentTrack && getCanonicalTrackId(s.currentTrack) === candidateCanonical));
-  const isPlaying = usePlayerStore(s => s.isPlaying && isCurrentTrack);
-
-  const colors = getDeterministicGradient(track.title || 'Aura');
-  const rank = index + 1;
-
-  // iOS-style rank accents
-  const isGold = rank === 1;
-  const isSilver = rank === 2;
-  const isBronze = rank === 3;
-  const rankBadgeColor = isGold ? '#FFD700' : isSilver ? '#E0E0E0' : isBronze ? '#CD7F32' : 'rgba(255,255,255,0.45)';
-  const rankBadgeBg = isGold ? 'rgba(255, 215, 0, 0.15)' : isSilver ? 'rgba(224, 224, 224, 0.12)' : isBronze ? 'rgba(205, 127, 50, 0.12)' : 'rgba(255,255,255,0.06)';
-
-  // Formulate significance pill
-  const durationHours = track.totalListenMs ? (track.totalListenMs / (1000 * 60 * 60)).toFixed(1) : null;
-  const playCount = track.playCount || 0;
-
-  let metricText = '';
-  if (isPlaying) {
-    metricText = 'Playing now';
-  } else if (playCount > 0) {
-    metricText = `${playCount} plays`;
-  } else if (durationHours && parseFloat(durationHours) > 0.1) {
-    metricText = `${durationHours}h listen`;
-  } else if (isFavorite) {
-    metricText = 'Favorite';
-  } else {
-    metricText = 'Top Chart';
-  }
-
-  const handleCardPress = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (isCurrentTrack) {
-      if (isPlaying) {
-        usePlayerStore.getState().pause();
-      } else {
-        usePlayerStore.getState().play();
-      }
-    } else {
+  const togglePlayback = () => {
+    if (!isCurrent) {
       onPress();
+      return;
     }
+    const player = usePlayerStore.getState();
+    if (isPlaying) player.pause();
+    else player.play();
   };
 
   return (
-    <PressScale
-      onPress={handleCardPress}
-      onLongPress={onLongPress}
-      scaleTo={0.97}
-      haptic={Haptics.ImpactFeedbackStyle.Medium}
-      wrapperStyle={s.iosTopTrackCardContainer}
-    >
-      <LiquidGlass
-        borderRadius={22}
-        intensity={45}
-        accentColor={colors[0]}
-        accentOpacity={0.08}
-        gradient
-        style={s.iosTopTrackCardGlass}
+    <View style={s.topTrackCard}>
+      <PressScale
+        onPress={togglePlayback}
+        onLongPress={onMore}
+        scaleTo={0.98}
+        haptic={Haptics.ImpactFeedbackStyle.Light}
+        accessibilityRole="button"
+        accessibilityLabel={`${isPlaying ? 'Pause' : 'Play'} ${track.title}`}
       >
-        <View style={s.iosTopTrackCardInner}>
-          {/* Left: Artwork Stage with iOS Floating Rank Corner Badge */}
-          <View style={s.iosTopTrackArtworkWrapper}>
-            <View style={[s.iosTopTrackArtworkContainer, { shadowColor: colors[0] }]}>
-              <AuraArtwork 
-                source={resolveArtwork(track, 'card')} 
-                entityName={track.title}
-                entityType="song"
-                style={s.iosTopTrackArtwork} 
-                contentFit="cover" 
-                transition={200}
-                cachePolicy="memory-disk"
-                borderRadius={16}
-                fallbackIcon="musical-note-outline"
-              />
-            </View>
-            {/* iOS Floating Rank Corner Badge */}
-            <View style={[s.iosTopTrackRankPill, { backgroundColor: rankBadgeBg, borderColor: hexToRgba(rankBadgeColor, 0.3) }]}>
-              <Text style={[s.iosTopTrackRankText, { color: rankBadgeColor }]}>
-                {rank}
-              </Text>
-            </View>
-          </View>
-
-          {/* Center: Track Typography & Hierarchy */}
-          <View style={s.iosTopTrackInfo}>
-            <Text style={s.iosTopTrackTitle} numberOfLines={1}>
-              {track.title}
-            </Text>
-            <Text style={s.iosTopTrackArtist} numberOfLines={1}>
-              {track.artist}
-            </Text>
-            
-            {/* iOS Micro Metric Badge Row */}
-            <View style={s.iosTopTrackMetaRow}>
-              <View style={s.iosTopTrackMetricBadge}>
-                <Ionicons 
-                  name={isGold ? "trophy" : isSilver || isBronze ? "medal" : "flame"} 
-                  size={10} 
-                  color={rankBadgeColor} 
-                />
-                <Text style={s.iosTopTrackMetricText}>{metricText}</Text>
-              </View>
-              {track.album ? (
-                <Text style={s.iosTopTrackAlbumText} numberOfLines={1}>
-                  • {track.album}
-                </Text>
-              ) : null}
-            </View>
-          </View>
-
-          {/* Right: iOS Action Controls */}
-          <View style={s.iosTopTrackActions}>
-            <TouchableOpacity
-              onPress={(e) => {
-                e.stopPropagation();
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                toggleLike({ ...track, art: track.art });
-              }}
-              activeOpacity={0.6}
-              hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
-              style={s.iosTopTrackHeartBtn}
-            >
-              <Ionicons
-                name={isFavorite ? "heart" : "heart-outline"}
-                size={19}
-                color={isFavorite ? P.primary : "rgba(255,255,255,0.35)"}
-              />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={(e) => {
-                e.stopPropagation();
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                if (onLongPress) onLongPress();
-              }}
-              activeOpacity={0.6}
-              hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
-              style={s.iosTopTrackMoreBtn}
-            >
-              <Ionicons
-                name="ellipsis-horizontal"
-                size={16}
-                color="rgba(255,255,255,0.45)"
-              />
-            </TouchableOpacity>
+        <View style={s.topTrackArtworkStage}>
+          <AuraArtwork
+            source={resolveArtwork(track, 'card')}
+            entityName={track.title}
+            entityType="song"
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            transition={180}
+            cachePolicy="memory-disk"
+          />
+          <LinearGradient pointerEvents="none" colors={['rgba(0,0,0,0.60)', 'transparent', 'rgba(0,0,0,0.54)']} style={StyleSheet.absoluteFill} />
+          <Text style={s.topTrackRank} accessibilityLabel={`Rank ${index + 1}`}>{String(index + 1).padStart(2, '0')}</Text>
+          <View style={s.topTrackPlay}>
+            <Ionicons name={isPlaying ? 'pause' : 'play'} size={21} color="#17151B" />
           </View>
         </View>
-      </LiquidGlass>
-    </PressScale>
+      </PressScale>
+      <View style={s.topTrackDetails}>
+        <View style={s.topTrackInfo}>
+          <Text style={s.topTrackTitle} numberOfLines={1}>{track.title}</Text>
+          <Text style={s.topTrackArtist} numberOfLines={1}>{track.artist}</Text>
+          {status && <Text style={s.topTrackStatus} numberOfLines={1}>{status}</Text>}
+        </View>
+        <PressScale onPress={() => toggleLike(track)} accessibilityRole="button" accessibilityLabel={liked ? 'Unlike' : 'Like'} style={s.topTrackAction}>
+          <Ionicons name={liked ? 'heart' : 'heart-outline'} size={20} color={liked ? '#E7BAD0' : '#DFD9E2'} />
+        </PressScale>
+        <PressScale onPress={onMore} accessibilityRole="button" accessibilityLabel={`Options for ${track.title}`} style={s.topTrackAction}>
+          <Ionicons name="ellipsis-horizontal" size={20} color="#DFD9E2" />
+        </PressScale>
+      </View>
+    </View>
   );
 });
 
 const TopTracksSection = memo(({ data, handlePlay, handleLongPress }: any) => {
-  const columnWidth = SW * 0.82;
   const topTracksLimit = useMemo(() => {
     return (data || []).slice(0, 12);
   }, [data]);
@@ -1107,12 +1022,12 @@ const TopTracksSection = memo(({ data, handlePlay, handleLongPress }: any) => {
     <View style={s.section}>
       <SectionHeader 
         title="Top Tracks" 
-        subtitle="Your most played songs based on listening habits" 
+        subtitle="Your most played songs"
       />
       <LazyFlashList delay={200}>
         <FlashList
           // @ts-ignore
-          estimatedItemSize={columnWidth}
+          estimatedItemSize={TOP_TRACK_WIDTH}
           horizontal
           data={topTracksLimit}
           renderItem={({ item: track, index }: any) => (
@@ -1120,12 +1035,12 @@ const TopTracksSection = memo(({ data, handlePlay, handleLongPress }: any) => {
               track={track}
               index={index}
               onPress={() => handlePlay(track)}
-              onLongPress={() => handleLongPress(track)}
+              onMore={() => handleLongPress(track)}
             />
           )}
           keyExtractor={(track: any) => track.id}
           contentContainerStyle={s.hzScrollContent}
-          snapToInterval={columnWidth + 14}
+          snapToInterval={TOP_TRACK_WIDTH + TOP_TRACK_GAP}
           {...ScrollPhysics.SNAPPY}
         />
       </LazyFlashList>
@@ -1145,12 +1060,14 @@ const TrackActionSheet = memo(({ visible, track, onClose }: { visible: boolean; 
   const downloadedTracks = useDownloadStore(s => s.downloadedTracks);
   const activeTasks = useDownloadStore(s => s.activeTasks);
   const addDownload = useDownloadStore(s => s.addDownload);
+  const resumeDownload = useDownloadStore(s => s.resumeDownload);
 
   if (!visible || !track) return null;
 
   const isDownloaded = !!downloadedTracks[track.id];
   const task = activeTasks[track.id];
-  const isDownloading = task?.status === 'downloading' || task?.status === 'queued';
+  const isDownloading = !!task && ['queued', 'preparing', 'downloading', 'verifying'].includes(task.status);
+  const isDownloadPaused = task?.status === 'paused';
 
   const handlePlayNext = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -1172,10 +1089,12 @@ const TrackActionSheet = memo(({ visible, track, onClose }: { visible: boolean; 
 
   const handleDownload = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (!isDownloaded && !isDownloading) {
-      addDownload(track);
-    } else if (isDownloaded) {
+    if (isDownloaded) {
       DownloadManager.removeDownload(track.id);
+    } else if (isDownloadPaused) {
+      resumeDownload(track.id);
+    } else if (!isDownloading) {
+      addDownload(track);
     }
     onClose();
   };
@@ -1300,7 +1219,7 @@ const TrackActionSheet = memo(({ visible, track, onClose }: { visible: boolean; 
               <Text style={s.actionSheetBtnText}>{isLiked ? 'Liked' : 'Like'}</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={s.actionSheetBtn} onPress={handleDownload} disabled={isDownloading}>
+            {!isDeviceLocalTrack(track) && <TouchableOpacity style={s.actionSheetBtn} onPress={handleDownload} disabled={isDownloading}>
               <View style={[s.actionSheetIconCircle, isDownloaded && { backgroundColor: 'rgba(255,107,128,0.15)' }]}>
                 <Ionicons 
                   name={isDownloaded ? "trash-outline" : (isDownloading ? "refresh-outline" : "cloud-download-outline")} 
@@ -1309,9 +1228,9 @@ const TrackActionSheet = memo(({ visible, track, onClose }: { visible: boolean; 
                 />
               </View>
               <Text style={s.actionSheetBtnText}>
-                {isDownloaded ? 'Remove' : (isDownloading ? 'Downloading' : 'Download')}
+                {isDownloaded ? 'Remove' : isDownloading ? 'Downloading' : isDownloadPaused ? 'Resume download' : 'Download'}
               </Text>
-            </TouchableOpacity>
+            </TouchableOpacity>}
           </View>
 
           <TouchableOpacity style={s.actionSheetCancelBtn} onPress={onClose}>
@@ -2753,213 +2672,33 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     paddingLeft: 8,
   },
-  topTrackCardOverride: {
-    marginHorizontal: 0,
-    width: '100%',
-  },
   sectionSubtitle: {
     fontSize: 13,
     color: P.inkMuted,
     marginTop: 4,
     fontWeight: '500',
   },
-  // ── iOS Top Track Card Styles ─────────────────────────────────────────────
-  iosTopTrackCardContainer: {
-    width: SW * 0.82,
-    height: 106,
-    marginRight: 14,
+  topTrackCard: {
+    width: TOP_TRACK_WIDTH,
+    marginRight: TOP_TRACK_GAP,
+    borderRadius: 20,
+    padding: 8,
+    backgroundColor: '#211E26',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.14)',
   },
-  iosTopTrackCardGlass: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-    overflow: 'hidden',
+  topTrackArtworkStage: { aspectRatio: 1.6, borderRadius: 14, overflow: 'hidden', backgroundColor: '#2B2630' },
+  topTrackRank: { position: 'absolute', top: 12, left: 14, color: '#FFF', fontSize: 16, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  topTrackPlay: {
+    position: 'absolute', right: 10, bottom: 10, width: 44, height: 44, borderRadius: 22,
+    backgroundColor: '#F4EFF5', alignItems: 'center', justifyContent: 'center',
   },
-  iosTopTrackCardInner: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  iosTopTrackArtworkWrapper: {
-    position: 'relative',
-    marginRight: 12,
-  },
-  iosTopTrackArtworkContainer: {
-    width: 68,
-    height: 68,
-    borderRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 8,
-  },
-  iosTopTrackArtwork: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 16,
-  },
-  iosTopTrackRankPill: {
-    position: 'absolute',
-    top: -4,
-    left: -4,
-    minWidth: 20,
-    height: 20,
-    borderRadius: 10,
-    paddingHorizontal: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 4,
-  },
-  iosTopTrackRankText: {
-    fontSize: 10.5,
-    fontWeight: '900',
-    letterSpacing: -0.2,
-  },
-  iosTopTrackInfo: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingRight: 6,
-  },
-  iosTopTrackTitle: {
-    fontSize: 15.5,
-    fontWeight: '800',
-    color: '#FFF',
-    letterSpacing: -0.3,
-    marginBottom: 2,
-  },
-  iosTopTrackArtist: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: 'rgba(255,255,255,0.65)',
-    marginBottom: 6,
-  },
-  iosTopTrackMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexWrap: 'nowrap',
-  },
-  iosTopTrackMetricBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 2.5,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderWidth: 0.5,
-    borderColor: 'rgba(255,255,255,0.12)',
-  },
-  iosTopTrackMetricText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: 'rgba(255,255,255,0.85)',
-    letterSpacing: 0.2,
-  },
-  iosTopTrackAlbumText: {
-    flex: 1,
-    fontSize: 11,
-    color: 'rgba(255,255,255,0.4)',
-    fontWeight: '500',
-  },
-  iosTopTrackActions: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    paddingLeft: 4,
-  },
-  iosTopTrackHeartBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iosTopTrackMoreBtn: {
-    width: 24,
-    height: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  // Legacy aliases
-  topTrackCardContainer: {
-    width: SW * 0.82,
-    height: 106,
-    marginRight: 14,
-  },
-  topTrackCardGlass: {
-    width: '100%',
-    height: '100%',
-  },
-  topTrackCardInner: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 14,
-  },
-  topTrackArtworkContainer: {
-    width: 68,
-    height: 68,
-    borderRadius: 16,
-    marginRight: 14,
-  },
-  topTrackArtwork: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 16,
-  },
-  topTrackInfo: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  topTrackTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#FFF',
-  },
-  topTrackArtist: {
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.7)',
-  },
-  topTrackAlbum: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.48)',
-  },
-  topTrackPillsRow: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  topTrackPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-  },
-  topTrackPillText: {
-    fontSize: 9.5,
-    fontWeight: '700',
-    color: 'rgba(255,255,255,0.6)',
-  },
-  topTrackRankBadge: {
-    alignItems: 'flex-end',
-  },
-  topTrackRankNumber: {
-    fontSize: 26,
-    fontWeight: '900',
-  },
-  topTrackRankSub: {
-    fontSize: 10,
-  },
+  topTrackDetails: { minHeight: 76, flexDirection: 'row', alignItems: 'center', paddingTop: 4 },
+  topTrackInfo: { flex: 1, gap: 3, paddingLeft: 6, paddingRight: 4, paddingVertical: 8 },
+  topTrackTitle: { color: '#FFF', fontSize: 16, fontWeight: '800' },
+  topTrackArtist: { color: '#D1C8D4', fontSize: 13 },
+  topTrackStatus: { color: '#C1AFC9', fontSize: 11, fontWeight: '600' },
+  topTrackAction: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   actionSheetContainer: {
     position: 'absolute',
     left: 14,

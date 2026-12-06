@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added Lyrics.ovh as a final plaintext provider and refreshed recommendations from live music charts.
 - Simplified playlist playback controls, artwork framing, and track cards. Added an occasional dismissible GitHub reminder.
 - Shipped a signed maintenance update so Local Library can scan and play audio with photo and video access disabled on Android 13 and later.
+- Added a track menu with queue actions, removed redundant lyric refresh controls, and fixed synced lyrics returning to the active line after a manual scroll.
+- Restored available durations in search, simplified playlist pages, redesigned Home’s Top Tracks cards, and fixed download retries and batch queuing.
 
 Android build code 7 follows the previously published 5.0.0 build. See the [upgrade instructions](RELEASE_NOTES.md#installing-41).
 

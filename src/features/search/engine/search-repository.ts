@@ -17,6 +17,8 @@ import { classifySearchIntent, refineIntentWithCandidates } from './search-inten
 import { deduplicateSearchResults } from './search-deduplicator';
 import { rankSearchResults, formatSearchSections, PersonalizationContext } from './search-ranker';
 import { useNetworkStore } from '../../network/store/network.store';
+import { getTrackDurationSeconds } from '../../../utils/time';
+import type { Playlist } from '../../playlist/types/playlist';
 
 interface CacheEntry {
   response: UnifiedSearchResponse;
@@ -102,7 +104,7 @@ export class SearchRepository {
                 title: d.title,
                 artistName: d.artist || 'Unknown Artist',
                 albumName: d.album || '',
-                durationMs: (d.duration || 0) * 1000,
+                durationMs: (getTrackDurationSeconds(d) ?? 0) * 1000,
                 thumbnail: d.artworkUrl || '',
                 isOfficial: true,
                 sourceRank: 1, // Highest local priority
@@ -118,8 +120,8 @@ export class SearchRepository {
     // 2. Room User Playlists & constituent tracks
     try {
       const { usePlaylistStore } = require('../../playlist/store/playlist.store');
-      const playlists = usePlaylistStore.getState().playlists || [];
-      for (const pl of playlists) {
+      const playlists: Record<string, Playlist> = usePlaylistStore.getState().playlists;
+      for (const pl of Object.values(playlists ?? {})) {
         // Playlist match
         if (pl.name?.toLowerCase().includes(normQ)) {
           if (!seenIds.has(pl.id)) {
@@ -128,10 +130,10 @@ export class SearchRepository {
               id: pl.id,
               type: 'PLAYLIST',
               title: pl.name,
-              artistName: `${pl.trackCount || pl.tracks?.length || 0} tracks`,
+              artistName: `${pl.trackIds.length} tracks`,
               albumName: '',
               durationMs: 0,
-              thumbnail: pl.customArtworkUri || '',
+              thumbnail: pl.coverArt || '',
               isOfficial: false,
               sourceRank: 2,
             });
@@ -139,8 +141,9 @@ export class SearchRepository {
         }
 
         // Search tracks inside playlist
-        if (Array.isArray(pl.tracks)) {
-          for (const t of pl.tracks) {
+        if (pl.trackSnapshots) {
+          for (const trackId of pl.trackIds) {
+            const t = pl.trackSnapshots[trackId];
             if (!t || !t.id) continue;
             const matchTitle = t.title?.toLowerCase().includes(normQ);
             const matchArtist = t.artist?.toLowerCase().includes(normQ);
@@ -153,7 +156,7 @@ export class SearchRepository {
                   title: t.title,
                   artistName: t.artist || 'Unknown Artist',
                   albumName: t.album || '',
-                  durationMs: (t.duration || 240) * 1000,
+                  durationMs: (getTrackDurationSeconds(t) ?? 0) * 1000,
                   thumbnail: t.art || '',
                   isOfficial: true,
                   sourceRank: 3,
@@ -185,7 +188,7 @@ export class SearchRepository {
               title: track.title,
               artistName: track.artist || 'Unknown Artist',
               albumName: track.album || '',
-              durationMs: (track.duration || 240) * 1000,
+              durationMs: (getTrackDurationSeconds(track) ?? 0) * 1000,
               thumbnail: track.art || track.artwork || '',
               isOfficial: true,
               sourceRank: 4,
@@ -214,7 +217,7 @@ export class SearchRepository {
               title: t.title || '',
               artistName: t.artist || 'Unknown Artist',
               albumName: t.album || '',
-              durationMs: (t.duration || 240) * 1000,
+              durationMs: (getTrackDurationSeconds(t) ?? 0) * 1000,
               thumbnail: t.art || '',
               isOfficial: true,
               sourceRank: 2,
@@ -311,9 +314,22 @@ export class SearchRepository {
 
     // 5. Merge Local + Remote: Local entities have higher priority in deduplication
     const combinedEntities = [...localEntities, ...remoteEntities];
+    const durationsById = new Map<string, number>();
+    for (const entity of combinedEntities) {
+      if (entity.type !== "SONG" && entity.type !== "VIDEO") continue;
+      const duration = getTrackDurationSeconds(entity);
+      if (duration && (!durationsById.has(entity.id) || entity.durationMs)) {
+        durationsById.set(entity.id, duration * 1000);
+      }
+    }
 
     // 6. Deduplicate
-    const deduplicated = deduplicateSearchResults(combinedEntities);
+    const deduplicated = deduplicateSearchResults(combinedEntities).map((entity) => {
+      const durationMs = durationsById.get(entity.id);
+      return durationMs && (entity.type === "SONG" || entity.type === "VIDEO")
+        ? { ...entity, durationMs }
+        : entity;
+    });
 
     // 6b. Candidate-Assisted Intent Upgrade (for 1- and 2-word artist/album queries)
     const refinedIntent = refineIntentWithCandidates(intent, deduplicated, trimmed);

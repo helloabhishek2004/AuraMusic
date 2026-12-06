@@ -10,10 +10,11 @@ const RETRY_DELAYS_MS = [0, 5000, 15000, 30000];
 const NON_TRANSIENT_ERROR_RE = /INVALID_ARGS|video unavailable|not playable|unsupported|404/i;
 
 export class DownloadQueueManager {
-  private static isInitialized = false;
+  private static initialization: Promise<void> | null = null;
   private static watchdogInterval: ReturnType<typeof setInterval> | null = null;
   private static processScheduled = false;
   private static isProcessing = false;
+  private static nativeSync: Promise<void> | null = null;
   private static pendingReprocess = false;
   private static retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private static offlineDeferredRetries = new Set<string>();
@@ -47,7 +48,7 @@ export class DownloadQueueManager {
     this.processScheduled = true;
     Promise.resolve().then(() => {
       this.processScheduled = false;
-      this.processQueue();
+      this.processQueue().catch((error) => console.warn("[DownloadQueueManager] Could not start the queue:", error));
     });
   }
 
@@ -77,10 +78,17 @@ export class DownloadQueueManager {
     return null;
   }
 
-  static async initialize() {
-    if (this.isInitialized) return;
-    this.isInitialized = true;
+  static initialize(): Promise<void> {
+    if (!this.initialization) {
+      this.initialization = this.initializeOnce().catch((error) => {
+        this.initialization = null;
+        throw error;
+      });
+    }
+    return this.initialization;
+  }
 
+  private static async initializeOnce() {
     await StorageService.initialize();
     await this.waitForStoreHydration();
 
@@ -396,7 +404,7 @@ export class DownloadQueueManager {
             activeTasks[item.trackId] = this.ensureTask(activeTasks[item.trackId], item, "paused", item.progress / 100, null);
           } else if (native.stateName === "FAILED") {
             updatedQueue.push(item);
-            if (item.status !== "failed" && item.status !== "paused") {
+            if (item.status === "preparing" || item.status === "downloading" || item.status === "verifying") {
               pendingFailures.push({ trackId: item.trackId, error: native.error || "Download failed" });
             }
           } else if (native.stateName === "REMOVING" || native.stateName === "REMOVED") {
@@ -584,6 +592,7 @@ export class DownloadQueueManager {
   }
 
   static async processQueue() {
+    await this.initialize();
     if (this.isProcessing) {
       this.pendingReprocess = true;
       return;
@@ -751,7 +760,16 @@ export class DownloadQueueManager {
     this.scheduleProcessQueue();
   }
 
-  static async syncFromNative() {
+  static syncFromNative(): Promise<void> {
+    if (!this.nativeSync) {
+      this.nativeSync = this.readNativeDownloads().finally(() => {
+        this.nativeSync = null;
+      });
+    }
+    return this.nativeSync;
+  }
+
+  private static async readNativeDownloads() {
     const { AuraDownload } = await import("@/src/services/native-core");
     if (!AuraDownload) return;
     try {

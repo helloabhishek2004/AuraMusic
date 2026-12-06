@@ -264,6 +264,21 @@ test.after(() => {
   DownloadQueueManager.stopWatchdog();
 });
 
+test('retrying a failed download from a track or collection replaces its stale queue entry', () => {
+  resetHarness();
+  useDownloadStore.setState({ isQueuePaused: true });
+  const track = { id: 'retry-track', title: 'Retry Track', artist: 'Artist', art: '', url: '', duration: 123 };
+  const initial = useDownloadStore.getState().enqueueDownload(track);
+  useDownloadStore.getState().updateStatus(track.id, 'failed', 'Previous failure');
+  const [retried] = useDownloadStore.getState().enqueueDownloads([track, track], 'HIGH');
+  const queue = useDownloadStore.getState().queue;
+  assert.equal(queue.length, 1);
+  assert.equal(retried.id, initial.id);
+  assert.equal(retried.status, 'queued');
+  assert.equal(retried.error, undefined);
+  assert.equal(useDownloadStore.getState().activeTasks[track.id].track.duration, 123);
+});
+
 test('500-item synthetic queue: O(N) enqueue, priority scheduling, bounded concurrency, and zero duplicate START loops', async () => {
   resetHarness();
 

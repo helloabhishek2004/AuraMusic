@@ -22,6 +22,10 @@ export class PlaybackService {
     // Native player is initialized automatically on the Kotlin side
   }
 
+  static getLocalTrackUri(track: PlayerTrack): string | null {
+    return [track.url, track.id].find((uri) => /^(file|content):\/\//.test(uri ?? "")) ?? null;
+  }
+
   /**
    * Loads a track and starts playback.
    * Hands off videoId to the native AuraPlayer for internal resolution and playback.
@@ -65,10 +69,7 @@ export class PlaybackService {
         rawArt || null
       );
       
-      const localUrl = (track.url && (track.url.startsWith('file://') || track.url.startsWith('content://')))
-        ? track.url
-        : null;
-      AuraPlayer.playTrack(track.id, localUrl);
+      AuraPlayer.playTrack(track.id, this.getLocalTrackUri(track));
     } catch (error) {
       console.error("[PlaybackService] Failed to load track natively:", error);
     }
