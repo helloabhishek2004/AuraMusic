@@ -1,7 +1,7 @@
 import * as logger from "@/src/utils/logger";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as FileSystem from "expo-file-system/legacy";
-import { Platform, PermissionsAndroid } from "react-native";
+import { Platform } from "react-native";
 import { MusicTrack } from "../types/music";
 import * as MediaLibrary from 'expo-media-library';
 
@@ -51,25 +51,12 @@ export class LocalMusicService {
     if (Platform.OS !== 'android') return true;
 
     try {
-      // Check current permission status
-      const { status, canAskAgain } = await MediaLibrary.getPermissionsAsync();
-      
+      const { status, canAskAgain } = await MediaLibrary.getPermissionsAsync(false, ['audio']);
       if (status === 'granted') return true;
-      
-      if (!canAskAgain) {
-        return false;
-      }
+      if (!canAskAgain) return false;
 
-      // Request with proper Android version handling
-      if (Platform.Version >= 33) {
-        // Android 13+ - request READ_MEDIA_AUDIO via expo-media-library
-        const { status: newStatus } = await MediaLibrary.requestPermissionsAsync();
-        return newStatus === 'granted';
-      } else {
-        // Android 12 and below
-        const { status: newStatus } = await MediaLibrary.requestPermissionsAsync();
-        return newStatus === 'granted';
-      }
+      const { granted } = await MediaLibrary.requestPermissionsAsync(false, ['audio']);
+      return granted;
     } catch (e) {
       logger.error("[LocalSAF] Permission check failed:", e);
       return false;
@@ -83,8 +70,8 @@ export class LocalMusicService {
     if (Platform.OS !== 'android') return true;
     
     try {
-      const { status } = await MediaLibrary.getPermissionsAsync();
-      return status === 'granted';
+      const { granted } = await MediaLibrary.getPermissionsAsync(false, ['audio']);
+      return granted;
     } catch {
       return false;
     }

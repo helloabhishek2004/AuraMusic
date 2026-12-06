@@ -13,6 +13,10 @@ This release continues the build previously published as 5.0.0 under the 4.1 ver
 - Playlist pages put Play first, group Shuffle and Download beside it, and display artwork in a restrained glass frame.
 - An occasional GitHub reminder can be closed with the X button.
 
+## Local Library maintenance update
+
+On Android 13 and later, Local Library requests access to music and audio. You can browse and play local tracks while keeping photo and video access disabled. AuraMusic 4.1.0 receives the signed fix over the air. If **Software Update** shows that a maintenance update is ready, tap **Restart AuraMusic** to apply it.
+
 ## Installing 4.1
 
 The Android package uses app ID `com.anonymous.AuraMusic` and build code `7`. It supports Android 7.0 or later on arm64-v8a, armeabi-v7a, and x86_64.

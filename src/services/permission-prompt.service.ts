@@ -1,6 +1,5 @@
 import { Platform, PermissionsAndroid, Permission } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as MediaLibrary from 'expo-media-library';
 
 const FIRST_INSTALL_PERMISSIONS_KEY = '@aura_first_install_permissions_requested_v1';
 
@@ -46,13 +45,6 @@ export class PermissionPromptService {
       // Prompt with default Android OS system popups
       if (permissionsToRequest.length > 0) {
         await PermissionsAndroid.requestMultiple(permissionsToRequest);
-      }
-
-      // Also ensure Expo MediaLibrary permission state is synced
-      try {
-        await MediaLibrary.requestPermissionsAsync();
-      } catch (err) {
-        // Safe fallback
       }
 
       // Mark as requested so user is not prompted repeatedly on every launch
