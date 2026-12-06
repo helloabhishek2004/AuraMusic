@@ -768,7 +768,7 @@ const TrackRowItem = React.memo(
     const rowContent = (
       <TouchableOpacity
         style={[styles.trackRow, isTrackActive && styles.activeTrackRow, isActive && { backgroundColor: "rgba(255,255,255,0.06)" }]}
-        onPress={() => handlePlayTrack(item, index)}
+        onPress={() => handlePlayTrack(item)}
         onLongPress={drag}
         delayLongPress={220}
         activeOpacity={0.7}
@@ -1312,13 +1312,21 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
     await setQueue(resolvedTracks, 0, { sourceId: playlistId, sourceType: "playlist", generatedAt: Date.now() });
   }, [isResolving, resolvedTracks, isPlaying, toggleShuffle, pause, play, setQueue, playlistId, playlist?.name, activeContextId]);
 
-  const handlePlayTrack = useCallback(async (track: PlayerTrack, index: number) => {
+  const handlePlayTrack = useCallback(async (track: PlayerTrack) => {
     if (isResolving) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const store = usePlayerStore.getState();
     if (store.currentTrack?.id === track.id) { isPlaying ? await pause() : await play(); return; }
-    if (activeContextId === playlistId && store.queue[index]?.id === resolvedTracks[index]?.id) await store.jumpToQueueIndex(index);
-    else { await setQueue(resolvedTracks, index, { sourceId: playlistId, sourceType: "playlist", generatedAt: Date.now() }); store.setActiveContext({ type: "playlist", id: playlistId, name: playlist?.name || "Playlist" } as any); }
+    const queueIndex = store.queue.findIndex((item) => item.id === track.id);
+    if (activeContextId === playlistId && queueIndex >= 0) {
+      await store.jumpToQueueIndex(queueIndex);
+      return;
+    }
+
+    const playlistIndex = resolvedTracks.findIndex((item) => item.id === track.id);
+    if (playlistIndex < 0) return;
+    await setQueue(resolvedTracks, playlistIndex, { sourceId: playlistId, sourceType: "playlist", generatedAt: Date.now() });
+    store.setActiveContext({ type: "playlist", id: playlistId, name: playlist?.name || "Playlist" });
   }, [isResolving, isPlaying, pause, play, setQueue, resolvedTracks, playlistId, playlist?.name, activeContextId]);
 
   const handleDeleteTrack = useCallback((track: PlayerTrack) => {

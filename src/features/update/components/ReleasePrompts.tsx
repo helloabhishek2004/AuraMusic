@@ -88,6 +88,7 @@ export function ReleasePrompts() {
               <Pressable accessibilityRole="button" style={[styles.tap, styles.primary]} onPress={() => {
                 dismissRelease();
                 router.push('/software_update');
+                void useUpdateStore.getState().startDownload();
               }}>
                 <Text style={styles.primaryText}>Update</Text>
               </Pressable>
