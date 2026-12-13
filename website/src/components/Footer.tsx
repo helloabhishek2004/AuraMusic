@@ -1,6 +1,7 @@
 import { ArrowUp, Coffee } from 'lucide-react';
 import React from 'react';
 import { trackGithubVisit, trackPageRedirect, trackPortfolioVisit, trackSocialVisit } from '../lib/analytics';
+import { STUDIO_URL } from '../lib/seo';
 import AnimatedContent from './AnimatedContent';
 import { AuraIconButton } from './AuraIconButton';
 import { AuraLogo } from './AuraLogo';
@@ -113,7 +114,7 @@ export const Footer: React.FC<FooterProps> = ({
             Releases
           </a>
           <a
-            href="https://manjadikuru.studio"
+            href={STUDIO_URL}
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => trackPortfolioVisit('footer_links')}

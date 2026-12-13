@@ -1,3 +1,5 @@
+import { STUDIO_URL } from './seo';
+
 /**
  * Google Analytics 4 (GA4) Integration & Event Tracking Service
  *
@@ -168,7 +170,7 @@ export function trackGithubVisit(
  */
 export function trackPortfolioVisit(
   source: string,
-  url: string = "https://manjadikuru.studio",
+  url: string = STUDIO_URL,
 ): void {
   gtagSafe("event", "portfolio_visit", {
     source,

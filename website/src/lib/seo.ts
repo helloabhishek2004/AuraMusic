@@ -14,7 +14,7 @@ export interface RouteSeoMetadata {
 export const CANONICAL_ORIGIN = 'https://listenwith-auramusic.vercel.app';
 
 export const STUDIO_NAME = 'Manjadikuru Studio';
-export const STUDIO_URL = 'https://manjadikuru.studio';
+export const STUDIO_URL = 'https://manjadikurustudio.runs-on.dev';
 export const SITE_NAME = 'AuraMusic by Manjadikuru Studio';
 
 export const ROUTE_SEO_CONFIG: Record<SeoRoute, RouteSeoMetadata> = {

@@ -1,6 +1,7 @@
 import { Coffee, ExternalLink, Globe, Sparkles } from 'lucide-react';
 import React from 'react';
 import { trackGithubVisit, trackPortfolioVisit, trackSocialVisit } from '../lib/analytics';
+import { STUDIO_URL } from '../lib/seo';
 import { AuraChip } from './AuraChip';
 import BlurText from './BlurText';
 import AnimatedContent from './AnimatedContent';
@@ -89,9 +90,9 @@ export const CreatorStory: React.FC = () => {
                 </SpecularButton>
 
                 <SpecularButton
-                  href="https://manjadikuru.studio"
+                  href={STUDIO_URL}
                   target="_blank"
-                  onClick={() => trackPortfolioVisit('creator_story', 'https://manjadikuru.studio')}
+                  onClick={() => trackPortfolioVisit('creator_story', STUDIO_URL)}
                   size="sm"
                   radius={999}
                   tint="#ffffff"
