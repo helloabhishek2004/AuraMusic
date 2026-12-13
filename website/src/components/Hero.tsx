@@ -303,7 +303,9 @@ export const Hero: React.FC = () => {
               <div className="relative w-full h-[260px] sm:h-[300px] rounded-2xl overflow-hidden mb-5 group shadow-2xl bg-[#191226]">
                 {/* Artwork Real Asset */}
                 <img
-                  src="/icon.png"
+                  src="/hero-cover.webp"
+                  width={640}
+                  height={640}
                   alt="AuraMusic Artwork"
                   className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                   loading="eager"
@@ -336,9 +338,9 @@ export const Hero: React.FC = () => {
               {/* Track Metadata & Audio Quality Chip */}
               <div className="flex items-center justify-between mb-4">
                 <div className="truncate pr-3">
-                  <h3 className="font-display font-bold text-lg text-white truncate tracking-tight">
+                  <p className="font-display font-bold text-lg text-white truncate tracking-tight">
                     Sonic Nebula (Original Mix)
-                  </h3>
+                  </p>
                   <p className="text-xs text-[#DAB9FF]/70 truncate mt-0.5 font-medium">
                     Aura Sound Collective • Liquid Ambient
                   </p>

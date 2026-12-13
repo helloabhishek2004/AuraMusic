@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { lazy, Suspense, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { SonicNebulaBackground } from './components/SonicNebulaBackground';
 import { Navigation, getInitialIntroStage, type IntroStage } from './components/Navigation';
@@ -10,7 +10,6 @@ import { DownloadSection } from './components/DownloadSection';
 import { CreatorStory } from './components/CreatorStory';
 import { FaqSection } from './components/FaqSection';
 import { Footer } from './components/Footer';
-import { OptionWheel } from './components/OptionWheel';
 import GradualBlur from './components/GradualBlur';
 import { PrivacyPolicy } from './pages/PrivacyPolicy';
 import { TermsOfService } from './pages/TermsOfService';
@@ -18,10 +17,11 @@ import { initGA, trackPageView, trackPageRedirect, trackSoundProfileChange } fro
 import { applyRouteSeo, type SeoRoute } from './lib/seo';
 
 const Analytics = () => null;
+const OptionWheel = lazy(() => import('./components/OptionWheel').then(({ OptionWheel }) => ({ default: OptionWheel })));
 
-type Route = SeoRoute;
+type Route = Extract<SeoRoute, 'home' | 'privacy' | 'terms'>;
 
-export function App() {
+export function App({ initialRoute = 'home' }: { initialRoute?: Route }) {
   const [currentRoute, setCurrentRoute] = useState<Route>(() => {
     if (typeof window !== 'undefined') {
       const p = window.location.pathname.toLowerCase();
@@ -29,7 +29,7 @@ export function App() {
       if (p === '/privacy' || h === '#/privacy' || h === '#privacy') return 'privacy';
       if (p === '/terms' || h === '#/terms' || h === '#terms') return 'terms';
     }
-    return 'home';
+    return initialRoute;
   });
 
   const [introStage, setIntroStage] = useState<IntroStage>(getInitialIntroStage);
@@ -150,11 +150,11 @@ export function App() {
           <ExperienceFeatures />
         </div>
 
-        <div id="architecture">
+        <div>
           <ArchitectureEngine />
         </div>
 
-        <div id="showcase">
+        <div>
           <ShowcaseGallery />
         </div>
 
@@ -193,7 +193,7 @@ export function App() {
 
               {/* Option Wheel */}
               <div className="w-full h-[260px] relative overflow-hidden">
-                <OptionWheel
+                <Suspense fallback={null}><OptionWheel
                   items={[
                     'Ambient Drift',
                     'Liquid DnB',
@@ -221,7 +221,7 @@ export function App() {
                     setCurrentMood(item);
                     trackSoundProfileChange(item);
                   }}
-                />
+                /></Suspense>
               </div>
 
               {/* Footer status */}

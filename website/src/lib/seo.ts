@@ -1,11 +1,10 @@
-export type SeoRoute = 'home' | 'privacy' | 'terms';
+export type SeoRoute = 'home' | 'features' | 'download' | 'philosophy' | 'contact' | 'privacy' | 'terms';
 
 export interface RouteSeoMetadata {
   route: SeoRoute;
   path: string;
   title: string;
   description: string;
-  keywords: string;
   canonicalUrl: string;
   ogType: 'website' | 'article';
   ogImage: string;
@@ -14,32 +13,64 @@ export interface RouteSeoMetadata {
 
 export const CANONICAL_ORIGIN = 'https://listenwith-auramusic.vercel.app';
 
+export const STUDIO_NAME = 'Manjadikuru Studio';
+export const STUDIO_URL = 'https://manjadikuru.studio';
+export const SITE_NAME = 'AuraMusic by Manjadikuru Studio';
+
 export const ROUTE_SEO_CONFIG: Record<SeoRoute, RouteSeoMetadata> = {
   home: {
     route: 'home',
     path: '/',
-    title: 'AuraMusic — Free, Ad-Free Offline Android Music Player',
+    title: 'AuraMusic | Free Ad-Free Music Player for Android',
     description:
-      'Download AuraMusic for Android: a 100% free, ad-free offline music player with native Media3 audio, direct downloads, synced lyrics, and local library support.',
-    keywords:
-      'free music player for Android, music player with no ads, ad-free music player, offline music player Android, free offline music player, local music player Android, AuraMusic APK, AuraMusic Android download, AndroidX Media3 music player',
+      'Download AuraMusic, a free, ad-free Android music player from Manjadikuru Studio. Play local files, listen offline and follow synced lyrics.',
     canonicalUrl: `${CANONICAL_ORIGIN}/`,
     ogType: 'website',
     ogImage: `${CANONICAL_ORIGIN}/aura_screen.png`,
     ogImageAlt: 'AuraMusic Android application interface with Liquid Glass design and native Media3 audio engine',
+  },
+  features: {
+    route: 'features', path: '/features',
+    title: 'Ad-Free Android Music Player Features | AuraMusic',
+    description: 'Explore AuraMusic’s local MP3 and FLAC library, offline listening, synced lyrics, sleep timer, playlists and native Android playback controls.',
+    canonicalUrl: `${CANONICAL_ORIGIN}/features`,
+    ogType: 'website', ogImage: `${CANONICAL_ORIGIN}/aura_screen.png`,
+    ogImageAlt: 'AuraMusic Android player',
+  },
+  download: {
+    route: 'download', path: '/download',
+    title: 'Download AuraMusic APK | Free Android Music Player',
+    description: 'Get the official signed AuraMusic APK for Android 7 and later. Check compatibility and learn how to install or update your ad-free music player.',
+    canonicalUrl: `${CANONICAL_ORIGIN}/download`,
+    ogType: 'website', ogImage: `${CANONICAL_ORIGIN}/aura_screen.png`,
+    ogImageAlt: 'AuraMusic Android player',
+  },
+  philosophy: {
+    route: 'philosophy', path: '/philosophy',
+    title: 'Our Philosophy | AuraMusic by Manjadikuru Studio',
+    description: 'Why Manjadikuru Studio builds AuraMusic around ad-free listening, playback of your own music files and clear choices about connected services.',
+    canonicalUrl: `${CANONICAL_ORIGIN}/philosophy`,
+    ogType: 'website', ogImage: `${CANONICAL_ORIGIN}/aura_screen.png`,
+    ogImageAlt: 'AuraMusic Android player',
+  },
+  contact: {
+    route: 'contact', path: '/contact',
+    title: 'Contact & App Support | AuraMusic for Android',
+    description: 'Report an AuraMusic bug, request a feature or find the privacy policy. Contact Manjadikuru Studio about collaboration and website services.',
+    canonicalUrl: `${CANONICAL_ORIGIN}/contact`,
+    ogType: 'website', ogImage: `${CANONICAL_ORIGIN}/aura_screen.png`,
+    ogImageAlt: 'AuraMusic Android player',
   },
   privacy: {
     route: 'privacy',
     path: '/privacy',
     title: 'Privacy Policy — AuraMusic Ad-Free Android Music Player',
     description:
-      'Read the AuraMusic Privacy Policy: zero telemetry, zero advertising SDKs, local on-device SQLite and MediaStore processing, and complete sandbox isolation.',
-    keywords:
-      'AuraMusic privacy policy, zero telemetry music player, private Android music player, no tracking offline music app, GDPR DPDP CCPA compliant music player',
+      'Read how AuraMusic handles your local library, permissions, backups and optional connected accounts, including when the Android app uses the network.',
     canonicalUrl: `${CANONICAL_ORIGIN}/privacy`,
     ogType: 'article',
     ogImage: `${CANONICAL_ORIGIN}/aura_screen.png`,
-    ogImageAlt: 'AuraMusic Privacy Policy — Zero Telemetry & On-Device Audio Architecture',
+    ogImageAlt: 'AuraMusic Android player',
   },
   terms: {
     route: 'terms',
@@ -47,8 +78,6 @@ export const ROUTE_SEO_CONFIG: Record<SeoRoute, RouteSeoMetadata> = {
     title: 'Terms of Service — AuraMusic Android Music Player',
     description:
       'Review the official AuraMusic Terms of Service covering source-available licensing, personal Android APK usage, local media playback, and legal disclaimers.',
-    keywords:
-      'AuraMusic terms of service, AuraMusic license, source-available Android music player terms, Abhishek AuraMusic legal',
     canonicalUrl: `${CANONICAL_ORIGIN}/terms`,
     ogType: 'article',
     ogImage: `${CANONICAL_ORIGIN}/aura_screen.png`,
@@ -92,8 +121,7 @@ function upsertCanonicalLink(href: string): void {
 }
 
 export function applyRouteSeo(route: SeoRoute): RouteSeoMetadata {
-  const origin = typeof window !== 'undefined' ? window.location.origin : undefined;
-  const meta = getRouteSeoMetadata(route, origin);
+  const meta = getRouteSeoMetadata(route);
 
   if (typeof document !== 'undefined') {
     document.title = meta.title;
@@ -101,16 +129,16 @@ export function applyRouteSeo(route: SeoRoute): RouteSeoMetadata {
 
     upsertMetaTag('name', 'title', meta.title);
     upsertMetaTag('name', 'description', meta.description);
-    upsertMetaTag('name', 'keywords', meta.keywords);
 
     upsertMetaTag('property', 'og:type', meta.ogType);
+    upsertMetaTag('property', 'og:site_name', SITE_NAME);
     upsertMetaTag('property', 'og:url', meta.canonicalUrl);
     upsertMetaTag('property', 'og:title', meta.title);
     upsertMetaTag('property', 'og:description', meta.description);
     upsertMetaTag('property', 'og:image', meta.ogImage);
     upsertMetaTag('property', 'og:image:alt', meta.ogImageAlt);
 
-    upsertMetaTag('name', 'twitter:card', 'summary_large_image');
+    upsertMetaTag('name', 'twitter:card', 'summary');
     upsertMetaTag('name', 'twitter:url', meta.canonicalUrl);
     upsertMetaTag('name', 'twitter:title', meta.title);
     upsertMetaTag('name', 'twitter:description', meta.description);

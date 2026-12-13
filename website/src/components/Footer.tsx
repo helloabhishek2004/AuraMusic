@@ -60,12 +60,14 @@ export const Footer: React.FC<FooterProps> = ({
 
         {/* Minimalist Nav Links Grid with Generous Whitespace (No Cards) */}
         <div className="mt-8 sm:mt-12 flex flex-wrap justify-center gap-x-5 sm:gap-x-10 gap-y-2.5 sm:gap-y-4 text-xs sm:text-sm font-medium text-white/60">
-          <a href="#features" onClick={() => trackPageRedirect('#features', 'internal_nav')} className="hover:text-white transition-colors">Features</a>
+          <a href="/features" className="hover:text-white transition-colors">Features</a>
           <a href="#experience" onClick={() => trackPageRedirect('#experience', 'internal_nav')} className="hover:text-white transition-colors">Experience</a>
           <a href="#architecture" onClick={() => trackPageRedirect('#architecture', 'internal_nav')} className="hover:text-white transition-colors">Architecture</a>
           <a href="#showcase" onClick={() => trackPageRedirect('#showcase', 'internal_nav')} className="hover:text-white transition-colors">Showcase</a>
           <a href="#faq" onClick={() => trackPageRedirect('#faq', 'internal_nav')} className="hover:text-white transition-colors">FAQ</a>
-          <a href="#download" onClick={() => trackPageRedirect('#download', 'internal_nav')} className="hover:text-white transition-colors">Download</a>
+          <a href="/download" className="hover:text-white transition-colors">Download</a>
+          <a href="/philosophy" className="hover:text-white transition-colors">Philosophy</a>
+          <a href="/contact" className="hover:text-white transition-colors">Contact</a>
           <a
             href="/privacy"
             onClick={(e) => {
@@ -111,13 +113,13 @@ export const Footer: React.FC<FooterProps> = ({
             Releases
           </a>
           <a
-            href="https://aboutabhishek.runs-on.dev"
+            href="https://manjadikuru.studio"
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => trackPortfolioVisit('footer_links')}
             className="hover:text-white transition-colors"
           >
-            Portfolio
+            Manjadikuru Studio
           </a>
         </div>
 

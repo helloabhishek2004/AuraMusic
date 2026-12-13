@@ -168,7 +168,7 @@ export function trackGithubVisit(
  */
 export function trackPortfolioVisit(
   source: string,
-  url: string = "https://aboutabhishek.runs-on.dev",
+  url: string = "https://manjadikuru.studio",
 ): void {
   gtagSafe("event", "portfolio_visit", {
     source,

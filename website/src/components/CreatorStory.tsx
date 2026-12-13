@@ -38,7 +38,9 @@ export const CreatorStory: React.FC = () => {
               <div className="absolute -inset-1 rounded-3xl bg-gradient-to-tr from-[#BF5AF2] via-[#46F5E0] to-[#DAB9FF] opacity-50 blur-md group-hover:opacity-75 transition-opacity duration-500" />
               <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden bg-[#101018] border border-white/20 shadow-xl">
                 <img
-                  src="/avatar.png"
+                  src="/avatar.webp"
+                  width={512}
+                  height={512}
                   alt="@bh!shek"
                   className="w-full h-full object-cover"
                   loading="lazy"
@@ -87,9 +89,9 @@ export const CreatorStory: React.FC = () => {
                 </SpecularButton>
 
                 <SpecularButton
-                  href="https://aboutabhishek.runs-on.dev"
+                  href="https://manjadikuru.studio"
                   target="_blank"
-                  onClick={() => trackPortfolioVisit('creator_story', 'https://aboutabhishek.runs-on.dev')}
+                  onClick={() => trackPortfolioVisit('creator_story', 'https://manjadikuru.studio')}
                   size="sm"
                   radius={999}
                   tint="#ffffff"
@@ -102,7 +104,7 @@ export const CreatorStory: React.FC = () => {
                   autoAnimate={false}
                 >
                   <Globe size={13} />
-                  <span>Portfolio</span>
+                  <span>Manjadikuru Studio</span>
                   <ExternalLink size={11} className="opacity-50" />
                 </SpecularButton>
 

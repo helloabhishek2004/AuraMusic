@@ -62,9 +62,9 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
 
       {/* ── Top Navigation Bar ── */}
       <div className="relative z-10 flex items-center justify-between pt-2 pb-1 px-1 text-white/80">
-        <button className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition-colors">
+        <span aria-hidden="true" className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition-colors">
           <ChevronDown size={20} className="text-white/80" />
-        </button>
+        </span>
         <div className="text-center">
           <span className="text-[10px] font-mono tracking-widest text-white/45 uppercase block">
             NOW PLAYING
@@ -73,9 +73,9 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
             Aura Liquid Engine
           </span>
         </div>
-        <button className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition-colors">
+        <span aria-hidden="true" className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition-colors">
           <MoreHorizontal size={18} className="text-white/80" />
-        </button>
+        </span>
       </div>
 
       {/* ── Album Artwork with Audio Pulse Breathing ── */}
@@ -89,7 +89,7 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
           }}
         >
           <img
-            src="/showcase/asap_album.jpg"
+            src="/showcase/asap_album.jpg" loading="lazy" width={395} height={389}
             alt="Don't Be Dumb - A$AP Rocky"
             className="w-full h-full object-cover"
           />
@@ -102,9 +102,9 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
       <div className="relative z-10 px-2 pt-2">
         <div className="flex items-center justify-between">
           <div className="truncate pr-2">
-            <h4 className="font-display font-bold text-base sm:text-lg text-white tracking-tight truncate">
+            <p className="font-display font-bold text-base sm:text-lg text-white tracking-tight truncate">
               I Smoked Away My Brain (I'm ...
-            </h4>
+            </p>
             <p className="text-xs sm:text-sm text-white/60 font-medium truncate mt-0.5">
               A$AP Rocky
             </p>
@@ -166,6 +166,7 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
             setIsPlaying(nextState);
             trackAudioPlayback(nextState ? 'play' : 'pause', "I Smoked Away My Brain", 'showcase_player');
           }}
+          aria-label={isPlaying ? "Pause demo" : "Play demo"}
           className="w-16 h-16 rounded-full bg-white text-black flex items-center justify-center shadow-[0_0_30px_rgba(255,255,255,0.3)] hover:scale-105 active:scale-95 transition-all"
         >
           {isPlaying ? (
@@ -208,12 +209,12 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
         >
           <MessageSquare size={19} className="text-white/85" />
         </button>
-        <button className="p-2 hover:text-white transition-colors hover:bg-white/[0.08] rounded-xl">
+        <span aria-hidden="true" className="p-2 hover:text-white transition-colors hover:bg-white/[0.08] rounded-xl">
           <ListMusic size={19} />
-        </button>
-        <button className="p-2 hover:text-white transition-colors hover:bg-white/[0.08] rounded-xl">
+        </span>
+        <span aria-hidden="true" className="p-2 hover:text-white transition-colors hover:bg-white/[0.08] rounded-xl">
           <MoreHorizontal size={19} />
-        </button>
+        </span>
       </div>
 
       {/* ── Android Home Gesture Bar ── */}

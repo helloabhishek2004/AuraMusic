@@ -5,9 +5,10 @@
   "outputDirectory": "website/dist",
   "framework": "vite",
   "functions": {
-    "api/android-update.mjs": { "includeFiles": "certs/certificate.pem" }
+    "api/android-update.mjs": {
+      "includeFiles": "certs/certificate.pem"
+    }
   },
-  "rewrites": [
-    { "source": "/((?!api/).*)", "destination": "/" }
-  ]
+  "cleanUrls": true,
+  "trailingSlash": false
 }
