@@ -93,7 +93,7 @@ export const TermsOfService: React.FC<TermsOfServiceProps> = ({
             <button
               onClick={onNavigateHome}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-white/70 hover:text-white hover:bg-white/[0.08] transition-colors"
-              aria-label="Back to AuraMusic Home"
+              aria-label="Back to Home"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back to Home</span>
@@ -125,7 +125,7 @@ export const TermsOfService: React.FC<TermsOfServiceProps> = ({
       </header>
 
       {/* ── Main Layout ── */}
-      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-12 lg:py-16">
+      <main className="max-w-[1200px] mx-auto px-4 sm:px-6 py-12 lg:py-16">
         {/* Hero Title Block */}
         <AnimatedContent
           distance={60}
@@ -246,7 +246,7 @@ export const TermsOfService: React.FC<TermsOfServiceProps> = ({
                 1. Acceptance of Terms
               </h2>
               <p>
-                By downloading, installing, accessing, or using the AuraMusic Android application ("Application") or the AuraMusic website (<a href="https://listenwith-auramusic.vercel.app" className="text-[#DAB9FF] hover:underline">listenwith-auramusic.vercel.app</a>, "Website"), you agree to be bound by these Terms of Service ("Terms"). If you do not agree to these Terms, please do not install or use the Application or Website.
+                By downloading, installing, accessing, or using the AuraMusic Android application ("Application") or the AuraMusic website (<a href="https://listenwith-auramusic.vercel.app" className="text-[#DAB9FF] underline underline-offset-2">listenwith-auramusic.vercel.app</a>, "Website"), you agree to be bound by these Terms of Service ("Terms"). If you do not agree to these Terms, please do not install or use the Application or Website.
               </p>
               <p>
                 These Terms constitute a binding legal agreement between you as an individual user and the AuraMusic project maintainer, Abhishek (<code className="text-[#46F5E0] bg-white/[0.06] px-1.5 py-0.5 rounded">@bh!shek</code>).
@@ -293,7 +293,7 @@ export const TermsOfService: React.FC<TermsOfServiceProps> = ({
                 4. Software Project Status & Intellectual Property
               </h2>
               <p>
-                The original source code, architecture, and user interface designs created specifically for the AuraMusic project are developed as a source-available personal software project maintained in the public repository at <a href="https://github.com/helloabhishek2004/AuraMusic" target="_blank" rel="noopener noreferrer" className="text-[#DAB9FF] hover:underline">github.com/helloabhishek2004/AuraMusic</a>.
+                The original source code, architecture, and user interface designs created specifically for the AuraMusic project are developed as a source-available personal software project maintained in the public repository at <a href="https://github.com/helloabhishek2004/AuraMusic" target="_blank" rel="noopener noreferrer" className="text-[#DAB9FF] underline underline-offset-2">github.com/helloabhishek2004/AuraMusic</a>.
               </p>
               <ul className="list-disc pl-5 space-y-1.5 text-xs text-white/80">
                 <li><strong>Application Code:</strong> AuraMusic is a source-available personal software project developed for technical study, research, and experimentation with modern Android audio architecture. A formal open-source license has not yet been assigned to the repository; all rights are reserved by the original author.</li>
@@ -331,7 +331,7 @@ export const TermsOfService: React.FC<TermsOfServiceProps> = ({
                 </li>
                 <li>
                   <strong>Spotify Web API:</strong> Governed by the{' '}
-                  <a href="https://www.spotify.com/legal/end-user-agreement/" target="_blank" rel="noopener noreferrer" className="text-[#DAB9FF] hover:underline">Spotify Terms and Conditions</a>.
+                  <a href="https://www.spotify.com/legal/end-user-agreement/" target="_blank" rel="noopener noreferrer" className="text-[#DAB9FF] underline underline-offset-2">Spotify Terms and Conditions</a>.
                 </li>
                 <li>
                   <strong>Lyrics Providers:</strong> Synchronized and plain-text lyrics are retrieved via community databases (LRCLIB and KuGou).
@@ -471,7 +471,7 @@ export const TermsOfService: React.FC<TermsOfServiceProps> = ({
                       href="https://github.com/helloabhishek2004/AuraMusic"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-[#DAB9FF] hover:underline"
+                      className="text-[#DAB9FF] underline underline-offset-2"
                     >
                       helloabhishek2004/AuraMusic
                     </a>
@@ -526,7 +526,7 @@ export const TermsOfService: React.FC<TermsOfServiceProps> = ({
             © 2026 AuraMusic Project • Source-Available Client
           </div>
         </AnimatedContent>
-      </div>
+      </main>
     </div>
   );
 };

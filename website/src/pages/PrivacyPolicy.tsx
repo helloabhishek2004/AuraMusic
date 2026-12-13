@@ -100,7 +100,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
             <button
               onClick={onNavigateHome}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-white/70 hover:text-white hover:bg-white/[0.08] transition-colors"
-              aria-label="Back to AuraMusic Home"
+              aria-label="Back to Home"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back to Home</span>
@@ -132,7 +132,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
       </header>
 
       {/* ── Main Layout ── */}
-      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-12 lg:py-16">
+      <main className="max-w-[1200px] mx-auto px-4 sm:px-6 py-12 lg:py-16">
         {/* Hero Title Block */}
         <AnimatedContent
           distance={60}
@@ -319,7 +319,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
                   <p className="text-xs text-white/70 leading-relaxed">
                     <strong>Purpose:</strong> Querying public music metadata, artist discographies, album covers, and resolving HTTPS audio stream chunks via the native stream resolver (<code className="text-[#46F5E0]">AndroidVrStreamResolver.kt</code>).<br />
                     <strong>Data Sent:</strong> Search query strings, video/track IDs, and client identification headers necessary for Innertube stream resolution. Visitor data and PoTokens are computed client-side to ensure stable stream delivery.<br />
-                    <strong>Governing Policies:</strong> Subject to <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" className="text-[#DAB9FF] hover:underline">Google Privacy Policy</a> and <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer" className="text-[#DAB9FF] hover:underline">YouTube Terms of Service</a>. AuraMusic does not own, store, or control Google servers.
+                    <strong>Governing Policies:</strong> Subject to <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" className="text-[#DAB9FF] underline underline-offset-2">Google Privacy Policy</a> and <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer" className="text-[#DAB9FF] underline underline-offset-2">YouTube Terms of Service</a>. AuraMusic does not own, store, or control Google servers.
                   </p>
                 </div>
 
@@ -383,7 +383,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
                 <li>No Sentry, PostHog, Mixpanel, Amplitude, Bugsnag, or Plausible trackers.</li>
                 <li>No advertising SDKs (AdMob, Unity Ads, AppLovin). Zero in-app banner or video ads.</li>
                 <li>No reading of Android Advertising ID (AAID) or hardware identifiers (IMEI, MAC address).</li>
-                <li>The website (<a href="https://listenwith-auramusic.vercel.app" className="text-[#DAB9FF] hover:underline">listenwith-auramusic.vercel.app</a>) places zero tracking cookies, utilizes zero web beacons, and sets zero persistent identifiers in localStorage.</li>
+                <li>The website (<a href="https://listenwith-auramusic.vercel.app" className="text-[#DAB9FF] underline underline-offset-2">listenwith-auramusic.vercel.app</a>) places zero tracking cookies, utilizes zero web beacons, and sets zero persistent identifiers in localStorage.</li>
               </ul>
             </section>
 
@@ -675,7 +675,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
                 13. Policy Changes & Versioning
               </h2>
               <p>
-                If future versions of AuraMusic introduce new features that alter networking or storage architecture, this Privacy Policy will be revised with an updated "Last Updated" timestamp and published directly within official application releases and on <a href="https://listenwith-auramusic.vercel.app/privacy" className="text-[#DAB9FF] hover:underline">listenwith-auramusic.vercel.app/privacy</a>. Continued use of AuraMusic following an update constitutes acceptance of the amended policy.
+                If future versions of AuraMusic introduce new features that alter networking or storage architecture, this Privacy Policy will be revised with an updated "Last Updated" timestamp and published directly within official application releases and on <a href="https://listenwith-auramusic.vercel.app/privacy" className="text-[#DAB9FF] underline underline-offset-2">listenwith-auramusic.vercel.app/privacy</a>. Continued use of AuraMusic following an update constitutes acceptance of the amended policy.
               </p>
             </section>
 
@@ -698,7 +698,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
                       href="https://github.com/helloabhishek2004/AuraMusic"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-[#DAB9FF] hover:underline"
+                      className="text-[#DAB9FF] underline underline-offset-2"
                     >
                       helloabhishek2004/AuraMusic
                     </a>
@@ -753,7 +753,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
             © 2026 AuraMusic Project • Private by Design
           </div>
         </AnimatedContent>
-      </div>
+      </main>
     </div>
   );
 };
