@@ -200,6 +200,20 @@ button,summary { cursor: pointer; }
 }
 #features, #experience, #architecture, #showcase, #faq, #download { scroll-margin-top:80px; }
 #root:has(.intro-splash) + .analytics-box { visibility:hidden; }
-.analytics-box { position:fixed; bottom:14px; right:14px; z-index:60; width:min(380px,calc(100% - 28px)); padding:18px; background:#171324f7; color:#faf9fd; border:1px solid #534567; border-radius:20px; box-shadow:0 10px 35px #0005; font-size:14px; }
+/* The page-level GradualBlur renders at z-index 130. */
+.analytics-box {
+  position: fixed;
+  z-index: 200;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  right: 14px;
+  width: min(380px, calc(100% - 28px));
+  padding: 18px;
+  background: #171324f7;
+  color: #faf9fd;
+  border: 1px solid #534567;
+  border-radius: 20px;
+  box-shadow: 0 10px 35px #0005;
+  font-size: 14px;
+}
 .analytics-box a { text-decoration:underline; }
 .analytics-box button { border:1px solid #aaa3b4; padding:8px 18px; border-radius:28px; margin:12px 12px 0 0; }
