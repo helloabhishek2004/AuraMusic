@@ -17,11 +17,6 @@ import { AuraLogo } from '../components/AuraLogo';
 import { GithubIcon } from '../components/GithubIcon';
 import { applyRouteSeo } from '../lib/seo';
 
-interface TermsOfServiceProps {
-  onNavigateHome: () => void;
-  onNavigatePrivacy: () => void;
-}
-
 const SECTIONS = [
   { id: 'acceptance', title: '1. Acceptance of Terms' },
   { id: 'description', title: '2. Description of Application & Architecture' },
@@ -37,14 +32,13 @@ const SECTIONS = [
   { id: 'contact', title: '12. Contact Information' },
 ];
 
-export const TermsOfService: React.FC<TermsOfServiceProps> = ({
-  onNavigateHome,
-  onNavigatePrivacy,
-}) => {
+export const TermsOfService: React.FC = () => {
   const [activeSection, setActiveSection] = useState<string>('acceptance');
 
   useEffect(() => {
-    window.scrollTo(0, 0);
+    const target = document.getElementById(location.hash.slice(1));
+    if (target) target.scrollIntoView();
+    else window.scrollTo(0, 0);
     applyRouteSeo('terms');
 
     const observer = new IntersectionObserver(
@@ -90,14 +84,14 @@ export const TermsOfService: React.FC<TermsOfServiceProps> = ({
       <header className="sticky top-0 z-50 backdrop-blur-xl bg-[#07070C]/85 border-b border-white/[0.08]">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <button
-              onClick={onNavigateHome}
+            <a
+              href="/"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-white/70 hover:text-white hover:bg-white/[0.08] transition-colors"
               aria-label="Back to Home"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back to Home</span>
-            </button>
+            </a>
             <div className="h-4 w-[1px] bg-white/[0.12] hidden sm:block" />
             <div className="flex items-center gap-2">
               <AuraLogo size={24} />
@@ -114,12 +108,12 @@ export const TermsOfService: React.FC<TermsOfServiceProps> = ({
             <span className="text-xs font-mono text-white/50 hidden md:inline">
               Document: Terms of Service
             </span>
-            <button
-              onClick={onNavigatePrivacy}
+            <a
+              href="/privacy"
               className="text-xs text-[#DAB9FF] hover:text-white transition-colors underline-offset-4 hover:underline"
             >
               Privacy Policy →
-            </button>
+            </a>
           </div>
         </div>
       </header>
@@ -137,10 +131,6 @@ export const TermsOfService: React.FC<TermsOfServiceProps> = ({
           trigger="mount"
           className="max-w-3xl mb-12"
         >
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#46F5E0]/10 border border-[#46F5E0]/20 text-[#46F5E0] text-xs font-mono uppercase tracking-wider mb-4">
-            <Scale className="w-3.5 h-3.5 text-[#46F5E0]" />
-            Official Terms of Service
-          </div>
           <h1 className="font-display font-extrabold text-3xl sm:text-4xl md:text-5xl text-white tracking-tight leading-tight">
             Terms of Service & Usage Conditions
           </h1>
@@ -507,20 +497,20 @@ export const TermsOfService: React.FC<TermsOfServiceProps> = ({
           className="mt-16 pt-8 border-t border-white/[0.08] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-white/50"
         >
           <div className="flex items-center gap-4">
-            <button
-              onClick={onNavigateHome}
+            <a
+              href="/"
               className="text-[#DAB9FF] hover:text-white transition-colors flex items-center gap-1"
             >
               <ArrowLeft className="w-3 h-3" />
               <span>Back to AuraMusic</span>
-            </button>
+            </a>
             <span>•</span>
-            <button
-              onClick={onNavigatePrivacy}
+            <a
+              href="/privacy"
               className="text-white/70 hover:text-white transition-colors"
             >
               Privacy Policy
-            </button>
+            </a>
           </div>
           <div>
             © 2026 AuraMusic Project • Source-Available Client

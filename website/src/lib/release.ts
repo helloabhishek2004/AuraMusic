@@ -29,45 +29,13 @@ export const FALLBACK_RELEASE: ReleaseInfo = {
   releasesPage: GITHUB_RELEASES_PAGE,
 };
 
-import { trackDownload } from "./analytics";
+let releaseRequest: Promise<ReleaseInfo> | undefined;
 
-/**
- * Triggers an immediate browser download of the APK file without opening
- * any GitHub web pages.
- */
-export function initiateApkDownload(
-  url: string = DIRECT_APK_DOWNLOAD_URL,
-  filename = "AuraMusic.apk",
-  source = "direct_download"
-) {
-  try {
-    trackDownload(filename, filename, source);
-  } catch (err) {
-    console.warn("Analytics error during download:", err);
-  }
-
-  try {
-    const link = document.createElement("a");
-    link.href = url;
-    link.setAttribute("download", filename);
-    link.style.display = "none";
-    document.body.appendChild(link);
-    link.click();
-    setTimeout(() => {
-      if (document.body.contains(link)) {
-        document.body.removeChild(link);
-      }
-    }, 1000);
-  } catch {
-    // If programmatic click fails, fallback to window.location
-    window.location.href = url;
-  }
+export function fetchLatestRelease() {
+  return releaseRequest ??= loadRelease();
 }
 
-/**
- * Fetch latest release metadata from GitHub API dynamically
- */
-export async function fetchLatestRelease(): Promise<ReleaseInfo> {
+async function loadRelease(): Promise<ReleaseInfo> {
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 2500);
@@ -88,20 +56,11 @@ export async function fetchLatestRelease(): Promise<ReleaseInfo> {
     const assets: Array<{ name: string; size: number; browser_download_url: string }> = data.assets || [];
 
     // Find the APK file
-    const apkAsset =
-      assets.find((a) => a.name.toLowerCase().endsWith(".apk") && !a.name.toLowerCase().includes("tv")) ||
-      assets.find((a) => a.name.toLowerCase().endsWith(".apk")) ||
-      null;
+    const apkAsset = assets.find(a => /-universal\.apk$/i.test(a.name) &&
+      a.browser_download_url.startsWith(GITHUB_RELEASES_PAGE + '/download/' + tag + '/'));
+    if (!apkAsset) return FALLBACK_RELEASE;
 
-    if (!apkAsset) {
-      return {
-        ...FALLBACK_RELEASE,
-        version: tag,
-        tag,
-      };
-    }
-
-    const sizeMb = (apkAsset.size / (1024 * 1024)).toFixed(1) + " MB";
+    const sizeMb = (apkAsset.size / (1000 * 1000)).toFixed(1) + " MB";
 
     return {
       version: tag,

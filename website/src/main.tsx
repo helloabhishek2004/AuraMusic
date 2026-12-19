@@ -1,10 +1,25 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import './index.css'
-import App from './App.tsx'
+import './index.css';
+import './components/GlassSurface.css';
+import './components/MagicBento.css';
+import { initGA } from './lib/analytics';
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+initGA();
+
+async function mount() {
+  const root = document.getElementById('root')!;
+  const path = location.pathname.replace(/\.html$/, '');
+  if (/^#\/?(privacy|terms)$/.test(location.hash)) {
+    location.replace('/' + location.hash.replace(/^#\/?/, ''));
+    return;
+  }
+  if (path === '/privacy' || path === '/terms') {
+    const [{ createRoot }, { Legal }] = await Promise.all([import('react-dom/client'), import('./pages/Legal')]);
+    createRoot(root).render(<Legal privacy={path === '/privacy'} />);
+  } else if (path === '/' || path === '/index') {
+    const [{ hydrateRoot, createRoot }, { App }] = await Promise.all([import('react-dom/client'), import('./App')]);
+    if (root.querySelector('main')) hydrateRoot(root, <App />);
+    else createRoot(root).render(<App />);
+  }
+}
+
+void mount();

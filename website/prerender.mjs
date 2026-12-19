@@ -9,7 +9,15 @@ if (!headMarker.test(template) || !rootMarker.test(template)) throw new Error('M
 for (const route of [...routes.map(({ route }) => route), '404']) {
   const filename = route === 'home' ? 'index' : route;
   let html = template.replace(headMarker, () => renderHead(route)).replace(rootMarker, () => '<div id="root">' + renderPage(route) + '</div>');
-  if (!['home', 'privacy', 'terms'].includes(route)) html = html.replace(/<script type="module"[^>]*><\/script>/g, '');
+  if (route === '404') html = html.replace(/<script type="module"[^>]*><\/script>/g, '');
+  if (route === 'home') {
+    // Avoid a second round trip before the first paint of the landing page.
+    const css = html.match(/<link rel="stylesheet"[^>]*href="(\/assets\/[^"]+\.css)"[^>]*>/);
+    if (css) {
+      const styles = await readFile('dist' + css[1], 'utf8');
+      html = html.replace(css[0], () => '<style>' + styles + '</style>');
+    }
+  }
   await writeFile('dist/' + filename + '.html', html);
 }
 

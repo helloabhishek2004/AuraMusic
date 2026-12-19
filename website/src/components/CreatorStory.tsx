@@ -1,7 +1,7 @@
-import { Coffee, ExternalLink, Globe, Sparkles } from 'lucide-react';
+import { Coffee, ExternalLink, Globe } from 'lucide-react';
 import React from 'react';
 import { trackGithubVisit, trackPortfolioVisit, trackSocialVisit } from '../lib/analytics';
-import { STUDIO_URL } from '../lib/seo';
+import { PORTFOLIO_URL } from '../lib/seo';
 import { AuraChip } from './AuraChip';
 import BlurText from './BlurText';
 import AnimatedContent from './AnimatedContent';
@@ -10,7 +10,7 @@ import { SpecularButton } from './SpecularButton';
 
 export const CreatorStory: React.FC = () => {
   return (
-    <section className="relative py-12 sm:py-20 px-3 sm:px-6 md:px-12 max-w-[1200px] mx-auto">
+    <section id="developer" className="relative py-12 sm:py-20 px-3 sm:px-6 md:px-12 max-w-[1200px] mx-auto">
 
       {/* ── Container with Soft Tonal Depth ── */}
       <div className="rounded-[28px] sm:rounded-[36px] bg-[#0A0912]/75 border border-white/[0.08] p-5 sm:p-8 md:p-12 relative overflow-hidden backdrop-blur-xl">
@@ -62,7 +62,7 @@ export const CreatorStory: React.FC = () => {
                 />
               </div>
               <h3 className="font-display font-bold text-2xl text-white">
-                Abhishek (@bh!shek)
+                Abhishek S
               </h3>
               <p className="text-xs text-white/50 font-mono mt-0.5">
                 Maintainer of helloabhishek2004/AuraMusic
@@ -90,9 +90,9 @@ export const CreatorStory: React.FC = () => {
                 </SpecularButton>
 
                 <SpecularButton
-                  href={STUDIO_URL}
+                  href={PORTFOLIO_URL}
                   target="_blank"
-                  onClick={() => trackPortfolioVisit('creator_story', STUDIO_URL)}
+                  onClick={() => trackPortfolioVisit('creator_story', PORTFOLIO_URL)}
                   size="sm"
                   radius={999}
                   tint="#ffffff"
@@ -105,7 +105,7 @@ export const CreatorStory: React.FC = () => {
                   autoAnimate={false}
                 >
                   <Globe size={13} />
-                  <span>Manjadikuru Studio</span>
+                  <span>My portfolio</span>
                   <ExternalLink size={11} className="opacity-50" />
                 </SpecularButton>
 
@@ -135,24 +135,23 @@ export const CreatorStory: React.FC = () => {
           {/* Story & Acknowledgements (7 cols) */}
           <div className="lg:col-span-7 flex flex-col justify-between border-t lg:border-t-0 lg:border-l border-white/[0.08] pt-8 lg:pt-0 lg:pl-10 text-left">
             <BlurText
-              text="Crafted with vision & dedication"
+              text="About the developer"
               as="h4"
               className="font-display font-bold text-xl text-white mb-3"
               scrollDriven
               direction="bottom"
             />
             <p className="text-sm text-white/70 leading-relaxed font-body mb-6">
-              AuraMusic began from a simple conviction: modern mobile music players shouldn't be sluggish web wrappers or compromise audio fidelity for visual style. Every blur radius, spring tension, and native stream resolver was tuned to feel cinematic yet lightweight.
+              I’m Abhishek S. I built AuraMusic so I could keep the tracks on my phone and the songs I find online in one queue. I maintain the Android app and publish each release on GitHub.
             </p>
 
             {/* Special Thanks Card */}
             <div className="rounded-2xl p-5 bg-white/[0.03] border border-white/[0.06] relative">
               <div className="flex items-center gap-2 text-xs font-mono text-[#DAB9FF] mb-2 uppercase tracking-wide">
-                <Sparkles size={13} className="text-[#BF5AF2]" />
                 <span>Special Thanks to Gokul (@Gokul7105)</span>
               </div>
               <p className="text-xs text-white/70 leading-relaxed">
-                Massive gratitude to Gokul for backing the vision and generously sponsoring the Google Antigravity developer tooling through the entire architectural rewrite of the native Media3 playback core.
+                Thank you for sponsoring the development tools I used to rebuild the audio player.
               </p>
             </div>
           </div>

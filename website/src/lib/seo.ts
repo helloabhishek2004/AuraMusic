@@ -1,4 +1,4 @@
-export type SeoRoute = 'home' | 'features' | 'download' | 'philosophy' | 'contact' | 'privacy' | 'terms';
+export type SeoRoute = 'home' | 'faq' | 'github' | 'features' | 'download' | 'philosophy' | 'contact' | 'privacy' | 'terms';
 
 export interface RouteSeoMetadata {
   route: SeoRoute;
@@ -15,19 +15,33 @@ export const CANONICAL_ORIGIN = 'https://listenwith-auramusic.vercel.app';
 
 export const STUDIO_NAME = 'Manjadikuru Studio';
 export const STUDIO_URL = 'https://manjadikurustudio.runs-on.dev';
-export const SITE_NAME = 'AuraMusic by Manjadikuru Studio';
+export const SITE_NAME = 'AuraMusic';
+export const PORTFOLIO_URL = 'https://aboutabhishek.runs-on.dev/';
+export const REPOSITORY = 'https://github.com/helloabhishek2004/AuraMusic';
 
 export const ROUTE_SEO_CONFIG: Record<SeoRoute, RouteSeoMetadata> = {
   home: {
     route: 'home',
     path: '/',
-    title: 'AuraMusic | Free Ad-Free Music Player for Android',
+    title: 'AuraMusic – Free Android Music Player & APK Download',
     description:
-      'Download AuraMusic, a free, ad-free Android music player from Manjadikuru Studio. Play local files, listen offline and follow synced lyrics.',
+      'Download the official AuraMusic APK for Android 7.0+. Play local music, stream songs, listen offline and follow synced lyrics for free, without ads.',
     canonicalUrl: `${CANONICAL_ORIGIN}/`,
     ogType: 'website',
     ogImage: `${CANONICAL_ORIGIN}/aura_screen.png`,
     ogImageAlt: 'AuraMusic Android application interface with Liquid Glass design and native Media3 audio engine',
+  },
+  faq: {
+    route: 'faq', path: '/faq', title: 'AuraMusic FAQ – Offline Playback, Lyrics & Installation',
+    description: 'Answers about the AuraMusic Android APK, supported devices, local audio formats, synced lyrics, offline listening and app updates.',
+    canonicalUrl: CANONICAL_ORIGIN + '/faq', ogType: 'website',
+    ogImage: CANONICAL_ORIGIN + '/aura_screen.png', ogImageAlt: 'AuraMusic Android player',
+  },
+  github: {
+    route: 'github', path: '/github', title: 'AuraMusic on GitHub – Source Code, Releases & Issues',
+    description: 'Find the official AuraMusic GitHub repository, Android source code, release checksums, issue tracker and contribution guide.',
+    canonicalUrl: CANONICAL_ORIGIN + '/github', ogType: 'website',
+    ogImage: CANONICAL_ORIGIN + '/aura_screen.png', ogImageAlt: 'AuraMusic Android player',
   },
   features: {
     route: 'features', path: '/features',

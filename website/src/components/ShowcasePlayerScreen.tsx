@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Heart, Download, SkipBack, SkipForward, Play, Pause, Volume2, VolumeX, MessageSquare, ListMusic, MoreHorizontal, ChevronDown } from 'lucide-react';
-import { trackTrackSkipped, trackAudioPlayback, trackLyricsView, trackDownload } from '../lib/analytics';
+import { trackTrackSkipped, trackAudioPlayback, trackLyricsView, gtagSafe } from '../lib/analytics';
 
 interface ShowcasePlayerScreenProps {
   onLyricsClick?: () => void;
 }
 
 export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLyricsClick }) => {
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [isLiked, setIsLiked] = useState(false);
   const [progress, setProgress] = useState(1); // in seconds
   const totalDuration = 190; // 3:10 in seconds
@@ -66,7 +67,7 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
           <ChevronDown size={20} className="text-white/80" />
         </span>
         <div className="text-center">
-          <span className="text-[10px] font-mono tracking-widest text-white/45 uppercase block">
+          <span className="text-[10px] font-mono tracking-widest text-white/75 uppercase block">
             NOW PLAYING
           </span>
           <span className="text-xs font-semibold text-white/90 truncate max-w-[180px] block">
@@ -90,7 +91,7 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
         >
           <img
             src="/showcase/asap_album.jpg" loading="lazy" width={395} height={389}
-            alt="Don't Be Dumb - A$AP Rocky"
+            alt="Album artwork"
             className="w-full h-full object-cover"
           />
           {/* Subtle frosted glass specular sheen */}
@@ -123,11 +124,15 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
               />
             </button>
             <button
-              onClick={() => trackDownload('v3.1.0', 'asap_rocky_offline_sample.mp3', 'showcase_player')}
+              aria-pressed={saved}
+              onClick={() => {
+                setSaved(!saved);
+                gtagSafe('event', 'preview_download_click', { screen: 'player' });
+              }}
               className="p-1 text-white/80 hover:text-white transition-colors"
-              title="Download Offline"
+              title={saved ? "Remove from offline preview" : "Preview offline download"}
             >
-              <Download size={20} className="text-white/80" />
+              <Download size={20} className={saved ? 'text-green-300' : 'text-white/80'} />
             </button>
           </div>
         </div>
@@ -141,7 +146,7 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
             style={{ width: `${(progress / totalDuration) * 100}%` }}
           />
         </div>
-        <div className="flex justify-between text-[11px] font-mono text-white/50">
+        <div className="flex justify-between text-[11px] font-mono text-white/75">
           <span>{formatTime(progress)}</span>
           <span>-{formatTime(remainingTime)}</span>
         </div>
@@ -189,7 +194,7 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
       </div>
 
       {/* ── Volume Bar Row ── */}
-      <div className="relative z-10 flex items-center gap-3 px-3 pt-3 text-white/50">
+      <div className="relative z-10 flex items-center gap-3 px-3 pt-3 text-white/75">
         <VolumeX size={16} className="shrink-0" />
         <div className="relative h-1 w-full bg-white/20 rounded-full overflow-hidden">
           <div className="h-full bg-white/85 rounded-full w-[65%]" />

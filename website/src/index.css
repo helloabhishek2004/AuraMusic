@@ -92,7 +92,7 @@ h1, h2, h3, h4, .font-display {
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 
+  box-shadow:
     0 12px 30px -10px rgba(0, 0, 0, 0.8),
     inset 0 1px 0 0 rgba(255, 255, 255, 0.2);
 }
@@ -166,3 +166,40 @@ h1, h2, h3, h4, .font-display {
     animation: none !important;
   }
 }
+
+.lg-glass.aura-link {
+  --lg-glass: rgb(70 52 96 / 42%);
+  --lg-glass-active: rgb(98 72 130 / 62%);
+}
+
+.lg-glass.aura-link[data-primary] {
+  --lg-glass: rgb(151 43 210 / 94%);
+  --lg-glass-active: #b140ed;
+  box-shadow: 0 8px 28px -7px rgb(191 90 242 / 60%);
+}
+
+.lg-segmented.aura-tabs {
+  --lg-tab-width: min(156px, calc((100vw - 32px) / 3));
+  --lg-segment-thumb: #9330cb;
+  --lg-segment-track: rgb(48 36 67 / 64%);
+}
+
+:focus-visible { outline: 3px solid #e9d4ff; outline-offset: 4px; }
+button,summary { cursor: pointer; }
+.skip-link { position: fixed; top: -100px; padding: 12px; background: #16151a; z-index: 80; }
+.skip-link:focus { top: 0; }
+
+/* Preserve the floating glass bar and a 44px menu target on narrow screens. */
+@media (max-width: 639px) {
+  .site-head { top:max(14px, env(safe-area-inset-top)); width:94vw; }
+  .site-head .glass-surface__content { padding:4px; }
+  .site-head nav { padding:0 0 0 10px; }
+  .site-head nav > a { gap:6px; padding-right:0; }
+  .site-head nav > div:last-child { gap:2px; }
+  .site-head .specular-button { padding-inline:12px; min-height:40px; }
+}
+#features, #experience, #architecture, #showcase, #faq, #download { scroll-margin-top:80px; }
+#root:has(.intro-splash) + .analytics-box { visibility:hidden; }
+.analytics-box { position:fixed; bottom:14px; right:14px; z-index:60; width:min(380px,calc(100% - 28px)); padding:18px; background:#171324f7; color:#faf9fd; border:1px solid #534567; border-radius:20px; box-shadow:0 10px 35px #0005; font-size:14px; }
+.analytics-box a { text-decoration:underline; }
+.analytics-box button { border:1px solid #aaa3b4; padding:8px 18px; border-radius:28px; margin:12px 12px 0 0; }

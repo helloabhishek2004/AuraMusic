@@ -1,28 +1,20 @@
 import { ArrowUp, Coffee } from 'lucide-react';
-import React from 'react';
-import { trackGithubVisit, trackPageRedirect, trackPortfolioVisit, trackSocialVisit } from '../lib/analytics';
-import { STUDIO_URL } from '../lib/seo';
 import AnimatedContent from './AnimatedContent';
+import React from 'react';
+import { trackGithubVisit, trackPageRedirect, trackSocialVisit } from '../lib/analytics';
+import { STUDIO_URL } from '../lib/seo';
 import { AuraIconButton } from './AuraIconButton';
 import { AuraLogo } from './AuraLogo';
 import { GithubIcon } from './GithubIcon';
 import { ShareButton } from './ShareButton';
 
-interface FooterProps {
-  onNavigatePrivacy?: () => void;
-  onNavigateTerms?: () => void;
-}
-
-export const Footer: React.FC<FooterProps> = ({
-  onNavigatePrivacy,
-  onNavigateTerms,
-}) => {
+export const Footer: React.FC = () => {
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
-    <footer className="relative z-[140] pt-16 sm:pt-32 pb-12 sm:pb-16 px-4 sm:px-6 overflow-hidden">
+    <footer className="relative z-20 pt-16 sm:pt-32 pb-12 sm:pb-16 px-4 sm:px-6 overflow-hidden">
 
       {/* ── Nebula Dissolving Into Deep Darkness Void ── */}
       <div
@@ -65,36 +57,14 @@ export const Footer: React.FC<FooterProps> = ({
           <a href="#experience" onClick={() => trackPageRedirect('#experience', 'internal_nav')} className="hover:text-white transition-colors">Experience</a>
           <a href="#architecture" onClick={() => trackPageRedirect('#architecture', 'internal_nav')} className="hover:text-white transition-colors">Architecture</a>
           <a href="#showcase" onClick={() => trackPageRedirect('#showcase', 'internal_nav')} className="hover:text-white transition-colors">Showcase</a>
-          <a href="#faq" onClick={() => trackPageRedirect('#faq', 'internal_nav')} className="hover:text-white transition-colors">FAQ</a>
+          <a href="/faq" className="hover:text-white">FAQ</a>
+          <a href="/github" className="hover:text-white">Source code</a>
           <a href="/download" className="hover:text-white transition-colors">Download</a>
           <a href="/philosophy" className="hover:text-white transition-colors">Philosophy</a>
           <a href="/contact" className="hover:text-white transition-colors">Contact</a>
-          <a
-            href="/privacy"
-            onClick={(e) => {
-              trackPageRedirect('/privacy', 'internal_nav');
-              if (onNavigatePrivacy) {
-                e.preventDefault();
-                onNavigatePrivacy();
-              }
-            }}
-            className="hover:text-white text-[#DAB9FF]/90 transition-colors"
-          >
-            Privacy Policy
-          </a>
-          <a
-            href="/terms"
-            onClick={(e) => {
-              trackPageRedirect('/terms', 'internal_nav');
-              if (onNavigateTerms) {
-                e.preventDefault();
-                onNavigateTerms();
-              }
-            }}
-            className="hover:text-white text-[#DAB9FF]/90 transition-colors"
-          >
-            Terms of Service
-          </a>
+          <a href="/privacy" className="text-[#DAB9FF] hover:text-white">Privacy Policy</a>
+          <a href="/terms" className="text-[#DAB9FF] hover:text-white">Terms of Service</a>
+          <button type="button" className="hover:text-white" data-analytics-settings>Analytics settings</button>
           <a
             href="https://github.com/helloabhishek2004/AuraMusic"
             target="_blank"
@@ -117,7 +87,7 @@ export const Footer: React.FC<FooterProps> = ({
             href={STUDIO_URL}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={() => trackPortfolioVisit('footer_links')}
+            onClick={() => trackSocialVisit('studio', STUDIO_URL, 'footer')}
             className="hover:text-white transition-colors"
           >
             Manjadikuru Studio
@@ -125,12 +95,12 @@ export const Footer: React.FC<FooterProps> = ({
         </div>
 
         {/* Legal & Source Disclaimer */}
-        <div className="mt-14 max-w-xl text-xs text-white/40 leading-relaxed font-body">
+        <div className="mt-14 max-w-xl text-xs text-white/65 leading-relaxed font-body">
           AuraMusic is an independent source-available personal project developed by Abhishek (@helloabhishek2004) for personal study, technical research, and experimentation with modern Android audio architecture. AuraMusic does not host, store, or distribute copyrighted media files.
         </div>
 
         {/* Bottom Bar: Copyright & Back to Top */}
-        <div className="mt-12 pt-8 w-full border-t border-white/[0.06] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-white/45">
+        <div className="mt-12 pt-8 w-full border-t border-white/[0.06] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-white/65">
           <div>
             © 2026 Abhishek (@helloabhishek2004). Source-available on GitHub.
           </div>

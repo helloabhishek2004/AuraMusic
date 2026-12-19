@@ -10,8 +10,8 @@
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta name="format-detection" content="telephone=no, date=no, email=no, address=no" />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#21083f" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#21083f" />
+    <meta name="theme-color" content="#07070c" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#07070c" />
     <meta name="application-name" content="AuraMusic" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -21,16 +21,6 @@
     <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
     <link rel="alternate" type="text/plain" title="AI & LLM Context" href="/llms.txt" />
     <link rel="author" href="/humans.txt" />
-
-    <!-- Google tag (gtag.js) dataLayer bootstrap -->
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag() {
-        dataLayer.push(arguments);
-      }
-      gtag("js", new Date());
-      gtag("config", "G-TX8EQV2624", { send_page_view: false });
-    </script>
 
     <!-- Google Search Console Verification -->
     <meta
@@ -44,36 +34,21 @@
     <link rel="manifest" href="/manifest.webmanifest" />
 
     <!-- route-metadata -->
-    <title>AuraMusic | Free Ad-Free Music Player for Android</title>
+    <title>AuraMusic – Free Android Music Player & APK Download</title>
     <!-- /route-metadata -->
     <meta name="publisher" content="Manjadikuru Studio" />
     <noscript><style>
       .intro-splash { display: none !important; }
       #root .opacity-0 { opacity: 1; pointer-events: auto; }
+      #root h2 span, #root h4 span { opacity: 1 !important; filter: none !important; transform: none !important; }
       #root [style*="visibility:hidden"] { visibility: visible !important; }
     </style></noscript>
     <style>
       html, body {
         margin: 0;
         padding: 0;
-        background-color: #0e031e;
+        background-color: #07070c;
         color: #ffffff;
-      }
-      .initial-aura-splash {
-        position: fixed;
-        inset: 0;
-        z-index: 9999;
-        background:
-          radial-gradient(ellipse at 18% 4%, #512184 0%, transparent 46%),
-          linear-gradient(145deg, #3d1566 0%, #21083f 48%, #0e031e 100%);
-        overflow: hidden;
-      }
-      .initial-aura-splash::after {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background: radial-gradient(ellipse at center, transparent 28%, rgba(24, 4, 57, 0.4) 100%);
-        pointer-events: none;
       }
     </style>
   </head>
@@ -81,6 +56,11 @@
     class="bg-[#07070C] text-[#FFFFFF] antialiased selection:bg-[#BF5AF2]/30 selection:text-white overflow-x-hidden min-h-screen"
   >
     <div id="root"><div class="initial-aura-splash" aria-hidden="true"></div></div>
+    <aside hidden class="analytics-box" aria-label="Website analytics">
+      <p>Allow Google Analytics cookies to measure website visits and APK download clicks? <a href="/privacy#zero-telemetry">Privacy details</a></p>
+      <button type="button" data-choice="no">Decline</button>
+      <button type="button" data-choice="yes">Allow</button>
+    </aside>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

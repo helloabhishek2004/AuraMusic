@@ -1,15 +1,66 @@
-import React, { useState, useEffect } from 'react';
-import { ArrowUpRight, Download, Play, Pause, SkipForward, SkipBack, Sparkles, ShieldCheck, Cpu, Radio, Disc3 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, Download, Play, Pause, SkipForward, SkipBack, Headphones, ShieldCheck, Cpu, Radio, Disc3 } from 'lucide-react';
 import { AuraLogo } from './AuraLogo';
 import { SpecularButton } from './SpecularButton';
 import { AuraChip } from './AuraChip';
 import { AuraIconButton } from './AuraIconButton';
 import AnimatedContent from './AnimatedContent';
-import { fetchLatestRelease, FALLBACK_RELEASE, initiateApkDownload } from '../lib/release';
-import { trackGithubVisit, trackPageRedirect, trackTrackSkipped, trackAudioPlayback } from '../lib/analytics';
+import { fetchLatestRelease, FALLBACK_RELEASE } from '../lib/release';
+import { trackGithubVisit, trackDownload, trackPageRedirect, trackTrackSkipped, trackAudioPlayback } from '../lib/analytics';
 
-export const Hero: React.FC = () => {
-  const [isPlaying, setIsPlaying] = useState(true);
+const cuts = [
+  { title: 'Afterglow', notes: [57, 64, 71, 72, 67, 64, 60, 55] },
+  { title: 'Blue hour', notes: [50, 57, 62, 65, 69, 72, 69, 60] },
+  { title: 'Coastline', notes: [53, 60, 64, 69, 72, 67, 64, 60] },
+];
+
+// Short original loops. No media download or audio context until a listener presses play.
+export function Hero() {
+  const [index, setIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const audio = useRef<AudioContext | null>(null);
+  const cut = cuts[index];
+  useEffect(() => () => { void audio.current?.close(); }, []);
+  useEffect(() => {
+    const ctx = audio.current;
+    if (!ctx || !playing) return;
+    const bus = ctx.createGain();
+    bus.connect(ctx.destination);
+    let beat = 0;
+    let next = ctx.currentTime;
+    const schedule = () => {
+      next = Math.max(next, ctx.currentTime);
+      while (next < ctx.currentTime + 0.3) {
+        const tone = ctx.createOscillator();
+        const gain = ctx.createGain();
+        tone.frequency.value = 440 * 2 ** ((cut.notes[beat++ % cut.notes.length] - 69) / 12);
+        gain.gain.setValueAtTime(0, next);
+        gain.gain.linearRampToValueAtTime(0.085, next + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, next + 1.6);
+        tone.connect(gain).connect(bus);
+        tone.start(next);
+        tone.stop(next + 1.65);
+        next += 0.38;
+      }
+    };
+    schedule();
+    const timer = window.setInterval(schedule, 150);
+    return () => {
+      clearInterval(timer);
+      bus.gain.setTargetAtTime(0, ctx.currentTime, 0.01);
+      window.setTimeout(() => bus.disconnect(), 100);
+    };
+  }, [playing, cut]);
+  function toggle() {
+    audio.current ??= new AudioContext();
+    if (!playing) void audio.current.resume();
+    trackAudioPlayback(playing ? 'pause' : 'play', cut.title, 'hero_player');
+    setPlaying(!playing);
+  }
+  function skip(step: number) {
+    trackTrackSkipped(step < 0 ? 'prev' : 'next', cut.title, 'hero_player');
+    setIndex((index + cuts.length + step) % cuts.length);
+  }
   const [release, setRelease] = useState(FALLBACK_RELEASE);
 
   useEffect(() => {
@@ -20,7 +71,7 @@ export const Hero: React.FC = () => {
     <section className="relative pt-20 sm:pt-24 md:pt-32 pb-12 sm:pb-16 px-2 sm:px-6 flex justify-center items-center overflow-hidden">
       {/* ── Outer Portal Stage Frame (92-95vw, max-w-1500px, 32-48px radius) ── */}
       <div className="relative w-full max-w-[1440px] min-h-[75vh] md:min-h-[86vh] rounded-[28px] sm:rounded-[44px] bg-[#0A0912]/80 border border-white/[0.08] shadow-[0_30px_90px_-20px_rgba(0,0,0,0.9),inset_0_1px_1px_0_rgba(255,255,255,0.12)] overflow-hidden flex flex-col justify-between p-4 sm:p-10 md:p-14">
-        
+
         {/* ── Atmospheric Inside Glows (Asymmetrical Sonic Nebula) ── */}
         <div
           className="absolute -top-[15%] -left-[10%] w-[350px] sm:w-[700px] h-[350px] sm:h-[700px] rounded-full opacity-[0.28] blur-[60px] sm:blur-[100px] pointer-events-none mix-blend-screen"
@@ -95,7 +146,7 @@ export const Hero: React.FC = () => {
 
         {/* ── Main Hero Layout: Asymmetric Content & Floating Player ── */}
         <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center my-auto py-8">
-          
+
           {/* Left Column: Editorial Headline & Copy (7 cols) */}
           <AnimatedContent
             distance={70}
@@ -108,21 +159,11 @@ export const Hero: React.FC = () => {
             trigger="mount"
             className="lg:col-span-7 flex flex-col items-start text-left max-w-2xl"
           >
-            {/* Context Pill Badge */}
-            <div className="mb-6">
-              <AuraChip
-                size="sm"
-                variant="violet"
-                pulseDot="#BF5AF2"
-                label={`AuraMusic ${release.version} Official Architecture`}
-              />
-            </div>
-
             {/* Main Headline */}
             <h1
               className="font-display font-extrabold text-3xl sm:text-5xl lg:text-[72px] leading-[1.1] sm:leading-[1.08] tracking-[-0.03em] text-white"
             >
-              Music,{' '}
+              <span className="sr-only">AuraMusic - </span>Music,{' '}
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#FFFFFF] via-[#E2DDEE] to-[#DAB9FF]/90">
                 in its
               </span>{' '}
@@ -139,8 +180,7 @@ export const Hero: React.FC = () => {
             <p
               className="mt-4 sm:mt-6 text-sm sm:text-lg text-white/75 leading-relaxed font-body font-normal max-w-xl"
             >
-              A free, ad-free Android music player engineered for distraction-free listening,
-              featuring true offline playback, local file management, and native AndroidX Media3 sound fidelity.
+              AuraMusic is a free Android music player with no ads. Play local files, stream songs and follow synced lyrics. Save your favourites for the ride home.
             </p>
 
             {/* High-Intent Value Chips */}
@@ -161,7 +201,7 @@ export const Hero: React.FC = () => {
 
             {/* CTAs Cluster */}
             <div
-              className="mt-6 sm:mt-10 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4 w-full sm:w-auto"
+              className="hero-links mt-6 sm:mt-10 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4 flex-wrap w-full sm:w-auto"
             >
               {/* Primary CTA */}
               <SpecularButton
@@ -182,7 +222,7 @@ export const Hero: React.FC = () => {
                 autoAnimate={false}
                 className="w-full sm:w-auto shadow-[0_10px_35px_-5px_rgba(191,90,242,0.6)]"
               >
-                <Sparkles size={16} strokeWidth={1.8} className="text-white" />
+                <Headphones size={16} strokeWidth={1.8} className="text-white" />
                 <span>Explore AuraMusic</span>
               </SpecularButton>
 
@@ -212,10 +252,7 @@ export const Hero: React.FC = () => {
               <SpecularButton
                 href={release.apkUrl}
                 download={release.apkName}
-                onClick={(e) => {
-                  e.preventDefault();
-                  initiateApkDownload(release.apkUrl, release.apkName, 'hero_cta');
-                }}
+                onClick={() => trackDownload(release.version, release.apkName, 'hero_cta')}
                 size="sm"
                 radius={999}
                 tint="#1e1828"
@@ -234,7 +271,7 @@ export const Hero: React.FC = () => {
                 <span>Download APK ({release.version})</span>
               </SpecularButton>
             </div>
-
+            <a href="/download" className="mt-4 text-sm text-[#DAB9FF] underline underline-offset-4">Android 7.0+ · Installation guide</a>
             {/* Quick Architecture Indicators */}
             <div
               className="mt-8 sm:mt-12 flex flex-wrap items-center gap-2.5 sm:gap-3"
@@ -273,7 +310,7 @@ export const Hero: React.FC = () => {
             trigger="mount"
             className="lg:col-span-5 flex justify-center lg:justify-end relative w-full"
           >
-            
+
             {/* Ambient Radial Under-Glow for the Player */}
             <div
               className="absolute -inset-4 rounded-3xl opacity-40 blur-3xl pointer-events-none"
@@ -284,7 +321,7 @@ export const Hero: React.FC = () => {
 
             {/* The Floating Liquid Glass Player Card */}
             <div className="relative w-full max-w-[340px] sm:max-w-[390px] rounded-[28px] sm:rounded-[32px] p-4 sm:p-6 flex flex-col bg-[#12101C]/85 border border-white/[0.14] shadow-[0_30px_70px_-15px_rgba(0,0,0,0.9),inset_0_1px_1px_rgba(255,255,255,0.25)] backdrop-blur-2xl animate-ambient-drift">
-              
+
               {/* Card Header with Aura Branding & Status */}
               <div className="flex items-center justify-between mb-5 text-xs text-white/60 font-mono">
                 <div className="flex items-center gap-2">
@@ -312,12 +349,12 @@ export const Hero: React.FC = () => {
                 />
                 {/* Frosted Specular Sheen Over Artwork */}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-white/10 pointer-events-none" />
-                
+
                 {/* Dynamic Waveform Visualizer simulation inside album art */}
                 <div className="absolute bottom-3 left-4 right-4 flex items-end justify-between gap-1 h-7 px-3 py-1 rounded-full bg-black/40 backdrop-blur-md border border-white/10">
                   <div className="flex items-center gap-1.5 text-[10px] font-mono text-white/75">
                     <Radio size={11} strokeWidth={1.8} className="text-[#46F5E0] animate-pulse" />
-                    <span>SYNCS OVER LRCLIB</span>
+                    <span>AURAMUSIC DEMO</span>
                   </div>
                   <div className="flex items-end gap-1 h-3.5">
                     {[40, 75, 55, 90, 60, 85, 45].map((h, i) => (
@@ -325,9 +362,9 @@ export const Hero: React.FC = () => {
                         key={i}
                         className="w-[2.5px] rounded-full bg-[#BF5AF2]"
                         style={{
-                          height: isPlaying ? `${h}%` : '20%',
+                          height: playing ? `${h}%` : '20%',
                           transition: 'height 0.3s ease',
-                          animation: isPlaying ? `pulse ${1 + (i % 3) * 0.3}s ease-in-out infinite` : 'none',
+                          animation: playing ? `pulse ${1 + (i % 3) * 0.3}s ease-in-out infinite` : 'none',
                         }}
                       />
                     ))}
@@ -337,18 +374,18 @@ export const Hero: React.FC = () => {
 
               {/* Track Metadata & Audio Quality Chip */}
               <div className="flex items-center justify-between mb-4">
-                <div className="truncate pr-3">
+                <div className="truncate pr-3" aria-live="polite">
                   <p className="font-display font-bold text-lg text-white truncate tracking-tight">
-                    Sonic Nebula (Original Mix)
+                    {cut.title}
                   </p>
                   <p className="text-xs text-[#DAB9FF]/70 truncate mt-0.5 font-medium">
-                    Aura Sound Collective • Liquid Ambient
+                    AuraMusic · Loop {index + 1} of {cuts.length}
                   </p>
                 </div>
                 <AuraChip
                   size="xs"
                   variant="default"
-                  label="FLAC"
+                  label="DEMO"
                 />
               </div>
 
@@ -359,7 +396,7 @@ export const Hero: React.FC = () => {
                     size="xs"
                     variant="violet"
                     pulseDot="#BF5AF2"
-                    label="SYNCED LYRICS"
+                    label="LYRICS PREVIEW"
                   />
                 </div>
                 <p className="text-xs text-white/90 font-medium leading-relaxed italic mt-1">
@@ -390,15 +427,11 @@ export const Hero: React.FC = () => {
                   aria-label="Previous track"
                   variant="ghost"
                   size="md"
-                  onClick={() => trackTrackSkipped('prev', 'Sonic Nebula (Original Mix)', 'hero_player')}
+                  onClick={() => skip(-1)}
                 />
 
                 <SpecularButton
-                  onClick={() => {
-                    const nextState = !isPlaying;
-                    setIsPlaying(nextState);
-                    trackAudioPlayback(nextState ? 'play' : 'pause', 'Sonic Nebula (Original Mix)', 'hero_player');
-                  }}
+                  onClick={toggle}
                   size="sm"
                   radius={999}
                   tint="#BF5AF2"
@@ -409,10 +442,10 @@ export const Hero: React.FC = () => {
                   proximity={75}
                   followMouse
                   autoAnimate={false}
-                  className="!p-4 shadow-[0_0_25px_rgba(191,90,242,0.6)] active:scale-[0.94] transition-transform"
-                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                  className="aura-play !p-4 shadow-[0_0_25px_rgba(191,90,242,0.6)] active:scale-[0.94] transition-transform"
+                  aria-label={playing ? 'Pause' : 'Play'}
                 >
-                  {isPlaying ? <Pause size={20} strokeWidth={1.8} /> : <Play size={20} strokeWidth={1.8} className="translate-x-0.5" />}
+                  {playing ? <Pause size={20} strokeWidth={1.8} /> : <Play size={20} strokeWidth={1.8} className="translate-x-0.5" />}
                 </SpecularButton>
 
                 <AuraIconButton
@@ -420,7 +453,7 @@ export const Hero: React.FC = () => {
                   aria-label="Next track"
                   variant="ghost"
                   size="md"
-                  onClick={() => trackTrackSkipped('next', 'Sonic Nebula (Original Mix)', 'hero_player')}
+                  onClick={() => skip(1)}
                 />
               </div>
             </div>

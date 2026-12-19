@@ -1,4 +1,4 @@
-import { STUDIO_URL } from './seo';
+import { PORTFOLIO_URL, CANONICAL_ORIGIN } from './seo';
 
 /**
  * Google Analytics 4 (GA4) Integration & Event Tracking Service
@@ -33,56 +33,69 @@ export const GA_MEASUREMENT_ID: string =
   "G-TX8EQV2624";
 
 let isInitialized = false;
+const preference = 'aura.website.analytics';
 
-/**
- * Initializes Google Analytics (gtag.js) script dynamically if not already present.
- */
-export function initGA(customId?: string): void {
-  if (typeof window === "undefined") return;
-
-  const id = customId || GA_MEASUREMENT_ID;
-  if (!id) {
-    if (import.meta.env?.DEV) {
-      console.info(
-        "[GA4] No VITE_GA_MEASUREMENT_ID configured. Analytics events will be logged in console.",
-      );
-    }
-    return;
-  }
-
-  if (isInitialized) return;
-
-  // Initialize dataLayer
-  window.dataLayer = window.dataLayer || [];
-  window.gtag = function gtag() {
-    window.dataLayer.push(arguments);
-  };
-
-  // Check if script is already in document (skip external script in dev or headless browser)
-  const existingScript = document.querySelector(
-    `script[src*="googletagmanager.com/gtag/js?id=${id}"]`,
-  );
-  if (!existingScript && !import.meta.env?.DEV && !navigator.webdriver) {
-    const script = document.createElement("script");
-    script.async = true;
-    script.src = `https://www.googletagmanager.com/gtag/js?id=${id}`;
-    document.head.appendChild(script);
-  }
-
-  window.gtag("js", new Date());
-  window.gtag("config", id, {
-    send_page_view: false, // Dispatched manually for accurate SPA virtual pageviews
-  });
-
+function enableAnalytics() {
+  if (isInitialized || !/^G-[A-Z0-9]+$/.test(GA_MEASUREMENT_ID)) return;
   isInitialized = true;
-  if (import.meta.env?.DEV) {
-    console.log(`[GA4] Initialized with Measurement ID: ${id}`);
-  }
+  window.dataLayer ||= [];
+  window.gtag = function gtag() { window.dataLayer.push(arguments); };
+  window.gtag('consent', 'default', {
+    analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
+  });
+  window.gtag('js', new Date());
+  window.gtag('config', GA_MEASUREMENT_ID, {
+    send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false,
+    cookie_domain: 'none',
+  });
+  trackPageView(location.pathname, document.title);
+  const tag = document.createElement('script');
+  tag.async = true;
+  tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA_MEASUREMENT_ID;
+  document.head.appendChild(tag);
 }
 
-/**
- * Helper to dispatch gtag commands safely
- */
+export function initGA() {
+  const panel = document.querySelector<HTMLElement>('.analytics-box');
+  if (!panel) return;
+  const production = location.origin === CANONICAL_ORIGIN && import.meta.env.PROD;
+  let choice: string | null = null;
+  try { choice = localStorage.getItem(preference); } catch { /* Storage blocked */ }
+  panel.hidden = choice === 'yes' || choice === 'no';
+  if (production && choice === 'yes') enableAnalytics();
+
+  document.addEventListener('click', e => {
+    if (!(e.target instanceof Element)) return;
+    if (e.target.closest('[data-analytics-settings]')) {
+      panel.hidden = false;
+      panel.querySelector('button')?.focus();
+      return;
+    }
+    const value = e.target.closest<HTMLElement>('[data-choice]')?.dataset.choice;
+    if (value === 'yes' || value === 'no') {
+      panel.hidden = true;
+      try { localStorage.setItem(preference, value); } catch { /* Session only */ }
+      if (production && value === 'yes') enableAnalytics();
+      if (value === 'no') {
+        if (isInitialized) window.gtag('consent', 'update', { analytics_storage: 'denied' });
+        for (const cookie of document.cookie.split(';')) {
+          const name = cookie.split('=')[0].trim();
+          if (/^_ga($|_)/.test(name)) document.cookie = name + '=; Max-Age=0; Path=/';
+        }
+        if (isInitialized) location.reload();
+      }
+      return;
+    }
+    const link = e.target.closest('a');
+    if (!link || !document.querySelector('[data-guide]')) return;
+    if (link.pathname.endsWith('.apk')) {
+      const filename = link.pathname.split('/').pop() || '';
+      trackDownload(link.pathname.split('/').at(-2) || '', filename, 'download_guide');
+    } else if (link.hostname === 'github.com') trackGithubVisit(location.pathname, link.href);
+    else if (link.origin === location.origin) trackPageRedirect(link.pathname);
+  });
+}
+
 export function gtagSafe(...args: any[]): void {
   if (typeof window !== "undefined" && typeof window.gtag === "function") {
     try {
@@ -105,7 +118,7 @@ export function trackPageView(pagePath: string, pageTitle?: string): void {
     page_path: pagePath,
     page_title:
       pageTitle || (typeof document !== "undefined" ? document.title : ""),
-    page_location: typeof window !== "undefined" ? window.location.href : "",
+    page_location: typeof window !== "undefined" ? window.location.origin + window.location.pathname : "",
   });
 }
 
@@ -117,19 +130,12 @@ export function trackDownload(
   apkName: string,
   source: string = "website",
 ): void {
-  // Custom semantic event
+  // Placement must never use GA’s campaign source parameter.
+  // Count a download intent once. The GitHub transfer happens outside this site.
   gtagSafe("event", "download_apk", {
     version,
     apk_name: apkName,
-    source,
-  });
-
-  // Standard GA4 recommended file_download event
-  gtagSafe("event", "file_download", {
-    file_name: apkName,
-    file_extension: "apk",
-    link_text: `Download APK (${version})`,
-    source,
+    interaction_location: source,
   });
 }
 
@@ -154,13 +160,13 @@ export function trackGithubVisit(
   url: string = "https://github.com/helloabhishek2004/AuraMusic",
 ): void {
   gtagSafe("event", "github_visit", {
-    source,
+    interaction_location: source,
     url,
   });
 
   gtagSafe("event", "outbound_click", {
     destination: "github",
-    source,
+    interaction_location: source,
     url,
   });
 }
@@ -170,16 +176,16 @@ export function trackGithubVisit(
  */
 export function trackPortfolioVisit(
   source: string,
-  url: string = STUDIO_URL,
+  url: string = PORTFOLIO_URL,
 ): void {
   gtagSafe("event", "portfolio_visit", {
-    source,
+    interaction_location: source,
     url,
   });
 
   gtagSafe("event", "outbound_click", {
     destination: "portfolio",
-    source,
+    interaction_location: source,
     url,
   });
 }
@@ -194,13 +200,13 @@ export function trackSocialVisit(
 ): void {
   gtagSafe("event", "social_visit", {
     platform,
-    source,
+    interaction_location: source,
     url,
   });
 
   gtagSafe("event", "outbound_click", {
     destination: platform,
-    source,
+    interaction_location: source,
     url,
   });
 }
@@ -216,7 +222,7 @@ export function trackTrackSkipped(
   gtagSafe("event", "track_skipped", {
     direction,
     track_title: trackTitle,
-    component_source: source,
+    interaction_location: source,
   });
 }
 
@@ -249,7 +255,7 @@ export function trackAudioPlayback(
 ): void {
   gtagSafe("event", action === "play" ? "audio_play" : "audio_pause", {
     track_title: trackTitle,
-    source,
+    interaction_location: source,
   });
 }
 

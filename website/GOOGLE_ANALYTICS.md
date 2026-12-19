@@ -1,52 +1,30 @@
-# Google Analytics 4 (GA4) Integration & Tracking Guide
+# AuraMusic website analytics
 
-This website is integrated with Google Analytics 4 (GA4) with custom event tracking for user actions, conversions, downloads, and social traffic.
+The website uses the AuraMusic GA4 web stream for `https://listenwith-auramusic.vercel.app`. The default measurement ID is `G-TX8EQV2624`. A build can override it with `VITE_GA_MEASUREMENT_ID`. The Android application has no dependency on this code.
 
----
+## Collection and consent
 
-## 1. Quick Setup
+The site loads the Google tag only on the production origin after the visitor chooses Allow. The visitor can change the choice from Analytics settings or the privacy page. Declining prevents loading the tag. Revoking consent clears the site's GA cookies and reloads the document. Advertising signals and personalization are disabled.
 
-1. Copy or edit `website/.env` (or add to your Vercel Project Environment Variables):
-   ```bash
-   VITE_GA_MEASUREMENT_ID="G-XXXXXXXXXX"
-   ```
-2. Replace `G-XXXXXXXXXX` with your GA4 Measurement ID from the Google Analytics dashboard:
-   - Navigate to **Google Analytics** &rarr; **Admin** &rarr; **Data Streams** &rarr; **Web Stream**.
-   - Copy the **Measurement ID** (`G-...`).
-3. Run or deploy:
-   ```bash
-   npm run dev      # Test locally (events log to browser console in DEV mode)
-   npm run build    # Production build
-   ```
+Each page has its own HTML document. The entry script sends one manual page view after initialization. Avoid adding another tag snippet to the HTML template. Web stream history-based enhanced measurement should be disabled if fragment navigation starts producing extra page views.
 
----
+## Reports
 
-## 2. Tracked Events & Metrics
+| Event | Interpretation |
+| --- | --- |
+| download_apk | Click on a signed APK link. Marked as a key event. GitHub serves the file, so this cannot verify completed downloads or installs. |
+| github_visit | Visit to a repository, release, issue or profile link |
+| portfolio_visit | Visit to Abhishek’s portfolio |
+| preview_select | Switch between showcase screens |
+| faq_toggle | FAQ question opened or closed |
+| share | Successful native share or clipboard copy |
+| audio_play, audio_pause, track_skipped | Interactions with the website player or preview |
 
-All events are strongly typed in [`src/lib/analytics.ts`](./src/lib/analytics.ts) and fire asynchronously with safe fallbacks.
+Use the event-scoped custom dimension **Website interaction location** (`interaction_location`) to group button placements such as `navbar`, `hero_cta`, `download_section` and `download_guide`. Keep GA's reserved `source` parameter for acquisition. Older data may contain component names in traffic-source reports. Filter the event name to `download_apk` when measuring download intent. Exclude demo interactions and generic file clicks.
 
-| Objective / Metric | GA4 Event Name | Parameters | Where Triggered |
-|---|---|---|---|
-| **Visitors & Pageviews** | `page_view` | `page_path`, `page_title`, `page_location` | Initial load, SPA route transitions (`/`, `/privacy`, `/terms`) |
-| **APK Downloads** | `download_apk` & `file_download` | `version`, `apk_name`, `source` | Hero download button, Nav "Get Aura", Download section, mobile drawer, mock player |
-| **Page / Section Redirects** | `page_redirect` | `destination`, `redirect_type` (`internal_nav` / `route_change`) | Navbar links, Footer links, Legal links, CTA scroll buttons |
-| **GitHub Visits** | `github_visit` & `outbound_click` | `source`, `url` | Header GitHub link, Hero CTA, Releases button, Footer, Creator Story |
-| **Portfolio Visits** | `portfolio_visit` & `outbound_click` | `source`, `url` | Creator Story "Portfolio" button, Footer "Portfolio" link |
-| **Socials & Support Visits** | `social_visit` & `outbound_click` | `platform`, `source`, `url` | "Buy me a coffee" in Creator Story and Footer |
-| **Track Skipped** | `track_skipped` | `direction` (`prev`/`next`), `track_title`, `component_source` | Hero player previous/next buttons, Showcase interactive player skip buttons |
-| **Shared The Link** | `share` & `share_link` | `method` (`native_share`/`clipboard_copy`), `shared_url` | Navigation Share button, Download Section Share button, Footer Share button |
-| **Audio Play / Pause** | `audio_play` / `audio_pause` | `track_title`, `source` | Hero player play/pause button, Showcase player play/pause button |
-| **Sound Mood / Profile** | `sound_profile_change` | `mood` | OptionWheel sound profile selection |
-| **FAQ Toggled** | `faq_toggle` | `question`, `state` | FAQ accordion item expanded/collapsed |
-| **Lyrics Viewed** | `lyrics_view` | `track_title` | Showcase interactive player lyrics button |
+## Release checks
 
----
-
-## 3. Querying via Google Analytics MCP (`analytics-mcp`)
-
-Since the Google Analytics MCP server is connected in your workspace, you can directly ask Antigravity or use MCP tools to inspect analytics data:
-
-- **Real-time visitors**: `run_realtime_report`
-- **Total downloads & conversion metrics**: `run_report` or `run_conversions_report` filtering by `eventName = "download_apk"`
-- **Outbound links**: `run_report` filtering by `eventName = "github_visit"` or `eventName = "portfolio_visit"`
-- **Sharing & Skips**: `run_report` filtering by `eventName = "share"` or `eventName = "track_skipped"`
+1. Build the site and verify that the prerendered guides and landing page each have one entry script.
+2. Confirm that declining sends no Google Analytics requests. In a consented browser, check the tag ID, one page view and interaction events in GA4 DebugView or Realtime.
+3. Check that each actual APK link sends one `download_apk` with the expected version, filename and interaction location. The showcase's download icon should only fire `preview_download_click`.
+4. Open another guide, confirm a fresh page view and revoke consent. Check that a reload no longer loads the tag.

@@ -1,6 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { ChevronDown, RotateCcw, MessageSquare } from 'lucide-react';
-import { AuraChip } from './AuraChip';
 
 const LYRICS = [
   'of these',
@@ -16,10 +15,10 @@ const LYRICS = [
   "I smoked away my brain, I think I'm going dumb"
 ];
 
-export const ShowcaseLyricsScreen: React.FC = () => {
+export function ShowcaseLyricsScreen({ back }: { back: () => void }) {
   const [activeIndex, setActiveIndex] = useState(2);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const lineRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -72,7 +71,7 @@ export const ShowcaseLyricsScreen: React.FC = () => {
 
       {/* ── Top Header with Time-Synced Badge ── */}
       <div className="relative z-20 flex items-center justify-between pt-2 pb-2 px-1 text-white">
-        <button className="w-8 h-8 rounded-full bg-white/[0.08] backdrop-blur-md flex items-center justify-center hover:bg-white/[0.14] active:scale-95 transition-all">
+        <button aria-label="Back to Now Playing" onClick={back} className="w-8 h-8 rounded-full bg-white/[0.08] backdrop-blur-md flex items-center justify-center hover:bg-white/[0.14] active:scale-95 transition-all">
           <ChevronDown size={19} strokeWidth={1.8} className="text-white/85" />
         </button>
 
@@ -80,17 +79,10 @@ export const ShowcaseLyricsScreen: React.FC = () => {
           <span className="text-xs font-semibold text-white/95 truncate block">
             I Smoked Away My Brain (I'm God x ...
           </span>
-          <div className="mt-1">
-            <AuraChip
-              size="xs"
-              variant="violet"
-              pulseDot="#BF5AF2"
-              label="TIME-SYNCED"
-            />
-          </div>
+
         </div>
 
-        <button className="w-8 h-8 rounded-full bg-white/[0.08] backdrop-blur-md flex items-center justify-center hover:bg-white/[0.14] active:scale-95 transition-all">
+        <button aria-label="Restart lyrics" onClick={() => setActiveIndex(0)} className="w-8 h-8 rounded-full bg-white/[0.08] backdrop-blur-md flex items-center justify-center hover:bg-white/[0.14] active:scale-95 transition-all">
           <RotateCcw size={16} strokeWidth={1.8} className="text-white/85" />
         </button>
       </div>
@@ -104,18 +96,18 @@ export const ShowcaseLyricsScreen: React.FC = () => {
         {LYRICS.map((line, idx) => {
           const isActive = idx === activeIndex;
           return (
-            <div
+            <button type="button"
               key={idx}
               ref={(el) => { lineRefs.current[idx] = el; }}
               onClick={() => setActiveIndex(idx)}
-              className={`cursor-pointer transition-all duration-700 select-none ${
+              className={`block text-left cursor-pointer transition-all duration-700 select-none ${
                 isActive
                   ? 'text-white font-extrabold text-lg sm:text-xl leading-snug drop-shadow-[0_0_15px_rgba(255,255,255,0.45)] scale-100 origin-left opacity-100'
-                  : 'text-white/35 font-bold text-base sm:text-lg leading-relaxed hover:text-white/60 opacity-60'
+                  : 'text-white/70 font-bold text-base sm:text-lg leading-relaxed hover:text-white'
               }`}
             >
               {line}
-            </div>
+            </button>
           );
         })}
       </div>

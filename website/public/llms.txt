@@ -1,13 +1,24 @@
 # AuraMusic
 
-> Free, ad-free Android music player by Manjadikuru Studio with local file playback, offline listening and synced lyrics.
+> AuraMusic is a free, ad-free Android music player developed by Abhishek S (@helloabhishek2004) and published by Manjadikuru Studio. It supports Android 7.0 and later. Local files and completed downloads work offline. Streaming requires a connection.
 
-## AuraMusic
+## Listening and installation
+
+Play MP3, FLAC, AAC and WAV files from the Android Local Library without creating an account. Codec support depends on the device. Online search, streaming and fetching new lyrics require internet access. Synced lyrics depend on a match for the recording.
+
+Use the installation guide to find the signed universal Android APK. The GitHub release includes SHA256SUMS.txt for file verification. The source code archives are for developers. This project does not distribute an iOS app.
+
+## Official resources
 
 - [Official website](https://listenwith-auramusic.vercel.app/): Overview of the Android music player.
 - [Music player features](https://listenwith-auramusic.vercel.app/features): Local library, offline playback, lyrics and player controls.
 - [Download AuraMusic](https://listenwith-auramusic.vercel.app/download): Official signed Android APK and installation guidance.
+- [Frequently asked questions](https://listenwith-auramusic.vercel.app/faq): Devices, offline use, lyrics and file support.
+- [GitHub guide](https://listenwith-auramusic.vercel.app/github): Source directories, releases, contribution guidelines and issue reporting.
+- [Source code](https://github.com/helloabhishek2004/AuraMusic): Android and React Native code.
+- [Developer](https://aboutabhishek.runs-on.dev/): Abhishek S.
 - [Privacy policy](https://listenwith-auramusic.vercel.app/privacy): Permissions, local storage and connected services.
+- [Terms of service](https://listenwith-auramusic.vercel.app/terms): Source-available license, use and distribution terms.
 - [Philosophy](https://listenwith-auramusic.vercel.app/philosophy): Approach to local music and ad-free listening.
 - [Contact and support](https://listenwith-auramusic.vercel.app/contact): App support and studio inquiries.
 - [Release notes](https://github.com/helloabhishek2004/AuraMusic/releases/latest): Published updates and APK checksums.

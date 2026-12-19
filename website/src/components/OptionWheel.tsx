@@ -1,4 +1,4 @@
-import React, { useRef, useState, useCallback, useEffect } from 'react';
+import React, { useLayoutEffect, useRef, useState, useCallback, useEffect } from 'react';
 import './OptionWheel.css';
 
 const DEFAULT_ITEMS = [
@@ -111,27 +111,16 @@ export const OptionWheel: React.FC<OptionWheelProps> = ({
   const [selectedIndex, setSelectedIndex] = useState(defaultSelected);
   const [isDragging, setIsDragging] = useState(false);
 
-  const remPx = typeof window !== 'undefined' ? parseFloat(getComputedStyle(document.documentElement).fontSize) || 16 : 16;
+  useLayoutEffect(() => {
+    const remPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    onChangeRef.current = onChange;
+    cfgRef.current = {
+      count: items.length, items, rowH: Math.max(fontSize * spacing * remPx, 1),
+      curve, tilt, blur, fade, minOpacity, side, loop, smoothing, draggable, soundUrl, soundVolume,
+    };
+  });
 
-  onChangeRef.current = onChange;
-  cfgRef.current = {
-    count: items.length,
-    items,
-    rowH: Math.max(fontSize * spacing * remPx, 1),
-    curve,
-    tilt,
-    blur,
-    fade,
-    minOpacity,
-    side,
-    loop,
-    smoothing,
-    draggable,
-    soundUrl,
-    soundVolume
-  };
-
-  const runFrame = useCallback((now: number) => {
+  const runFrame = useCallback(function renderFrame(now: number) {
     const dt = Math.min((now - lastRef.current) / 1000, 0.05);
     lastRef.current = now;
     const cfg = cfgRef.current;
@@ -174,7 +163,7 @@ export const OptionWheel: React.FC<OptionWheelProps> = ({
       el.style.setProperty('--ow-p', Math.max(0, 1 - Math.min(dist, 1)).toFixed(4));
     }
 
-    rafRef.current = settled ? null : requestAnimationFrame(runFrame);
+    rafRef.current = settled ? null : requestAnimationFrame(renderFrame);
   }, []);
 
   const startLoop = useCallback(() => {

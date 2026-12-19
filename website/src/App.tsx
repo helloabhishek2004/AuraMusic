@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { SonicNebulaBackground } from './components/SonicNebulaBackground';
-import { Navigation, getInitialIntroStage, type IntroStage } from './components/Navigation';
+import { Navigation, type IntroStage } from './components/Navigation';
 import { Hero } from './components/Hero';
 import { ExperienceFeatures } from './components/ExperienceFeatures';
 import { ArchitectureEngine } from './components/ArchitectureEngine';
@@ -11,82 +11,24 @@ import { CreatorStory } from './components/CreatorStory';
 import { FaqSection } from './components/FaqSection';
 import { Footer } from './components/Footer';
 import GradualBlur from './components/GradualBlur';
-import { PrivacyPolicy } from './pages/PrivacyPolicy';
-import { TermsOfService } from './pages/TermsOfService';
-import { initGA, trackPageView, trackPageRedirect, trackSoundProfileChange } from './lib/analytics';
-import { applyRouteSeo, type SeoRoute } from './lib/seo';
+import { trackSoundProfileChange } from './lib/analytics';
 
-const Analytics = () => null;
 const OptionWheel = lazy(() => import('./components/OptionWheel').then(({ OptionWheel }) => ({ default: OptionWheel })));
 
-type Route = Extract<SeoRoute, 'home' | 'privacy' | 'terms'>;
-
-export function App({ initialRoute = 'home' }: { initialRoute?: Route }) {
-  const [currentRoute, setCurrentRoute] = useState<Route>(() => {
-    if (typeof window !== 'undefined') {
-      const p = window.location.pathname.toLowerCase();
-      const h = window.location.hash.toLowerCase();
-      if (p === '/privacy' || h === '#/privacy' || h === '#privacy') return 'privacy';
-      if (p === '/terms' || h === '#/terms' || h === '#terms') return 'terms';
-    }
-    return initialRoute;
-  });
-
-  const [introStage, setIntroStage] = useState<IntroStage>(getInitialIntroStage);
+export function App() {
+  const [introStage, setIntroStage] = useState<IntroStage>('initial');
   const [activeSection, setActiveSection] = useState<string>('hero');
   const [showOptionWheel, setShowOptionWheel] = useState(false);
   const [currentMood, setCurrentMood] = useState('Ambient Drift');
 
   useEffect(() => {
-    initGA();
-  }, []);
-
-  useEffect(() => {
-    const meta = applyRouteSeo(currentRoute);
-    trackPageView(meta.path, meta.title);
-  }, [currentRoute]);
-
-  useEffect(() => {
-    const handleLocationChange = () => {
-      const p = window.location.pathname.toLowerCase();
-      const h = window.location.hash.toLowerCase();
-      if (p === '/privacy' || h === '#/privacy' || h === '#privacy') {
-        setCurrentRoute('privacy');
-      } else if (p === '/terms' || h === '#/terms' || h === '#terms') {
-        setCurrentRoute('terms');
-      } else {
-        setCurrentRoute('home');
-      }
-    };
-
-    window.addEventListener('popstate', handleLocationChange);
-    window.addEventListener('hashchange', handleLocationChange);
-    return () => {
-      window.removeEventListener('popstate', handleLocationChange);
-      window.removeEventListener('hashchange', handleLocationChange);
-    };
-  }, []);
-
-  const navigateTo = (route: Route) => {
-    trackPageRedirect(route === 'home' ? '/' : `/${route}`, 'route_change');
-    setCurrentRoute(route);
-    const path = route === 'home' ? '/' : `/${route}`;
-    window.history.pushState({}, '', path);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    applyRouteSeo(route);
-  };
-
-  useEffect(() => {
-    if (currentRoute !== 'home') return;
-
-    const sections = ['hero', 'experience', 'architecture', 'showcase', 'download'];
-
+    const sections = ['hero', 'features', 'architecture', 'showcase', 'faq', 'download'];
     const handleScroll = () => {
       const scrollPosition = window.scrollY + 250;
       for (const sectionId of sections) {
         const el = document.getElementById(sectionId);
         if (el) {
-          const top = el.offsetTop;
+          const top = el.getBoundingClientRect().top + window.scrollY;
           const height = el.offsetHeight;
           if (scrollPosition >= top && scrollPosition < top + height) {
             setActiveSection(sectionId);
@@ -99,32 +41,18 @@ export function App({ initialRoute = 'home' }: { initialRoute?: Route }) {
       const featuresEl = document.getElementById('features') || document.getElementById('experience');
       if (featuresEl) {
         const rect = featuresEl.getBoundingClientRect();
-        setShowOptionWheel(rect.top <= window.innerHeight * 0.75);
+        setShowOptionWheel(window.innerWidth >= 1536 && rect.top <= window.innerHeight * 0.75);
       }
     };
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     handleScroll();
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, [currentRoute]);
-
-  if (currentRoute === 'privacy') {
-    return (
-      <PrivacyPolicy
-        onNavigateHome={() => navigateTo('home')}
-        onNavigateTerms={() => navigateTo('terms')}
-      />
-    );
-  }
-
-  if (currentRoute === 'terms') {
-    return (
-      <TermsOfService
-        onNavigateHome={() => navigateTo('home')}
-        onNavigatePrivacy={() => navigateTo('privacy')}
-      />
-    );
-  }
+    window.addEventListener('resize', handleScroll);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleScroll);
+    };
+  }, []);
 
   const isStageRevealed = introStage === 'morphing' || introStage === 'settled';
 
@@ -134,6 +62,7 @@ export function App({ initialRoute = 'home' }: { initialRoute?: Route }) {
       <SonicNebulaBackground />
 
       {/* ── Cinematic Intro & Floating Glass Capsule Navigation ── */}
+      <a className="skip-link" href="#hero">Skip to content</a>
       <Navigation activeSection={activeSection} onIntroStageChange={setIntroStage} />
 
       {/* ── Main Continuous Stage (Revealed smoothly as the purple intro splash morphs) ── */}
@@ -160,9 +89,7 @@ export function App({ initialRoute = 'home' }: { initialRoute?: Route }) {
 
         <FaqSection />
 
-        <div id="download">
-          <DownloadSection />
-        </div>
+        <DownloadSection />
 
         <CreatorStory />
       </main>
@@ -253,10 +180,7 @@ export function App({ initialRoute = 'home' }: { initialRoute?: Route }) {
           isStageRevealed ? 'opacity-100' : 'opacity-0 pointer-events-none select-none'
         }`}
       >
-        <Footer
-          onNavigatePrivacy={() => navigateTo('privacy')}
-          onNavigateTerms={() => navigateTo('terms')}
-        />
+        <Footer />
       </div>
 
       {/* Subtle fixed edge treatment: ten percent of the visible viewport. */}
@@ -271,9 +195,6 @@ export function App({ initialRoute = 'home' }: { initialRoute?: Route }) {
         opacity={0.96}
         zIndex={30}
       />
-
-      {/* Vercel Web Analytics */}
-      <Analytics />
     </div>
   );
 }

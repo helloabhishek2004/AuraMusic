@@ -1,16 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { AuraLogo } from './AuraLogo';
-import { Download, Menu, X, ArrowUpRight, Sparkles } from 'lucide-react';
+import { Download, Menu, ArrowUpRight } from 'lucide-react';
+import { Sheet } from 'glisse';
+import { GlassLink } from './GlassLink';
 import { GithubIcon } from './GithubIcon';
 import GlassSurface from './GlassSurface';
 import DecryptedText from './DecryptedText';
 import { SpecularButton } from './SpecularButton';
 import { AuraChip } from './AuraChip';
-import { AuraIconButton } from './AuraIconButton';
 import { motion } from 'framer-motion';
-import { fetchLatestRelease, FALLBACK_RELEASE, initiateApkDownload } from '../lib/release';
+import { fetchLatestRelease, FALLBACK_RELEASE } from '../lib/release';
 import { ShareButton } from './ShareButton';
-import { trackGithubVisit, trackPageRedirect } from '../lib/analytics';
+import { trackGithubVisit, trackPageRedirect, trackDownload } from '../lib/analytics';
 
 export type IntroStage =
   | 'initial'
@@ -34,7 +35,7 @@ interface NavigationProps {
   onIntroStageChange?: (stage: IntroStage) => void;
 }
 
-export function getInitialIntroStage(): IntroStage {
+function getInitialIntroStage(): IntroStage {
   if (typeof window === 'undefined') return 'initial';
   const params = new URLSearchParams(window.location.search);
   const forcedStage = params.get('introStage') as IntroStage | null;
@@ -43,17 +44,21 @@ export function getInitialIntroStage(): IntroStage {
   }
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const isAutostart = params.get('autostart') === '1';
-  return prefersReducedMotion || isAutostart ? 'settled' : 'initial';
+  return prefersReducedMotion || isAutostart || !!window.location.hash ? 'settled' : 'initial';
 }
 
 export const Navigation: React.FC<NavigationProps> = ({ activeSection, onIntroStageChange }) => {
-  const [introStage, setIntroStage] = useState<IntroStage>(getInitialIntroStage);
+  const [introStage, setIntroStage] = useState<IntroStage>('initial');
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [release, setRelease] = useState(FALLBACK_RELEASE);
 
   useEffect(() => {
     fetchLatestRelease().then(setRelease);
+    const desktop = matchMedia('(min-width: 1100px)');
+    const close = () => setMobileMenuOpen(false);
+    desktop.addEventListener('change', close);
+    return () => desktop.removeEventListener('change', close);
   }, []);
 
   useEffect(() => {
@@ -67,7 +72,9 @@ export const Navigation: React.FC<NavigationProps> = ({ activeSection, onIntroSt
     window.addEventListener('scroll', handleScroll, { passive: true });
 
     const params = new URLSearchParams(window.location.search);
-    if (introStage === 'settled' || params.has('introStage')) {
+    const start = getInitialIntroStage();
+    if (start !== 'initial') setIntroStage(start);
+    if (start === 'settled' || VALID_STAGES.includes(params.get('introStage') as IntroStage)) {
       return () => {
         window.removeEventListener('scroll', handleScroll);
       };
@@ -161,7 +168,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeSection, onIntroSt
 
       {/* Floating Glass Navigation Bar */}
       <header
-        className={`fixed top-5 md:top-6 left-1/2 -translate-x-1/2 z-40 w-[92vw] max-w-[1080px] transition-all duration-700 ${
+        className={`site-head fixed top-5 md:top-6 left-1/2 -translate-x-1/2 z-40 w-[92vw] max-w-[1080px] transition-all duration-700 ${
           introStage !== 'morphing' && introStage !== 'settled'
             ? 'opacity-0 -translate-y-6 pointer-events-none'
             : 'opacity-100 translate-y-0'
@@ -186,7 +193,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeSection, onIntroSt
           >
             {/* Brand Mark with Aura SVG */}
             <a
-              href="#"
+              href="#hero"
               className="flex items-center gap-3 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF5AF2]/50 rounded-full pr-2"
             >
               <AuraLogo
@@ -197,21 +204,17 @@ export const Navigation: React.FC<NavigationProps> = ({ activeSection, onIntroSt
               <span className="font-display font-bold text-base tracking-tight text-white/95 group-hover:text-white transition-colors">
                 AuraMusic
               </span>
-              <AuraChip
-                size="xs"
-                variant="default"
-                label={release.version}
-                className="hidden sm:inline-flex !bg-white/[0.05]"
-              />
+              <span className="hidden sm:inline-flex"><AuraChip size="xs" variant="default" label={release.version} className="!bg-white/[0.05]" /></span>
             </a>
 
             {/* Desktop Navigation Links (iOS-inspired pill highlight) */}
-            <div className="hidden md:flex items-center gap-1">
+            <div className="hidden min-[1100px]:flex items-center gap-1">
               {navLinks.map((link) => {
                 const isActive = activeSection === link.href.replace('#', '');
                 return (
                   <a
                     key={link.label}
+                    aria-current={isActive ? 'location' : undefined}
                     href={link.href}
                     onClick={() => trackPageRedirect(link.href, 'internal_nav')}
                     className={`relative px-4 py-1.5 text-xs font-medium tracking-tight transition-colors duration-200 rounded-full select-none ${
@@ -237,7 +240,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeSection, onIntroSt
             {/* Right Action Cluster */}
             <div className="flex items-center gap-2 sm:gap-2.5">
               {/* Share Button */}
-              <ShareButton variant="pill" className="hidden lg:inline-flex" />
+              <span className="hidden min-[1100px]:inline-flex"><ShareButton variant="pill" /></span>
 
               {/* GitHub Link */}
               <a
@@ -260,10 +263,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeSection, onIntroSt
               <SpecularButton
                 href={release.apkUrl}
                 download={release.apkName}
-                onClick={(e) => {
-                  e.preventDefault();
-                  initiateApkDownload(release.apkUrl, release.apkName, 'navbar');
-                }}
+                onClick={() => trackDownload(release.version, release.apkName, 'navbar')}
                 size="sm"
                 radius={999}
                 tint="#BF5AF2"
@@ -282,23 +282,17 @@ export const Navigation: React.FC<NavigationProps> = ({ activeSection, onIntroSt
                 <span className="sm:hidden">Get Aura</span>
               </SpecularButton>
 
-              {/* Mobile Hamburger Button with 44px touch target */}
-              <AuraIconButton
-                icon={mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
-                aria-label="Toggle navigation menu"
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                variant="ghost"
-                size="md"
-                className="md:hidden"
-              />
+              <button type="button" className="open-menu grid size-11 place-items-center rounded-full text-white/80 hover:bg-white/10 min-[1100px]:hidden"
+                aria-label="Toggle navigation menu" aria-haspopup="dialog" aria-expanded={mobileMenuOpen}
+                onClick={() => setMobileMenuOpen(true)}>
+                <Menu size={18} />
+              </button>
             </div>
           </nav>
         </GlassSurface>
-
-        {/* Mobile Navigation Drawer / Floating Dropdown */}
-        {mobileMenuOpen && (
-          <div className="md:hidden mt-2 rounded-2xl bg-[#0F0E18]/95 backdrop-blur-2xl border border-white/[0.12] p-4 shadow-[0_20px_40px_rgba(0,0,0,0.85)] animate-in fade-in slide-in-from-top-2 duration-200">
-            <div className="flex flex-col gap-2">
+      </header>
+      <Sheet data-theme="dark" title="AuraMusic" closeButton open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+        <nav aria-label="Mobile" className="flex flex-col gap-2">
               {navLinks.map((link) => (
                 <a
                   key={link.label}
@@ -310,7 +304,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeSection, onIntroSt
                   className="px-4 py-2.5 rounded-xl text-sm font-medium text-white/80 hover:text-white hover:bg-white/[0.06] transition-colors flex items-center justify-between"
                 >
                   <span>{link.label}</span>
-                  <Sparkles size={13} className="text-[#BF5AF2]/60" />
+                  <ArrowUpRight size={13} className="text-[#DAB9FF]" />
                 </a>
               ))}
               <div className="h-[1px] bg-white/[0.08] my-1" />
@@ -338,31 +332,11 @@ export const Navigation: React.FC<NavigationProps> = ({ activeSection, onIntroSt
                 <span>GitHub Repository</span>
                 <ArrowUpRight size={13} className="ml-auto opacity-50" />
               </a>
-              <SpecularButton
-                href={release.apkUrl}
-                download={release.apkName}
-                onClick={(e) => {
-                  e.preventDefault();
-                  setMobileMenuOpen(false);
-                  initiateApkDownload(release.apkUrl, release.apkName, 'mobile_nav');
-                }}
-                size="md"
-                radius={14}
-                tint="#BF5AF2"
-                tintOpacity={0.9}
-                lineColor="#ffffff"
-                baseColor="#9B38DA"
-                intensity={1.5}
-                className="w-full mt-1 shadow-lg shadow-[#BF5AF2]/25 cursor-pointer"
-                followMouse
-              >
-                <Download size={15} />
-                <span>Download APK ({release.version})</span>
-              </SpecularButton>
-            </div>
-          </div>
-        )}
-      </header>
+              <GlassLink href="/download" primary onClick={() => setMobileMenuOpen(false)}>
+                <Download size={15} /> Download &amp; install
+              </GlassLink>
+        </nav>
+      </Sheet>
     </>
   );
 };

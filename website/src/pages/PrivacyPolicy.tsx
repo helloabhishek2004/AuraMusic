@@ -22,16 +22,11 @@ import { AuraLogo } from '../components/AuraLogo';
 import { GithubIcon } from '../components/GithubIcon';
 import { applyRouteSeo } from '../lib/seo';
 
-interface PrivacyPolicyProps {
-  onNavigateHome: () => void;
-  onNavigateTerms: () => void;
-}
-
 const SECTIONS = [
   { id: 'overview', title: '1. Overview & Data Philosophy' },
   { id: 'on-device-data', title: '2. Information Processed On-Device' },
   { id: 'network-requests', title: '3. Direct Outbound Network Requests' },
-  { id: 'zero-telemetry', title: '4. Zero Analytics & Tracking Telemetry' },
+  { id: 'zero-telemetry', title: '4. App and website analytics' },
   { id: 'permissions', title: '5. Android Permissions & Justifications' },
   { id: 'connected-services', title: '6. Optional Connected Services (Google & Spotify)' },
   { id: 'storage-isolation', title: '7. Downloads, Caching & Sandbox Isolation' },
@@ -44,14 +39,13 @@ const SECTIONS = [
   { id: 'contact', title: '14. Contact & Grievance Redressal' },
 ];
 
-export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
-  onNavigateHome,
-  onNavigateTerms,
-}) => {
+export const PrivacyPolicy: React.FC = () => {
   const [activeSection, setActiveSection] = useState<string>('overview');
 
   useEffect(() => {
-    window.scrollTo(0, 0);
+    const target = document.getElementById(location.hash.slice(1));
+    if (target) target.scrollIntoView();
+    else window.scrollTo(0, 0);
     applyRouteSeo('privacy');
 
     const observer = new IntersectionObserver(
@@ -97,14 +91,14 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
       <header className="sticky top-0 z-50 backdrop-blur-xl bg-[#07070C]/85 border-b border-white/[0.08]">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <button
-              onClick={onNavigateHome}
+            <a
+              href="/"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-white/70 hover:text-white hover:bg-white/[0.08] transition-colors"
               aria-label="Back to Home"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back to Home</span>
-            </button>
+            </a>
             <div className="h-4 w-[1px] bg-white/[0.12] hidden sm:block" />
             <div className="flex items-center gap-2">
               <AuraLogo size={24} />
@@ -121,12 +115,12 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
             <span className="text-xs font-mono text-white/50 hidden md:inline">
               Document: Privacy Policy
             </span>
-            <button
-              onClick={onNavigateTerms}
+            <a
+              href="/terms"
               className="text-xs text-[#DAB9FF] hover:text-white transition-colors underline-offset-4 hover:underline"
             >
               Terms of Service →
-            </button>
+            </a>
           </div>
         </div>
       </header>
@@ -144,10 +138,6 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
           trigger="mount"
           className="max-w-3xl mb-12"
         >
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#BF5AF2]/10 border border-[#BF5AF2]/20 text-[#DAB9FF] text-xs font-mono uppercase tracking-wider mb-4">
-            <Shield className="w-3.5 h-3.5 text-[#BF5AF2]" />
-            Official Legal Transparency Notice
-          </div>
           <h1 className="font-display font-extrabold text-3xl sm:text-4xl md:text-5xl text-white tracking-tight leading-tight">
             Privacy Policy & Data Transparency
           </h1>
@@ -372,7 +362,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
             <section id="zero-telemetry" className="scroll-mt-28 space-y-4 pt-6 border-t border-white/[0.08]">
               <h2 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight flex items-center gap-2.5">
                 <EyeOff className="w-5 h-5 text-[#46F5E0]" />
-                4. Zero Analytics & Tracking Telemetry
+                4. App and website analytics
               </h2>
               <p>
                 AuraMusic contains <strong>NO</strong> commercial trackers, analytics software development kits (SDKs), advertising platforms, or telemetry agents. Specifically:
@@ -383,7 +373,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
                 <li>No Sentry, PostHog, Mixpanel, Amplitude, Bugsnag, or Plausible trackers.</li>
                 <li>No advertising SDKs (AdMob, Unity Ads, AppLovin). Zero in-app banner or video ads.</li>
                 <li>No reading of Android Advertising ID (AAID) or hardware identifiers (IMEI, MAC address).</li>
-                <li>The website (<a href="https://listenwith-auramusic.vercel.app" className="text-[#DAB9FF] underline underline-offset-2">listenwith-auramusic.vercel.app</a>) places zero tracking cookies, utilizes zero web beacons, and sets zero persistent identifiers in localStorage.</li>
+                <li>The Android app and this website are separate. If you allow Google Analytics on the website, Google uses cookies to measure page visits, interactions and APK download clicks. The site stores your choice in this browser. Declining leaves Google Analytics off. <button type="button" className="underline" data-analytics-settings>Change analytics settings</button>.</li>
               </ul>
             </section>
 
@@ -734,20 +724,20 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({
           className="mt-16 pt-8 border-t border-white/[0.08] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-white/50"
         >
           <div className="flex items-center gap-4">
-            <button
-              onClick={onNavigateHome}
+            <a
+              href="/"
               className="text-[#DAB9FF] hover:text-white transition-colors flex items-center gap-1"
             >
               <ArrowLeft className="w-3 h-3" />
               <span>Back to AuraMusic</span>
-            </button>
+            </a>
             <span>•</span>
-            <button
-              onClick={onNavigateTerms}
+            <a
+              href="/terms"
               className="text-white/70 hover:text-white transition-colors"
             >
               Terms of Service
-            </button>
+            </a>
           </div>
           <div>
             © 2026 AuraMusic Project • Private by Design

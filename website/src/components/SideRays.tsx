@@ -240,7 +240,7 @@ void main() {
             if (loseCtx) loseCtx.loseContext();
             const canvas = renderer.gl.canvas;
             if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
-          } catch (e) {}
+          } catch { /* The context may already be lost. */ }
         }
         rendererRef.current = null;
         uniformsRef.current = null;

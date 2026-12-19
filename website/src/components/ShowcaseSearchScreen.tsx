@@ -1,5 +1,5 @@
-import React, { useRef, useEffect, useState } from 'react';
-import { Search, X, Play, Heart, Download } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Search, Play, Heart, Download } from 'lucide-react';
 import { AuraChip } from './AuraChip';
 
 interface SongItem {
@@ -8,7 +8,7 @@ interface SongItem {
   image: string;
 }
 
-const TOP_RESULT_IMAGE = 'https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/64/8f/5f/648f5f68-3ffa-e33d-39d0-50210803074f/196871388221.jpg/600x600bb.jpg';
+const TOP_RESULT_IMAGE = '/showcase/asap_album.jpg';
 
 const RELATED_SONGS: SongItem[] = [
   {
@@ -48,28 +48,7 @@ const RELATED_SONGS: SongItem[] = [
   },
 ];
 
-const ARTISTS = [
-  {
-    name: 'Imogen Heap',
-    followers: '3.8M monthly listeners',
-    image: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80',
-  },
-  {
-    name: 'Clams Casino',
-    followers: '1.9M monthly listeners',
-    image: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300&auto=format&fit=crop&q=80',
-  },
-  {
-    name: 'A$AP Rocky',
-    followers: '34M monthly listeners',
-    image: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=300&auto=format&fit=crop&q=80',
-  },
-  {
-    name: 'Dean Blunt',
-    followers: '540K monthly listeners',
-    image: 'https://is1-ssl.mzstatic.com/image/thumb/Music113/v4/3a/59/77/3a5977f8-ff6d-c938-4a47-f94dd85fb1eb/810025346591_cover.jpg/600x600bb.jpg',
-  },
-];
+const ARTISTS = ['Imogen Heap', 'Clams Casino', 'A$AP Rocky', 'Dean Blunt'];
 
 const ALBUMS = [
   {
@@ -94,55 +73,14 @@ const ALBUMS = [
   },
 ];
 
-export const ShowcaseSearchScreen: React.FC = () => {
+export function ShowcaseSearchScreen({ onPlay }: { onPlay: () => void }) {
   const [activeCategory, setActiveCategory] = useState('All');
   const scrollRef = useRef<HTMLDivElement>(null);
-  const isPaused = useRef(false);
-
-  // Smooth continuous auto-scroll loop with pause at top and bottom
-  useEffect(() => {
-    let animId = 0;
-    const scrollContainer = scrollRef.current;
-    if (!scrollContainer) return;
-
-    let waitCounter = 90; // 1.5s initial pause so Top Result is seen
-    let direction: 'down' | 'up' = 'down';
-
-    const step = () => {
-      if (!isPaused.current && scrollContainer) {
-        if (waitCounter > 0) {
-          waitCounter--;
-        } else {
-          if (direction === 'down') {
-            scrollContainer.scrollTop += 0.65;
-            if (scrollContainer.scrollTop + scrollContainer.clientHeight >= scrollContainer.scrollHeight - 2) {
-              direction = 'up';
-              waitCounter = 120; // 2s pause at bottom
-            }
-          } else {
-            scrollContainer.scrollTop -= 2.2; // gentle fast glide back up
-            if (scrollContainer.scrollTop <= 0) {
-              scrollContainer.scrollTop = 0;
-              direction = 'down';
-              waitCounter = 100; // 1.6s pause at top
-            }
-          }
-        }
-      }
-      animId = requestAnimationFrame(step);
-    };
-
-    animId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(animId);
-  }, []);
+  const [following, setFollowing] = useState<number[]>([]);
 
   return (
     <div
       className="relative w-full h-full bg-[#08060E] text-white flex flex-col select-none overflow-hidden font-sans min-w-0"
-      onMouseEnter={() => { isPaused.current = true; }}
-      onMouseLeave={() => { isPaused.current = false; }}
-      onTouchStart={() => { isPaused.current = true; }}
-      onTouchEnd={() => { isPaused.current = false; }}
     >
       
       {/* ── Top Ambient Atmosphere ── */}
@@ -188,14 +126,12 @@ export const ShowcaseSearchScreen: React.FC = () => {
               i smoked away my brain
             </span>
           </div>
-          <button className="w-4 h-4 rounded-full bg-white/10 flex items-center justify-center text-white/70 hover:text-white shrink-0">
-            <X size={10} />
-          </button>
+
         </div>
 
         {/* Category Filter Chips */}
         <div className="flex items-center gap-1.5 pt-2 overflow-x-auto no-scrollbar">
-          {['All', 'Tracks', 'Artists', 'Albums', 'Playlists'].map((cat) => (
+          {['All', 'Tracks', 'Artists', 'Albums'].map((cat) => (
             <AuraChip
               key={cat}
               size="xs"
@@ -203,7 +139,7 @@ export const ShowcaseSearchScreen: React.FC = () => {
               label={cat}
               interactive
               active={activeCategory === cat}
-              onClick={() => setActiveCategory(cat)}
+              onClick={() => { setActiveCategory(cat); scrollRef.current?.scrollTo(0, 0); }}
             />
           ))}
         </div>
@@ -221,7 +157,7 @@ export const ShowcaseSearchScreen: React.FC = () => {
       >
         
         {/* 1. TOP RESULT CARD */}
-        <div className="w-full">
+        <div hidden={activeCategory !== 'All'} className="w-full">
           <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#BF5AF2] uppercase tracking-wider mb-2">
             <span className="w-1 h-3 rounded-full bg-[#BF5AF2]" />
             <span>Top Result</span>
@@ -231,9 +167,12 @@ export const ShowcaseSearchScreen: React.FC = () => {
             <div className="relative w-full aspect-square rounded-xl overflow-hidden mb-3 border border-white/10 shadow-lg bg-[#140D20]">
               <img
                 src={TOP_RESULT_IMAGE}
-                alt="Don't Be Dumb - A$AP Rocky"
+                alt="Album artwork"
                 className="w-full h-full object-cover"
-                loading="lazy"
+                loading="lazy" referrerPolicy="no-referrer"
+                    onError={e => {
+                      if (e.currentTarget.getAttribute('src') !== '/hero-cover.webp') e.currentTarget.src = '/hero-cover.webp';
+                    }}
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
             </div>
@@ -256,7 +195,7 @@ export const ShowcaseSearchScreen: React.FC = () => {
 
             {/* Card Action Row */}
             <div className="flex items-center justify-between pt-3 mt-2 border-t border-white/[0.06]">
-              <button className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#9A34EA] text-white text-xs font-semibold shadow-md shadow-[#9A34EA]/30 active:scale-95 transition-transform">
+              <button onClick={onPlay} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#9A34EA] text-white text-xs font-semibold shadow-md shadow-[#9A34EA]/30 active:scale-95 transition-transform">
                 <Play size={12} className="fill-white" />
                 <span>Play Now</span>
               </button>
@@ -269,7 +208,7 @@ export const ShowcaseSearchScreen: React.FC = () => {
         </div>
 
         {/* 2. RELATED SONGS LIST */}
-        <div className="w-full">
+        <div hidden={activeCategory !== 'All' && activeCategory !== 'Tracks'} className="w-full">
           <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#46F5E0] uppercase tracking-wider mb-2">
             <span className="w-1 h-3 rounded-full bg-[#46F5E0]" />
             <span>Related Songs</span>
@@ -286,7 +225,10 @@ export const ShowcaseSearchScreen: React.FC = () => {
                     src={song.image}
                     alt={song.title}
                     className="w-10 h-10 rounded-lg object-cover border border-white/10 shrink-0 bg-neutral-900"
-                    loading="lazy"
+                    loading="lazy" referrerPolicy="no-referrer"
+                    onError={e => {
+                      if (e.currentTarget.getAttribute('src') !== '/hero-cover.webp') e.currentTarget.src = '/hero-cover.webp';
+                    }}
                   />
                   <div className="truncate min-w-0">
                     <div className="text-xs font-medium text-white truncate">
@@ -308,7 +250,7 @@ export const ShowcaseSearchScreen: React.FC = () => {
         </div>
 
         {/* 3. ARTISTS SECTION */}
-        <div className="w-full">
+        <div hidden={activeCategory !== 'All' && activeCategory !== 'Artists'} className="w-full">
           <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#DAB9FF] uppercase tracking-wider mb-2">
             <span className="w-1 h-3 rounded-full bg-[#DAB9FF]" />
             <span>Artists</span>
@@ -321,24 +263,23 @@ export const ShowcaseSearchScreen: React.FC = () => {
                 className="p-2 rounded-xl bg-white/[0.03] border border-white/[0.05] flex items-center justify-between overflow-hidden"
               >
                 <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                  <img
-                    src={artist.image}
-                    alt={artist.name}
-                    className="w-9 h-9 rounded-full object-cover border border-white/10 bg-neutral-900 shrink-0"
-                    loading="lazy"
-                  />
+                  <span aria-hidden="true" className="grid place-items-center w-9 h-9 rounded-full bg-white/10 text-violet-200 text-xs shrink-0">
+                    {artist.split(' ').map(word => word[0]).join('')}
+                  </span>
                   <div className="truncate min-w-0">
                     <div className="text-xs font-semibold text-white truncate">
-                      {artist.name}
+                      {artist}
                     </div>
-                    <div className="text-[10px] text-white/40 truncate">
-                      {artist.followers}
+                    <div className="text-[10px] text-white/70 truncate">
+                      Artist
                     </div>
                   </div>
                 </div>
 
-                <button className="px-3 py-1 rounded-full text-[10px] font-medium bg-white/[0.06] hover:bg-white/[0.12] text-white/80 border border-white/10 transition-colors shrink-0">
-                  Follow
+                <button aria-pressed={following.includes(i)}
+                  onClick={() => setFollowing(ids => ids.includes(i) ? ids.filter(id => id !== i) : [...ids, i])}
+                  className="px-3 py-1 rounded-full text-[10px] font-medium bg-white/[0.06] hover:bg-white/[0.12] text-white/80 border border-white/10 transition-colors shrink-0">
+                  {following.includes(i) ? 'Following' : 'Follow'}
                 </button>
               </div>
             ))}
@@ -346,7 +287,7 @@ export const ShowcaseSearchScreen: React.FC = () => {
         </div>
 
         {/* 4. ALBUMS SECTION */}
-        <div className="w-full">
+        <div hidden={activeCategory !== 'All' && activeCategory !== 'Albums'} className="w-full">
           <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#BF5AF2] uppercase tracking-wider mb-2">
             <span className="w-1 h-3 rounded-full bg-[#BF5AF2]" />
             <span>Albums</span>
@@ -359,7 +300,10 @@ export const ShowcaseSearchScreen: React.FC = () => {
                   src={album.image}
                   alt={album.title}
                   className="w-full aspect-square rounded-lg object-cover border border-white/10 mb-1.5 bg-neutral-900"
-                  loading="lazy"
+                  loading="lazy" referrerPolicy="no-referrer"
+                    onError={e => {
+                      if (e.currentTarget.getAttribute('src') !== '/hero-cover.webp') e.currentTarget.src = '/hero-cover.webp';
+                    }}
                 />
                 <div className="text-xs font-semibold text-white truncate">
                   {album.title}
