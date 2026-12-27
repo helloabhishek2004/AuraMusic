@@ -11,7 +11,7 @@
 
   <!-- Badges -->
   <p align="center">
-    <a href="#-tech-stack"><img src="https://img.shields.io/badge/Version-v5.0.1-8A2BE2?style=for-the-badge&logo=android&logoColor=white" alt="Version" /></a>
+    <a href="#-tech-stack"><img src="https://img.shields.io/badge/Version-v5.0.2-8A2BE2?style=for-the-badge&logo=android&logoColor=white" alt="Version" /></a>
     <a href="#-tech-stack"><img src="https://img.shields.io/badge/Platform-Android%20First-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Platform" /></a>
     <a href="#-architecture"><img src="https://img.shields.io/badge/Core-Kotlin%20%7C%20Media3-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Native Core" /></a>
     <a href="#-tech-stack"><img src="https://img.shields.io/badge/Framework-Expo%20SDK%2055-000020?style=for-the-badge&logo=expo&logoColor=white" alt="Expo" /></a>
@@ -38,7 +38,7 @@
     <a href="#-ai-engineering-tooling"><b>AI Tools</b></a>
   </p>
 
-  <sub>🚀 <b>v5.0.1</b> | Distributed as source code & standalone signed APK builds.</sub>
+  <sub>🚀 <b>v5.0.2</b> | Distributed as source code & standalone signed APK builds.</sub>
 
 </div>
 
@@ -472,7 +472,7 @@ Contributions to AuraMusic are welcome. To maintain architectural stability and 
 If you encounter bugs, unexpected crashes, or playback errors, please open an issue on the [GitHub Issues](https://github.com/helloabhishek2004/AuraMusic/issues) page.
 
 Please include the following details in your report:
-* **AuraMusic Version:** (e.g., `v5.0.1`)
+* **AuraMusic Version:** (e.g., `v5.0.2`)
 * **Device Model:** (e.g., `Google Pixel 7`, `Samsung Galaxy S22`, `Vivo I2202`)
 * **Android OS Version:** (e.g., `Android 14 / API 34`)
 * **Steps to Reproduce:** Clear, sequential steps leading to the issue.
@@ -520,7 +520,16 @@ See the [Current release notes](RELEASE_NOTES.md) for installation and migration
 - [x] Safer backups with an older copy, and restores that add to the library.
 - [x] Animated onboarding and tablet layouts.
 
-See the [AuraMusic 5 release notes](RELEASE_NOTES.md).
+See the [changelog](CHANGELOG.md).
+
+### AuraMusic 5.0.2
+
+- [x] Search, Home and playback that keep trying on new installs and difficult networks.
+- [x] YouTube Music connection that survives a weak signal and shows its real state.
+- [x] Setup with a separate restore page, similar artists, and Android's permission questions before Home.
+- [x] An opening animation that lights the logo part by part.
+
+See the [release notes](RELEASE_NOTES.md).
 
 ### Planned (Near-Term)
 - [ ] Enhanced local library tag editing and embedded ID3 artwork extraction.

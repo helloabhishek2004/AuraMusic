@@ -63,7 +63,7 @@ export default function SearchScreen() {
   const setActiveContext = usePlayerStore((s) => s.setActiveContext);
 
   const { query: initialQuery } = useLocalSearchParams<{ query?: string }>();
-  const { query, setQuery, results, isLoading, error } = useSearch(
+  const { query, setQuery, results, isLoading, isEnriching, error, refresh } = useSearch(
     initialQuery || "",
   );
 
@@ -397,9 +397,9 @@ export default function SearchScreen() {
       } else if (error) {
         list.push({ id: 'error_state', type: 'error_state', error });
       } else if (!hasResults) {
-        list.push({ id: 'no_results', type: 'no_results', query, isOffline: results?.isOffline });
+        list.push({ id: 'no_results', type: 'no_results', query, isOffline: results?.isOffline, isUnreachable: results?.isUnreachable });
       } else {
-        list.push({ id: 'results_label', type: 'results_label', query, isOffline: results?.isOffline });
+        list.push({ id: 'results_label', type: 'results_label', query, isOffline: results?.isOffline, isUnreachable: results?.isUnreachable, isEnriching });
         
         if (showTopResult && topResult) {
           list.push({ id: 'top_result', type: 'top_result', data: topResult });
@@ -457,7 +457,10 @@ export default function SearchScreen() {
     showPlaylists,
     categoryFilteredPlaylists,
     chunkedPlaylists,
-    results?.sectionOrder
+    results?.sectionOrder,
+    results?.isOffline,
+    results?.isUnreachable,
+    isEnriching
   ]);
 
   const renderSearchItem = useCallback(({ item }: any) => {
@@ -522,21 +525,32 @@ export default function SearchScreen() {
             icon="cloud-offline-outline"
             title="Couldn't Search"
             text={item.error}
-            action={{ label: 'Try Again', onPress: () => setQuery(query) }}
+            action={{ label: 'Try Again', onPress: refresh }}
           />
         );
       case 'no_results':
         return (
           <EmptyState
-            icon={item.isOffline ? 'cloud-offline-outline' : 'search'}
-            title={item.isOffline ? 'Not on This Phone' : 'No Results'}
+            icon={item.isOffline || item.isUnreachable ? 'cloud-offline-outline' : 'search'}
+            title={item.isOffline ? "You're Offline" : item.isUnreachable ? "Couldn't Reach YouTube Music" : 'No Results'}
             text={item.isOffline
-              ? `You're offline, and nothing saved matches “${item.query}”.`
-              : `Nothing matches “${item.query}”. Check the spelling or try another search.`}
+              ? `Nothing saved on this phone matches “${item.query}”. The search will run again when you're connected.`
+              : item.isUnreachable
+                ? 'Your connection may be slow, or something on this network is blocking it. Try again, or switch between Wi-Fi and mobile data.'
+                : `Nothing matches “${item.query}”. Check the spelling or try another search.`}
+            action={item.isOffline || item.isUnreachable ? { label: 'Try Again', onPress: refresh } : undefined}
           />
         );
       case 'results_label':
-        return item.isOffline ? <Text style={s.offline}>You're offline. Showing music saved on this phone.</Text> : null;
+        return item.isOffline || item.isUnreachable || item.isEnriching ? (
+          <Text style={s.offline} accessibilityLiveRegion="polite">
+            {item.isOffline
+              ? "You're offline. Showing music saved on this phone."
+              : item.isUnreachable
+                ? "Couldn't reach YouTube Music. Showing music saved on this phone."
+                : 'Showing music saved on this phone while more loads.'}
+          </Text>
+        ) : null;
       case 'top_result':
         return (
           <TopResultCard

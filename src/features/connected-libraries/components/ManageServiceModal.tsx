@@ -4,16 +4,9 @@ import { ConnectedProviderId } from '../types/provider';
 import { useConnectedLibrariesStore } from '../store/connected-libraries.store';
 import { PROVIDER_METAS } from '../providers/base';
 import { Alert, LiquidSheet, SheetAction, SheetGroup, useLastValue } from '@/src/components/ui/glass';
+import { describeConnection, updatedAgo } from '../utils/connection-state';
+import { useNetworkStore } from '@/src/features/network/store/network.store';
 import { ServiceIcon } from './ServiceIcons';
-
-const timeAgo = (at?: number | string | null) => {
-  const minutes = at ? Math.floor((Date.now() - new Date(at).getTime()) / 60000) : NaN;
-  if (Number.isNaN(minutes)) return 'Not updated yet';
-  if (minutes < 1) return 'Updated just now';
-  if (minutes < 60) return `Updated ${minutes} min ago`;
-  if (minutes < 1440) return `Updated ${Math.floor(minutes / 60)} hr ago`;
-  return `Updated ${new Date(at!).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`;
-};
 
 interface ManageServiceModalProps {
   providerId: ConnectedProviderId | null;
@@ -24,6 +17,7 @@ interface ManageServiceModalProps {
 export function ManageServiceModal({ providerId: current, visible, onClose }: ManageServiceModalProps) {
   const { services, syncService, reconnectService, disconnectService } =
     useConnectedLibrariesStore();
+  const offline = useNetworkStore((state) => state.isOffline);
   const providerId = useLastValue(current);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isReconnecting, setIsReconnecting] = useState(false);
@@ -33,13 +27,17 @@ export function ManageServiceModal({ providerId: current, visible, onClose }: Ma
   const meta = PROVIDER_METAS[providerId];
   const serviceState = services[providerId];
 
+  const view = describeConnection(serviceState, { offline });
   const playlistCount = serviceState?.playlists?.length || 0;
+  const summary = view.linked && !view.busy && view.tone !== 'problem' ? `${playlistCount} ${playlistCount === 1 ? 'playlist' : 'playlists'} · ${updatedAgo(serviceState?.lastSyncedAt)}` : view.text;
 
   const handleSyncNow = async () => {
     setIsSyncing(true);
     await syncService(providerId);
     setIsSyncing(false);
-    onClose();
+    // When it did not work, the sheet stays open and says why
+    const after = useConnectedLibrariesStore.getState().services[providerId];
+    if (after?.status === 'connected' && !after.error) onClose();
   };
 
   const handleReconnect = async () => {
@@ -49,9 +47,9 @@ export function ManageServiceModal({ providerId: current, visible, onClose }: Ma
 
     if (result.success) {
       onClose();
-    } else {
+    } else if (!result.cancelled) {
       Alert.alert(
-        "Couldn't Reconnect",
+        "Couldn't Sign In",
         result.error || 'Check your connection and try again.',
         [{ text: 'OK' }]
       );
@@ -105,7 +103,7 @@ export function ManageServiceModal({ providerId: current, visible, onClose }: Ma
       visible={visible}
       onClose={onClose}
       title={meta.name}
-      subtitle={`${playlistCount} ${playlistCount === 1 ? 'playlist' : 'playlists'} · ${timeAgo(serviceState?.lastSyncedAt)}`}
+      subtitle={summary}
       leading={
         <View style={styles.icon}>
           <ServiceIcon providerId={providerId} size={34} />
@@ -113,17 +111,17 @@ export function ManageServiceModal({ providerId: current, visible, onClose }: Ma
       }
     >
       <SheetGroup>
-        <SheetAction
+        {view.linked && <SheetAction
           icon="sync"
           label="Update Now"
           detail="Get new playlists and songs"
-          busy={isSyncing}
+          busy={isSyncing || view.busy}
           onPress={handleSyncNow}
-        />
+        />}
         <SheetAction
           icon="refresh"
-          label="Reconnect"
-          detail="Sign in again without losing anything"
+          label={view.linked ? 'Reconnect' : 'Sign In Again'}
+          detail={view.linked ? 'Fixes an account that has stopped updating' : 'Brings your playlists and likes back'}
           busy={isReconnecting}
           onPress={handleReconnect}
         />

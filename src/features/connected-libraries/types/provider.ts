@@ -148,6 +148,8 @@ export interface ProviderAuthResult {
   cancelled?: boolean;
   accountName?: string;
   error?: string;
+  /** The sign-in service could not be reached, which says nothing about the session itself. */
+  unreachable?: boolean;
 }
 
 /**

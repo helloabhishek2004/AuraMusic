@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '@/src/features/network/utils/fetch-with-timeout';
 import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import type { DisconnectResult } from '../types/provider';
 
@@ -13,6 +14,18 @@ export function getGoogleWebClientId(): string | null {
     process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
     '304304144156-i3tgl5dpjs02gbuoghcl653l6np89oc5.apps.googleusercontent.com'
   );
+}
+
+/** Being offline must never look like being signed out: signing out deletes the saved library. */
+export type GoogleSession =
+  | { token: string }
+  | { token: null; reason: 'signed_out' | 'unreachable' };
+
+const UNREACHABLE = "Couldn't reach Google. Check your connection and try again.";
+
+function isSignedOutError(error: any): boolean {
+  return (!!error?.code && String(error.code) === String(statusCodes.SIGN_IN_REQUIRED))
+    || /sign_in_required|recover|remoteconsent|revoked|badauthentication/i.test(String(error?.message || ''));
 }
 
 export interface GoogleAuthResult {
@@ -65,7 +78,7 @@ export class GoogleAuthService {
     if (!playServicesOk) {
       return {
         success: false,
-        error: 'Google Play Services is not available or outdated on this device.',
+        error: 'Google Play services is missing or needs an update on this phone.',
       };
     }
 
@@ -92,20 +105,21 @@ export class GoogleAuthService {
       if (!tokens?.accessToken) {
         return {
           success: false,
-          error: 'Failed to retrieve access token from Google Play Services.',
+          error: 'Google did not finish signing you in. Please try again.',
         };
       }
 
       // Verify the youtube.readonly scope was granted (either via Play Services granted scopes or lightweight API probe)
-      const isScopeGranted = scopeExplicitlyGranted || (await this.verifyYouTubeScope(tokens.accessToken));
-      if (!isScopeGranted) {
+      const scope = scopeExplicitlyGranted ? 'granted' : await this.verifyYouTubeScope(tokens.accessToken);
+      if (scope === 'unreachable') return { success: false, error: UNREACHABLE };
+      if (scope === 'denied') {
         if (__DEV__) {
           console.warn('[GoogleAuth] youtube.readonly scope was not granted by the user');
         }
         return {
           success: false,
           error:
-            'YouTube permission (youtube.readonly) was not granted. Please allow access to your YouTube library.',
+            'AuraMusic was not allowed to see your YouTube library. Try again and tick the YouTube box.',
         };
       }
 
@@ -128,14 +142,14 @@ export class GoogleAuthService {
       if (err.code === statusCodes.IN_PROGRESS) {
         return {
           success: false,
-          error: 'Google Sign-In is already in progress.',
+          error: 'A Google sign-in is already open.',
         };
       }
 
       if (err.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
         return {
           success: false,
-          error: 'Google Play Services is not available on this device.',
+          error: 'Google Play services is missing on this phone.',
         };
       }
 
@@ -148,7 +162,7 @@ export class GoogleAuthService {
         return {
           success: false,
           error:
-            'Google Sign-In setup required: The Android OAuth Client ID for package "com.anonymous.AuraMusic" with your signing SHA-1 fingerprint must be added to Google Cloud Console (Project 304304144156), and your Google account added as a Test User.',
+            "Google sign-in isn't set up for this copy of AuraMusic. Install the official release, or tell us about it.",
         };
       }
 
@@ -157,7 +171,9 @@ export class GoogleAuthService {
       }
       return {
         success: false,
-        error: err?.message || 'Google authorization failed.',
+        error: /network|NETWORK_ERROR/i.test(`${err?.message}`) || String(err?.code) === '7'
+          ? UNREACHABLE
+          : 'Google could not sign you in. Please try again.',
       };
     }
   }
@@ -166,40 +182,41 @@ export class GoogleAuthService {
    * Authoritatively verifies that the required youtube.readonly scope is granted
    * by issuing a lightweight probe request to the YouTube Data API.
    */
-  private static async verifyYouTubeScope(accessToken: string): Promise<boolean> {
+  private static async verifyYouTubeScope(accessToken: string): Promise<'granted' | 'denied' | 'unreachable'> {
     try {
       const probeUrl = 'https://www.googleapis.com/youtube/v3/playlists?part=id&mine=true&maxResults=1';
-      const res = await fetch(probeUrl, {
+      const res = await fetchWithTimeout(probeUrl, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
           Accept: 'application/json',
         },
       });
 
-      if (res.ok) return true;
+      if (res.ok) return 'granted';
 
       if (res.status === 403 || res.status === 404) {
         const body = await res.json().catch(() => null);
         const reason = body?.error?.errors?.[0]?.reason || '';
         // Accounts without a personal YouTube channel still allow reading Liked Videos via myRating=like
         if (reason === 'channelNotFound' || reason === 'youtubeSignupRequired') {
-          const likesProbe = await fetch('https://www.googleapis.com/youtube/v3/videos?part=id&myRating=like&maxResults=1', {
+          const likesProbe = await fetchWithTimeout('https://www.googleapis.com/youtube/v3/videos?part=id&myRating=like&maxResults=1', {
             headers: {
               Authorization: `Bearer ${accessToken}`,
               Accept: 'application/json',
             },
           });
-          return likesProbe.ok;
+          return likesProbe.ok ? 'granted' : 'denied';
         }
-        return false;
+        // A used-up daily limit says nothing about what was allowed
+        return /quota|rateLimit/i.test(reason) ? 'granted' : 'denied';
       }
 
-      return false;
+      return res.status === 429 || res.status >= 500 ? 'unreachable' : 'denied';
     } catch (err) {
       if (__DEV__) {
         console.warn('[GoogleAuth] Scope verification network probe failed:', err);
       }
-      return false;
+      return 'unreachable';
     }
   }
 
@@ -207,25 +224,36 @@ export class GoogleAuthService {
    * Retrieves a valid access token directly from Google Play Services.
    * NO TOKENS ARE EVER STORED IN ZUSTAND OR ASYNCSTORAGE.
    */
-  static async getValidAccessToken(): Promise<string | null> {
-    this.configure();
+  static getSession(): Promise<GoogleSession> {
+    // Google Play services drops the first of two requests made together
+    this.session ??= this.readSession().finally(() => {
+      this.session = null;
+    });
+    return this.session;
+  }
 
+  private static session: Promise<GoogleSession> | null = null;
+
+  private static async readSession(): Promise<GoogleSession> {
+    this.configure();
     try {
       const tokens = await GoogleSignin.getTokens();
-      return tokens?.accessToken || null;
+      return tokens?.accessToken ? { token: tokens.accessToken } : { token: null, reason: 'signed_out' };
     } catch {
-      // If no active session, attempt silent sign in first
-      try {
-        const silent = await GoogleSignin.signInSilently();
-        if (silent.type === 'success') {
-          const freshTokens = await GoogleSignin.getTokens();
-          return freshTokens?.accessToken || null;
-        }
-      } catch {
-        // Expected when no active session exists
-      }
-      return null;
+      // Expected after a restart: the session has to be opened again first
     }
+    try {
+      const silent = await GoogleSignin.signInSilently();
+      if (silent.type !== 'success') return { token: null, reason: 'signed_out' };
+      const fresh = await GoogleSignin.getTokens();
+      return fresh?.accessToken ? { token: fresh.accessToken } : { token: null, reason: 'signed_out' };
+    } catch (error) {
+      return { token: null, reason: isSignedOutError(error) ? 'signed_out' : 'unreachable' };
+    }
+  }
+
+  static async getValidAccessToken(): Promise<string | null> {
+    return (await this.getSession()).token;
   }
 
   /**

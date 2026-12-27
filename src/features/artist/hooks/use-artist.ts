@@ -3,14 +3,18 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAnalyticsStore } from '@/src/features/analytics/store/analytics.store';
 import { useDownloadStore } from '@/src/features/download/store/download.store';
 import { useLikesStore } from '@/src/features/likes/store/likes.store';
+import { networkConnectivityService } from '@/src/features/network/services/network-connectivity.service';
 import { useNetworkStore } from '@/src/features/network/store/network.store';
 import { usePlaylistStore } from '@/src/features/playlist/store/playlist.store';
 import { songKey } from '@/src/features/recommendations/utils/song-identity';
 import { musicService } from '@/src/services/api/music';
+import { couldNotReachSince } from '@/src/services/youtube-reach';
 import type { ArtistDetails, MusicTrack } from '@/src/types/music';
 
 const CACHE_PREFIX = 'artist_cache_v2_';
 const memory = new Map<string, ArtistDetails>();
+/** How long the page takes to slide in. Filling it before then makes the slide stutter. */
+const SLIDE_MS = 300;
 
 const isChannelId = (id: string) => id.startsWith('UC') || id.startsWith('FE');
 
@@ -94,7 +98,7 @@ async function withAllSongs(artist: ArtistDetails): Promise<ArtistDetails> {
   return { ...artist, songs };
 }
 
-export type ArtistStatus = 'loading' | 'ready' | 'offline' | 'missing';
+export type ArtistStatus = 'loading' | 'ready' | 'offline' | 'unreachable' | 'missing';
 
 /** Shows what is known at once, then quietly brings it up to date. */
 export function useArtist(id: string) {
@@ -104,8 +108,10 @@ export function useArtist(id: string) {
 
   const load = useCallback(async () => {
     const run = ++request.current;
+    const startedAt = Date.now();
     const current = () => run === request.current;
     let shown = memory.get(id) ?? null;
+    const settled = new Promise<void>((resolve) => setTimeout(resolve, shown ? 0 : SLIDE_MS));
 
     const show = (next: ArtistDetails) => {
       if (!current()) return;
@@ -120,7 +126,9 @@ export function useArtist(id: string) {
       const cached = await AsyncStorage.getItem(CACHE_PREFIX + id).catch(() => null);
       if (cached) {
         try {
-          show(JSON.parse(cached));
+          const saved = JSON.parse(cached);
+          await settled;
+          show(saved);
         } catch {
           // A damaged entry is replaced below
         }
@@ -130,6 +138,7 @@ export function useArtist(id: string) {
     try {
       const fresh = await fetchArtist(id);
       if (fresh) {
+        await settled;
         if (!shown) show(fresh);
         const full = await withAllSongs(fresh).catch(() => fresh);
         show(full);
@@ -143,7 +152,8 @@ export function useArtist(id: string) {
     if (!current() || shown) return;
     const saved = findSavedArtist(id);
     if (saved) show(saved);
-    else setStatus(useNetworkStore.getState().isOnline ? 'missing' : 'offline');
+    else if (useNetworkStore.getState().isOffline) setStatus('offline');
+    else setStatus(couldNotReachSince(startedAt) ? 'unreachable' : 'missing');
   }, [id]);
 
   useEffect(() => {
@@ -154,6 +164,11 @@ export function useArtist(id: string) {
       request.current++;
     };
   }, [id, load]);
+
+  useEffect(() => {
+    if (status !== 'offline' && status !== 'unreachable') return undefined;
+    return networkConnectivityService.onReconnected(() => void load());
+  }, [status, load]);
 
   return { artist, status, retry: load };
 }

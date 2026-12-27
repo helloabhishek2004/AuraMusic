@@ -133,11 +133,13 @@ When testing a separately signed APK alongside an installed release, use a disti
 
 The Android APK checks the signed update endpoint from the same site used for AuraMusic downloads. A new APK and runtime version are required whenever Android code, native dependencies, or the bundled signing certificate changes.
 
-For JavaScript and asset changes compatible with Android build 8 (5.0.1):
+For JavaScript and asset changes compatible with Android build 9 (5.0.2):
 
 1. Export the reviewed source with `npx expo export --platform android --output-dir dist/android-update-export`.
 2. Run `node scripts/pack-android-update.mjs dist/android-update-export dist/packed-android-update PRIVATE_KEY_PATH` with the matching OTA private key kept outside Git.
-3. In an isolated checkout of the `ota-android-8` branch, copy the new bundle and assets alongside the existing ones. Replace `manifest.json` and `manifest.sig` together in one commit. Retain older content-addressed assets for clients still downloading them.
+3. In an isolated checkout of the `ota-android-9` branch, copy the new bundle and assets alongside the existing ones. Replace `manifest.json` and `manifest.sig` together in one commit. Retain older content-addressed assets for clients still downloading them.
 4. Review the commit before pushing it. Check a compatible release build by reopening the app, then restarting when the update is ready. To roll back a JavaScript patch, repack and sign the last known good source so it has a newer update timestamp.
+
+Phones on 5.0.1 read `ota-android-8`. Export that bundle with version 5.0.1, version code 8 and runtime `auramusic-android-8`, so those phones are still offered the newer APK. Keep the 5.0.1 opening animation in it, because the new one needs the images inside the 5.0.2 APK.
 
 For the 4.1 upgrade prompt, use a clean checkout of bc2e559 and apply scripts/v41-upgrade.patch from the 5.0.1 source. Export and sign with the build 7 configuration, then publish to ota-android-7 only after verifying the public APK. Never send the build 8 bundle to build 7.

@@ -296,6 +296,9 @@ const connectedLibsMod = await import(
   '../src/features/connected-libraries/store/connected-libraries.store.ts'
 );
 const { useConnectedLibrariesStore } = connectedLibsMod;
+const { GoogleAuthService } = await import(
+  pathToFileURL(path.join(ROOT_DIR, 'src/features/connected-libraries/services/google-auth.service.ts')).href
+);
 const { hydrateConnectedPlaylist } = await import(
   '../src/features/connected-libraries/services/playlist-hydration.service.ts'
 );
@@ -604,6 +607,28 @@ test('ConnectedLibrariesStore keeps YouTube likes separate from local likes, pre
     ytState = useConnectedLibrariesStore.getState().services.ytmusic;
     assert.equal(ytState.likedCollection?.tracks?.length, 2);
     assert.ok(useConnectedLibrariesStore.getState().playlistCache['ytmusic:LL_QA']);
+
+    // Google being out of reach is not a sign-out: the saved library must survive it
+    const { getTokens, signInSilently } = googleSigninMock.GoogleSignin;
+    googleSigninMock.GoogleSignin.getTokens = async () => { throw new Error('NetworkError'); };
+    googleSigninMock.GoogleSignin.signInSilently = async () => { throw Object.assign(new Error('7: '), { code: '7' }); };
+    await useConnectedLibrariesStore.getState().syncService('ytmusic');
+    ytState = useConnectedLibrariesStore.getState().services.ytmusic;
+    assert.equal(ytState.status, 'connected');
+    assert.match(ytState.error, /Couldn't reach YouTube/);
+    assert.equal(ytState.likedCollection?.tracks?.length, 2);
+    googleSigninMock.GoogleSignin.signInSilently = signInSilently;
+
+    // Two lists loading together share one token request, because Google drops the first of two
+    let tokenRequests = 0;
+    googleSigninMock.GoogleSignin.getTokens = async () => {
+      tokenRequests += 1;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return { accessToken: 'valid-yt-token' };
+    };
+    await Promise.all([GoogleAuthService.getSession(), GoogleAuthService.getSession()]);
+    assert.equal(tokenRequests, 1);
+    googleSigninMock.GoogleSignin.getTokens = getTokens;
 
     // Expired authorization purges YouTube Authorized Data while keeping local likes
     mode = 'auth_expired';

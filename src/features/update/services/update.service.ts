@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '@/src/features/network/utils/fetch-with-timeout';
 import { Platform } from 'react-native';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -49,7 +50,7 @@ class UpdateServiceClass {
     const installedVersion = getInstalledAppVersion();
 
     try {
-      const response = await fetch(RELEASES_API_URL, {
+      const response = await fetchWithTimeout(RELEASES_API_URL, {
         headers: {
           'Accept': 'application/vnd.github.v3+json',
           'User-Agent': `AuraMusic/${installedVersion}`,

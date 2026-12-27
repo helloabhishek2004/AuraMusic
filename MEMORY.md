@@ -2,7 +2,7 @@
 
 **Repository:** `helloabhishek2004/AuraMusic`  
 **Branch:** `master`  
-**Version:** `5.0.1` (Android `versionCode 8`)  
+**Version:** `5.0.2` (Android `versionCode 9`)  
 **Package:** `com.anonymous.AuraMusic`  
 **Last Updated:** December 2026
 
@@ -283,6 +283,15 @@ This work originated on `codex/auramusic-v4.1`, recorded on 27 December 2026. Th
 - **Not tested on a device.** Backup and restore changes, tablet layouts and rotation, and the new onboarding animations. The Preview (`com.anonymous.AuraMusic.preview`, backups in `Documents/AuraMusicPreview`) was installed beside the released app on the iQOO Neo6 for the owner to test.
 - **Before release.** Raise `versionCode` and `runtimeVersion` together, because Kotlin code changed.
 
+### 3.16. Connection, Setup and Opening Fixes (27 December 2026)
+
+Found by the owner after releasing 5.0.1. The [5.0.2 changelog](CHANGELOG.md) lists the visible changes.
+
+- **"No internet" on a new install.** The app treated a network Android had not validated yet, or one failed Google probe, as offline and stayed there. Only a missing network now counts as offline.
+- **YouTube library lost.** A Google token request that failed on a weak connection was read as a sign-out, which removed the saved playlists and likes. Unreachable and signed out are now separate.
+- **Search failing on the owner's Wi-Fi in the Preview.** An unreleased change put IPv4 first. Google answered searches from that network's IPv4 address with 403 "automated queries", while the same search over IPv6 returned 200. Android's own order is back, with one retry over the other kind of address after a refusal.
+- **Release.** 5.0.2 uses version code 9 and runtime 9, because Kotlin code and the native splash images changed. Phones on 5.0.1 get the TypeScript fixes through `ota-android-8`, in a bundle that still calls itself 5.0.1 so the new APK is offered.
+
 ---
 
 ### V5 production candidate handoff
@@ -305,8 +314,8 @@ This work originated on `codex/auramusic-v4.1`, recorded on 27 December 2026. Th
 
 ## 4. Active Codebase State & Release Identifiers
 
-* **Release Version:** `5.0.1`
-* **Android Version Code:** `8` (update runtime `auramusic-android-8`)
+* **Release Version:** `5.0.2`
+* **Android Version Code:** `9` (update runtime `auramusic-android-9`)
 * **In development:** See [Unreleased](CHANGELOG.md#unreleased).
 * **Target / Compile SDK:** `36` (Android 16 preview compatible)
 * **Min SDK:** `24` (Android 7.0)

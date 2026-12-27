@@ -79,5 +79,7 @@ export interface UnifiedSearchResponse extends SectionOrdering {
   intent: SearchIntent;
   isEmpty: boolean;
   isOffline: boolean;
+  /** The phone is connected, but YouTube Music could not be reached. */
+  isUnreachable: boolean;
   latencyMs: number;
 }

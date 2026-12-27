@@ -342,7 +342,7 @@ class PoTokenWebView private constructor(
         private const val INIT_TIMEOUT_MS = 45_000L
         private const val GENERATE_TIMEOUT_MS = 15_000L
 
-        private val httpClient = OkHttpClient.Builder().build()
+        private val httpClient = OkHttpClient.Builder().dns(com.auramusic.core.net.AuraHttp.dns).build()
 
         suspend fun getNewPoTokenGenerator(context: Context): PoTokenWebView {
             var created: PoTokenWebView? = null

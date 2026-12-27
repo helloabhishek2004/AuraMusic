@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '@/src/features/network/utils/fetch-with-timeout';
 import type { PlayerTrack } from '../../player/types/player';
 import type { ConnectedPlaylist, ExternalTrack } from '../types/provider';
 import { GoogleAuthService } from './google-auth.service';
@@ -113,6 +114,8 @@ function pickThumbnailUrl(thumbnails: any): string {
   );
 }
 
+const UNREACHABLE = "Couldn't reach YouTube. Check your connection and try again.";
+
 export class YouTubeApiService {
   /**
    * Authenticated request helper with automatic 401 cache invalidation and retry
@@ -121,7 +124,11 @@ export class YouTubeApiService {
     endpoint: string,
     retryCount = 0
   ): Promise<YouTubeApiResponse<T>> {
-    const token = await GoogleAuthService.getValidAccessToken();
+    const session = await GoogleAuthService.getSession();
+    const token = session.token;
+    if (session.token === null && session.reason === 'unreachable') {
+      return { data: null, error: UNREACHABLE, status: 0 };
+    }
     if (!token) {
       return {
         data: null,
@@ -133,7 +140,7 @@ export class YouTubeApiService {
 
     try {
       const url = endpoint.startsWith('http') ? endpoint : `${YOUTUBE_API_BASE}${endpoint}`;
-      const response = await fetch(url, {
+      const response = await fetchWithTimeout(url, {
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: 'application/json',
@@ -166,7 +173,9 @@ export class YouTubeApiService {
         }
         return {
           data: null,
-          error: `YouTube API access denied (${reason}).`,
+          error: /quota|rateLimit/i.test(reason)
+            ? 'YouTube has reached its limit for today. It will update again later.'
+            : "YouTube didn't allow this. Sign in again and allow access to your library.",
           status: 403,
         };
       }
@@ -177,7 +186,9 @@ export class YouTubeApiService {
         }
         return {
           data: null,
-          error: `YouTube API request failed (${response.status})`,
+          error: response.status === 429 || response.status >= 500
+            ? 'YouTube is having trouble right now. Try again in a little while.'
+            : `YouTube could not answer (${response.status}).`,
           status: response.status,
         };
       }
@@ -190,7 +201,7 @@ export class YouTubeApiService {
       }
       return {
         data: null,
-        error: err?.message || 'Network connection failure.',
+        error: UNREACHABLE,
         status: 0,
       };
     }

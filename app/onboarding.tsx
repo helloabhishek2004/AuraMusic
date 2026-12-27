@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   BackHandler,
   Keyboard,
   KeyboardAvoidingView,
@@ -38,22 +39,27 @@ import { PressScale } from '@/src/components/ui/press-scale';
 import { WelcomeStrokeSvg } from '@/src/components/ui/WelcomeStrokeSvg';
 import { MUSIC_GENRES, MUSIC_LANGUAGES } from '@/src/data/music-taxonomy';
 import { palette } from '@/src/design/tokens';
+import { useRecommendationsStore } from '@/src/features/recommendations/store/recommendations.store';
+import { useRelatedArtists } from '@/src/features/taste-profile/hooks/use-related-artists';
 import { useSuggestedArtists } from '@/src/features/taste-profile/hooks/use-suggested-artists';
 import { discoverArtists } from '@/src/features/taste-profile/services/dynamic-artist-discovery.service';
 import { useTasteProfileStore } from '@/src/features/taste-profile/store/taste-profile.store';
 import type { OnboardingArtist } from '@/src/features/taste-profile/types/taste-profile';
 import { deviceLanguage } from '@/src/features/taste-profile/utils/device-language';
+import { sameArtist, weaveRelated } from '@/src/features/taste-profile/utils/related-artists';
 import { useReducedMotionPreference } from '@/src/hooks/use-accessibility-preferences';
 import { useScreenLayout } from '@/src/hooks/use-screen-layout';
 import { musicService } from '@/src/services/api/music';
 import { LocalBackupMetadata, LocalBackupService } from '@/src/services/local-backup.service';
+import { askForStartupPermissions } from '@/src/services/startup-permissions';
 import * as Haptics from '@/src/utils/haptics';
 
 const WEBSITE = 'https://listenwith-auramusic.vercel.app/';
 const MAX_ARTISTS = 15;
 const EDGE = 24;
+const NO_ARTISTS: OnboardingArtist[] = [];
 
-const STEPS = ['HELLO', 'ABOUT', 'NAME', 'LANGUAGES', 'GENRES', 'ARTISTS', 'WELCOME', 'OPENING'] as const;
+const STEPS = ['HELLO', 'ABOUT', 'RESTORE', 'NAME', 'LANGUAGES', 'GENRES', 'ARTISTS', 'WELCOME', 'OPENING'] as const;
 type Step = (typeof STEPS)[number];
 /** The steps counted by the progress bar. */
 const SETUP: Step[] = ['NAME', 'LANGUAGES', 'GENRES', 'ARTISTS'];
@@ -65,8 +71,7 @@ const FEATURES = [
   { icon: 'lock-closed', title: 'Private', text: 'Your library and history stay on this device.' },
 ] as const;
 
-const sameArtist = (a: OnboardingArtist, b: OnboardingArtist) =>
-  a.id === b.id || a.name.toLowerCase() === b.name.toLowerCase();
+const count = (total: number | undefined, thing: string) => `${total || 0} ${thing}${total === 1 ? '' : 's'}`;
 
 function Heading({ title, text, reduceMotion }: { title: string; text?: string; reduceMotion: boolean }) {
   return (
@@ -192,7 +197,12 @@ export default function OnboardingScreen() {
     };
   }, [wanted]);
   const searching = !!wanted && found.query !== wanted;
-  const shownArtists = wanted ? (searching ? [] : found.artists) : suggested.artists;
+  const { related, findRelated } = useRelatedArtists();
+  const listed = wanted ? (searching ? NO_ARTISTS : found.artists) : suggested.artists;
+  const shownArtists = useMemo(
+    () => weaveRelated(listed, wanted ? NO_ARTISTS : artists, related),
+    [listed, wanted, artists, related]
+  );
   const waiting = wanted ? searching : suggested.loading && suggested.artists.length === 0;
 
   // ── Choosing ──────────────────────────────────────────────────────────────
@@ -206,9 +216,11 @@ export default function OnboardingScreen() {
     setGenres((list) => flip(list, id));
   }, []);
   const chosen = useRef(artists);
+  const onPage = useRef(shownArtists);
   useEffect(() => {
     chosen.current = artists;
-  }, [artists]);
+    onPage.current = shownArtists;
+  }, [artists, shownArtists]);
   const toggleArtist = useCallback((artist: OnboardingArtist) => {
     const list = chosen.current;
     if (list.some((item) => sameArtist(item, artist))) {
@@ -220,14 +232,26 @@ export default function OnboardingScreen() {
     } else {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       setArtists([...list, artist]);
+      void findRelated(artist, onPage.current);
     }
-  }, []);
+  }, [findRelated]);
+
+  // ── Opening Home ──────────────────────────────────────────────────────────
+  const openHome = async (work: Promise<unknown>, atLeast: number) => {
+    goTo('OPENING');
+    await Promise.all([
+      work,
+      new Promise((resolve) => setTimeout(resolve, atLeast)),
+      // Asked once this page has settled, so the dialog does not land on a moving one
+      new Promise<void>((resolve) => setTimeout(() => void askForStartupPermissions().then(resolve), 450)),
+    ]);
+    router.replace('/(tabs)');
+  };
 
   // ── Backups ───────────────────────────────────────────────────────────────
   const openRestoredLibrary = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    goTo('OPENING');
-    setTimeout(() => router.replace('/(tabs)'), 1200);
+    void openHome(Promise.resolve(), 1200);
   };
   const restoreFailed = (error: any) =>
     Alert.alert('Couldn’t Restore', error?.message || 'The backup could not be read.');
@@ -249,15 +273,7 @@ export default function OnboardingScreen() {
     try {
       const result = await LocalBackupService.restoreBackup();
       if (result.permissionRequired) {
-        Alert.alert(
-          'Allow Access to Your Backup',
-          'Android needs your permission to read a backup made by an earlier install. You can allow access, or choose the file yourself.',
-          [
-            { text: 'Not Now', style: 'cancel' },
-            { text: 'Choose File', onPress: () => void chooseBackupFile() },
-            { text: 'Allow Access', onPress: () => void LocalBackupService.requestManageStoragePermission() },
-          ]
-        );
+        setBackup({ exists: true, permissionRequired: true });
         return;
       }
       openRestoredLibrary();
@@ -268,74 +284,53 @@ export default function OnboardingScreen() {
     }
   };
 
-  const offerRestore = (backup: LocalBackupMetadata) => {
-    const count = (total: number | undefined, thing: string) => `${total || 0} ${thing}${total === 1 ? '' : 's'}`;
-    const date = backup.exportedAt
-      ? ` from ${new Date(backup.exportedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`
-      : '';
-    Alert.alert(
-      'Restore Your Library?',
-      `Found a backup${date} with ${count(backup.songCount, 'song')} and ${count(backup.playlistCount, 'playlist')}.`,
-      [
-        { text: 'Not Now', style: 'cancel' },
-        { text: 'Restore', onPress: () => void restore() },
-      ]
-    );
-  };
-
-  const lookForBackup = async () => {
-    setRestoring(true);
-    try {
-      const backup = await LocalBackupService.checkForBackup();
-      if (backup.exists) {
-        offerRestore(backup);
-      } else {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-        Alert.alert('No Backup Found', 'There’s no backup in Documents/AuraMusic. You can choose a file, or start fresh.', [
-          { text: 'Start Fresh', style: 'cancel', onPress: () => goTo('ABOUT') },
-          { text: 'Choose File', onPress: () => void chooseBackupFile() },
-        ]);
-      }
-    } catch (error) {
-      restoreFailed(error);
-    } finally {
-      setRestoring(false);
-    }
-  };
-
-  // A backup left by an earlier install is offered straight away
-  const offer = useRef(offerRestore);
+  // Looked for quietly, and again after coming back from Android's permission page
+  const [backup, setBackup] = useState<LocalBackupMetadata | null>(null);
+  const looking = step === 'ABOUT' || step === 'RESTORE';
   useEffect(() => {
+    if (!looking) return undefined;
     let current = true;
-    LocalBackupService.checkForBackup()
-      .then((backup) => {
-        if (current && backup.exists) offer.current(backup);
-      })
-      .catch((error) => console.warn('[Onboarding] Could not look for a backup:', error));
-    return () => { current = false; };
-  }, []);
+    const look = () => {
+      LocalBackupService.checkForBackup()
+        .then((result) => {
+          if (current) setBackup(result.exists && result.checksumValid === false && !result.permissionRequired ? { exists: false } : result);
+        })
+        .catch((error) => console.warn('[Onboarding] Could not look for a backup:', error));
+    };
+    look();
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') look();
+    });
+    return () => {
+      current = false;
+      subscription.remove();
+    };
+  }, [looking]);
 
   // ── Finishing ─────────────────────────────────────────────────────────────
-  const finish = async () => {
-    goTo('OPENING');
-    try {
-      await useTasteProfileStore.getState().commitProfile({
-        name: name.trim() || 'Music Lover',
-        songLanguages: tasteLanguages,
-        genres: tasteGenres,
-        favoriteArtists: artists,
-      });
-    } catch (error) {
-      console.error('[Onboarding] Could not save the profile:', error);
-    }
-    setTimeout(() => router.replace('/(tabs)'), 700);
+  const finish = () => {
+    const saved = useTasteProfileStore.getState().commitProfile({
+      name: name.trim() || 'Music Lover',
+      songLanguages: tasteLanguages,
+      genres: tasteGenres,
+      favoriteArtists: artists,
+    }).then(() => {
+      // Home was first built before anything was chosen
+      void useRecommendationsStore.getState().generateRecommendations({ forceRotation: false });
+    }).catch((error) => console.error('[Onboarding] Could not save the profile:', error));
+    void openHome(saved, 700);
   };
 
   // ── The button under every step ───────────────────────────────────────────
   const action = ((): { label: string; run: () => void } | null => {
     switch (step) {
-      case 'HELLO': return { label: 'Get Started', run: () => goTo('ABOUT') };
-      case 'ABOUT': return { label: 'Continue', run: () => goTo('NAME') };
+      case 'HELLO': return { label: 'Get started', run: () => goTo('ABOUT') };
+      case 'ABOUT': return { label: 'Continue', run: () => goTo('RESTORE') };
+      case 'RESTORE':
+        if (!backup?.exists) return { label: 'Choose Backup File', run: () => void chooseBackupFile() };
+        return backup.permissionRequired
+          ? { label: 'Allow Access', run: () => void LocalBackupService.requestManageStoragePermission() }
+          : { label: 'Restore', run: () => void restore() };
       case 'NAME': return { label: name.trim() ? 'Continue' : 'Skip', run: () => goTo('LANGUAGES') };
       case 'LANGUAGES': return { label: languages.length ? 'Continue' : 'Skip', run: () => goTo('GENRES') };
       case 'GENRES': return {
@@ -346,7 +341,7 @@ export default function OnboardingScreen() {
         },
       };
       case 'ARTISTS': return { label: artists.length ? 'Continue' : 'Skip', run: () => goTo('WELCOME') };
-      case 'WELCOME': return { label: 'Start Listening', run: () => void finish() };
+      case 'WELCOME': return { label: 'Start Listening', run: finish };
       default: return null;
     }
   })();
@@ -399,6 +394,40 @@ export default function OnboardingScreen() {
             </Pressable>
           </ScrollView>
         );
+      case 'RESTORE': {
+        const date = backup?.exportedAt
+          ? new Date(backup.exportedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
+          : '';
+        const title = backup?.exists ? 'We found\nyour library' : 'Been here\nbefore?';
+        return (
+          <View style={styles.fill} accessibilityLiveRegion="polite">
+            <Heading
+              key={title}
+              title={title}
+              text={!backup?.exists
+                ? 'If you have an AuraMusic backup, your songs, playlists and history can come back with you.'
+                : backup.permissionRequired
+                  ? 'There is a backup from an earlier install. Android needs your permission to read it.'
+                  : 'Bring everything back, or start again from nothing.'}
+              reduceMotion={reduceMotion}
+            />
+            {backup?.exists && !backup.permissionRequired && (
+              <Animated.View entering={riseIn(3, reduceMotion, { from: 30, delay: 260 })} style={styles.backup}>
+                <Ionicons name="albums" size={28} color={palette.ink} />
+                <View style={styles.fill}>
+                  <Text style={styles.featureTitle}>{date ? `Saved ${date}` : 'Your backup'}</Text>
+                  <Text style={styles.featureText}>{`${count(backup.songCount, 'song')} and ${count(backup.playlistCount, 'playlist')}`}</Text>
+                </View>
+              </Animated.View>
+            )}
+            {backup?.exists && (
+              <Pressable onPress={() => void chooseBackupFile()} disabled={restoring} hitSlop={10} style={styles.website} accessibilityRole="button">
+                <Text style={styles.websiteText}>Choose a different file</Text>
+              </Pressable>
+            )}
+          </View>
+        );
+      }
       case 'NAME':
         return (
           <View style={styles.fill}>
@@ -449,7 +478,7 @@ export default function OnboardingScreen() {
       case 'ARTISTS':
         return (
           <View style={styles.fill}>
-            <Heading title="Who do you love?" text="Three or more gives you a better first mix." reduceMotion={reduceMotion} />
+            <Heading title="Who do you love?" text="Choose one, and artists like them appear beside it." reduceMotion={reduceMotion} />
             <View style={styles.search}>
               <Ionicons name="search" size={18} color={palette.inkMuted} />
               <TextInput
@@ -478,7 +507,13 @@ export default function OnboardingScreen() {
               {waiting
                 ? Array.from({ length: 9 }, (_, at) => <ArtistPlaceholder key={at} width={artistWidth} />)
                 : shownArtists.map((artist, order) => (
-                    <Animated.View key={artist.id || artist.name} entering={riseIn(Math.min(order, 14), reduceMotion, { from: 16, scale: 0.6, delay: 40, gap: 36 })}>
+                    <Animated.View
+                      // The name stays the same when a photo and its id arrive
+                      key={artist.name}
+                      // Someone added next to a chosen artist should not wait for the whole page's turn
+                      entering={riseIn(related.size ? 0 : Math.min(order, 14), reduceMotion, { from: 16, scale: 0.6, delay: 40, gap: 36 })}
+                      layout={reduceMotion ? undefined : LinearTransition.springify().damping(26).stiffness(210)}
+                    >
                       <ArtistChoice artist={artist} width={artistWidth} selected={artists.some((item) => sameArtist(item, artist))} onToggle={toggleArtist} />
                     </Animated.View>
                   ))}
@@ -556,26 +591,44 @@ export default function OnboardingScreen() {
                 </ScrollView>
               </Animated.View>
             )}
-            <PressScale
-              scaleTo={0.97}
-              haptic={Haptics.ImpactFeedbackStyle.Medium}
-              disabled={restoring}
-              onPress={action.run}
-              style={[styles.primary, restoring && styles.busy]}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: restoring, busy: restoring }}
-            >
-              <Text style={styles.primaryText} maxFontSizeMultiplier={1.3}>{action.label}</Text>
-            </PressScale>
-            {step === 'HELLO' && (
+            {step === 'HELLO' ? (
+              <Animated.View entering={riseIn(0, reduceMotion, { from: 20, scale: 0.7, delay: 1050 })} style={styles.arrowBox}>
+                <PressScale
+                  scaleTo={0.9}
+                  haptic={Haptics.ImpactFeedbackStyle.Medium}
+                  onPress={action.run}
+                  style={styles.arrow}
+                  accessibilityRole="button"
+                  accessibilityLabel={action.label}
+                >
+                  <Ionicons name="arrow-forward" size={28} color="#17131F" />
+                </PressScale>
+              </Animated.View>
+            ) : (
+              <PressScale
+                scaleTo={0.97}
+                haptic={Haptics.ImpactFeedbackStyle.Medium}
+                disabled={restoring}
+                onPress={action.run}
+                style={[styles.primary, restoring && styles.busy]}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: restoring, busy: restoring }}
+              >
+                {restoring && <ActivityIndicator size="small" color={palette.ink} />}
+                <Text style={styles.primaryText} maxFontSizeMultiplier={1.3}>{restoring ? 'Restoring' : action.label}</Text>
+              </PressScale>
+            )}
+            {step === 'RESTORE' && (
               <Pressable
-                onPress={() => void lookForBackup()}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  goTo('NAME');
+                }}
                 disabled={restoring}
                 style={({ pressed }) => [styles.secondary, pressed && styles.pressed]}
                 accessibilityRole="button"
               >
-                {restoring && <ActivityIndicator size="small" color={palette.inkMuted} />}
-                <Text style={styles.secondaryText}>{restoring ? 'Looking for a backup' : 'Restore from a backup'}</Text>
+                <Text style={styles.secondaryText}>Start Fresh</Text>
               </Pressable>
             )}
           </Animated.View>
@@ -609,6 +662,7 @@ const styles = StyleSheet.create({
   featureIcon: { width: 32, textAlign: 'center' },
   featureTitle: { fontFamily: 'Inter_600SemiBold', fontSize: 17, lineHeight: 23, color: palette.ink },
   featureText: { fontFamily: 'Inter_400Regular', fontSize: 15, lineHeight: 21, color: palette.inkMuted },
+  backup: { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 18, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.11)' },
   website: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', marginTop: 18, paddingVertical: 8 },
   websiteText: { fontFamily: 'Inter_500Medium', fontSize: 15, lineHeight: 20, color: palette.inkMuted },
   websiteArrow: { transform: [{ rotate: '-45deg' }] },
@@ -645,7 +699,9 @@ const styles = StyleSheet.create({
   footer: { paddingTop: 12, gap: 6 },
   picked: { gap: 8, paddingBottom: 8 },
   pickedArt: { width: 44, height: 44 },
-  primary: { minHeight: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.primaryMid },
+  arrowBox: { alignItems: 'center', paddingBottom: 20 },
+  arrow: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.ink },
+  primary: { minHeight: 54, borderRadius: 27, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.primaryMid },
   busy: { opacity: 0.55 },
   primaryText: { fontFamily: 'Inter_600SemiBold', fontSize: 17, lineHeight: 22, color: palette.ink },
   secondary: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 },

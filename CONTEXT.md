@@ -2,7 +2,7 @@
 
 **Repository:** `helloabhishek2004/AuraMusic`  
 **Branch:** `master`  
-**Version:** `5.0.1` (Android `versionCode 8`)
+**Version:** `5.0.2` (Android `versionCode 9`)
 **Package:** `com.anonymous.AuraMusic`  
 **Target Platform:** Android (Android-First, SDK 24 to 36)  
 **Last Updated:** December 2026
@@ -85,6 +85,7 @@ AuraMusic Architecture
 ## 4. Key Subsystems in Detail
 
 ### 4.1. Playback & Audio Pipeline
+* **Reaching YouTube:** `core/net/AuraHttp.kt` keeps the kind of address Android prefers and alternates IPv6 and IPv4. When Google answers 403 or 429, the request is tried once over the other kind, and that way is kept while it works. Do not force IPv4 first: some Wi-Fi networks have an IPv4 address that Google refuses. In TypeScript, `src/services/youtube-reach.ts` repeats dropped calls, and only a missing network counts as offline (`read-network.ts`).
 * **Native Playback:** `AuraPlayer.kt` handles timeline updates, gapless buffering, error handling, audio focus management, and system hardware equalizer delegation. When playing offline or from storage, it checks legacy audio files (`mp3`/`m4a`), verified complete Media3 `downloadCache` entries (`DownloadUtil.isDownloadCompleteAndReadable`), and verified complete `playerCache` entries (`DownloadUtil.isPlayerCachePlayable`, backed by `ChunkingDataSource` `Content-Range` length metadata and `aura_media_cache_meta`) before resolving an online stream URL.
 * **Stream Resolution:** Resolves raw streaming media directly in Kotlin via `UnifiedStreamResolver.getInstance(context)` (sharing a single `PoTokenManager` and `InnerTubeStreamResolver`) using `WEB_REMIX` and `ANDROID_VR` payloads with on-device headless BotGuard / PoToken generation via `PoTokenManager.kt`.
 * **MediaSession & Playback Resumption:** `AuraMediaSessionService.kt` implements Media3 `MediaLibraryService` exposing lock-screen controls, Bluetooth AVRCP, and playback resumption (`onPlaybackResumption`). All Gemini AI / OS voice-assistant handlers (`AuraSpeechModule.kt`, `shortcuts.xml`, `MEDIA_PLAY_FROM_SEARCH`, `gemini-assistant/`) have been removed.
@@ -131,7 +132,7 @@ AuraMusic Architecture
 The Downloads screen uses FlashList with separate recycling types for skeletons and each tab. Active rows subscribe to their own status and rounded progress, and the summary reads queue status counts. Repeating row and placeholder animations stop on unmount. The detailed Download Queue uses a virtualized SectionList for its collapsible groups. Both screens use the existing download store and native bridge.
 
 ### 4.5. Evolving Daily Home Feed, Brand Splash & Unified Motion
-* **Single Transparent White Splash Reveal:** `android/app/src/main/res/values/styles.xml` sets `windowSplashScreenIconBackgroundColor` to `@android:color/transparent` on `#000000` (`colors.xml`) with transparent white `splashscreen_logo.png` drawables, handing off seamlessly to `AnimatedSplashReveal.tsx` (matching native `176dp` glyph box with feathered SVG `<RadialGradient>` glow) so only one white logo renders and fades into Home with zero circular disc.
+* **Opening:** Android's splash shows the logo unlit (white at 18%) on `#000000`, from `splashscreen_logo.png`. `AnimatedSplashReveal.tsx` draws the same logo at the same size (a 186 dp box), so the handover is not visible. The bars then glow and fill from the middle outwards, and the two legs fill from their feet to the tip. It takes about 1.6 seconds. With reduced motion the logo is lit at once and fades. If the logo, its size or the 18% changes, the native images and `assets/images/splash-icon.png` must be redrawn to match.
 * **Home (`app/(tabs)/index.tsx`):** Shows `HomeSkeleton.tsx` until the first shelves are ready, then a `FlashList` that starts short and gains shelves as listening grows. Songs, mixes and covers are not repeated.
 * **Taste and mixes (`src/features/recommendations/services/`):**
   - `taste-model.ts` scores songs and artists from plays, finishes, likes, playlist adds and skips. A 21-day half-life carries most of the weight, with 240 days for lasting favourites. Quick skips count against a song.
@@ -159,8 +160,8 @@ The Downloads screen uses FlashList with separate recycling types for skeletons 
 * Gemini Nano was studied in 2026 but is not part of the app. See the [engineering ledger](MEMORY.md#34-gemini-nano-on-device-recommendation-architecture-audit).
 
 ### 4.8. First-Run Onboarding & Dynamic Music Taste Architecture
-* **Flow (`app/onboarding.tsx`):** Hello, about, name, languages, genres, artists, welcome, opening. Every choice can be skipped. Motion lives in `src/components/onboarding/motion.tsx`, and all of it calms down when Reduce Motion is on.
-* **Artists:** `useSuggestedArtists` loads live artists for the chosen languages and genres, with the built-in list as a fallback. Search covers the rest.
+* **Flow (`app/onboarding.tsx`):** Hello, about, restore, name, languages, genres, artists, welcome, opening. Every choice can be skipped. Motion lives in `src/components/onboarding/motion.tsx`, and all of it calms down when Reduce Motion is on.
+* **Artists:** `useSuggestedArtists` loads live artists for the chosen languages and genres, with the built-in list as a fallback. Search covers the rest. Choosing an artist brings in similar ones beside it (`use-related-artists.ts`).
 * **Decoupled Taste Profile Prior Layer (`src/features/taste-profile/`):**
   - Manages `MusicTasteProfile` (version 1) in `taste-profile.store.ts` backed by `AsyncStorage` (`'aura_music_taste_profile'`).
   - Pure cold-start prior layer, strictly separated from organic listening history. Does not inject fake play counts or completion events into Room DB history.
@@ -170,7 +171,7 @@ The Downloads screen uses FlashList with separate recycling types for skeletons 
 * **Splash Rehydration Barrier (`StartupOnboardingGate` in `app/_layout.tsx`):**
   - Holds `SplashScreen.preventAutoHideAsync()` until fonts and taste profile rehydrate, completely preventing the "Home screen flash" on fresh installs.
 * **Backup-First Entrypoint:**
-  - A local backup is offered on the first screen. "Restore from a backup" looks again or opens the file picker.
+  - The first screen is only the logo and an arrow. After the introduction, a restore page offers a backup found on the phone, asks for file access if Android needs it, or opens the file picker. Choosing an artist adds similar artists beside it, and Android's notification and music permissions are asked before Home opens.
 * **Settings Management & Safe Reset (`app/music_taste.tsx`):**
   - Dedicated screen allowing editing of musical preferences at any time.
   - Safe reset clears the taste profile and redirects to onboarding without deleting local SQLite history, playlists, downloads, or the native install marker.

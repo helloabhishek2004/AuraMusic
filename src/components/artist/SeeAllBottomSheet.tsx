@@ -4,6 +4,7 @@ import { FlashList } from '@shopify/flash-list';
 import { AuraArtwork } from '@/src/components/ui/aura-artwork';
 import { LiquidSheet } from '@/src/components/ui/glass';
 import { PressScale } from '@/src/components/ui/press-scale';
+import { useNowPlayingTrack } from '@/src/context/MusicContext';
 import { palette } from '@/src/design/tokens';
 import { resolveArtwork } from '@/src/features/player/utils/artwork-resolver';
 import type { AlbumDetails, MusicTrack } from '@/src/types/music';
@@ -14,7 +15,6 @@ interface SeeAllBottomSheetProps {
   title: string;
   data: any[];
   type: 'tracks' | 'albums';
-  currentId?: string;
   isFetching: boolean;
   onClose: () => void;
   onTrackPress: (track: MusicTrack) => void;
@@ -26,13 +26,13 @@ export const SeeAllBottomSheet = memo(({
   title,
   data,
   type,
-  currentId,
   isFetching,
   onClose,
   onTrackPress,
   onAlbumPress,
 }: SeeAllBottomSheetProps) => {
   const { width } = useWindowDimensions();
+  const currentId = useNowPlayingTrack()?.id;
   const artSize = (Math.min(width, 560) - 20 * 2 - 16) / 2;
 
   const renderItem = useCallback(({ item, index }: { item: MusicTrack & AlbumDetails; index: number }) =>

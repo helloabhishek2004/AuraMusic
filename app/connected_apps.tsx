@@ -3,12 +3,13 @@ import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, View } from
 import { useRouter } from 'expo-router';
 import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Alert, GlassCard, SheetButton } from '@/src/components/ui/glass';
+import { Alert, GlassCard } from '@/src/components/ui/glass';
 import { IconButton } from '@/src/components/ui/icon-button';
 import { MediaRow } from '@/src/components/ui/media-row';
 import { PAGE_BAR_HEIGHT, PageBar } from '@/src/components/ui/page-bar';
 import { PageBackground } from '@/src/components/ui/page-background';
 import { PressScale } from '@/src/components/ui/press-scale';
+import { Skeleton } from '@/src/components/ui/skeleton';
 import { useMusic } from '@/src/context/MusicContext';
 import { palette } from '@/src/design/tokens';
 import {
@@ -24,6 +25,8 @@ import {
   useConnectedLibrariesStore,
   YouTubeMusicIcon,
 } from '@/src/features/connected-libraries';
+import { describeConnection, type ConnectionAction } from '@/src/features/connected-libraries/utils/connection-state';
+import { useNetworkStore } from '@/src/features/network/store/network.store';
 import { usePlayerStore } from '@/src/features/player/store/player.store';
 import { usePlaybackInsets } from '@/src/hooks/use-playback-insets';
 import { useScreenLayout } from '@/src/hooks/use-screen-layout';
@@ -32,26 +35,32 @@ import { formatDuration } from '@/src/utils/time';
 
 const PAD = 20;
 
-const statusText = (status?: string, account?: string) => {
-  if (status === 'connected') return account ? `Connected as ${account}` : 'Connected';
-  if (status === 'syncing') return 'Updating';
-  if (status === 'auth_expired') return 'Sign in again to keep it up to date';
-  return 'Not connected';
+const ACTION_LABEL: Record<ConnectionAction, string> = {
+  connect: 'Connect',
+  'sign-in': 'Sign In',
+  'retry-connect': 'Try Again',
+  'retry-sync': 'Try Again',
+  manage: 'Manage',
 };
 
-const ServiceHeader = ({ icon, name, status, busy, action, onPress }: {
+const ServiceHeader = ({ icon, name, status, tone = 'quiet', busy, action, onPress, onOptions }: {
   icon: React.ReactNode;
   name: string;
   status: string;
+  tone?: 'quiet' | 'good' | 'problem';
   busy?: boolean;
   action?: string;
   onPress?: () => void;
+  onOptions?: () => void;
 }) => (
   <View style={styles.service}>
     <View style={styles.serviceIcon}>{icon}</View>
     <View style={styles.fill} accessible>
       <Text style={styles.serviceName}>{name}</Text>
-      <Text style={styles.detail} numberOfLines={2} accessibilityLiveRegion="polite">{status}</Text>
+      <View style={styles.statusRow}>
+        {tone !== 'quiet' && <View style={[styles.dot, { backgroundColor: tone === 'good' ? palette.success : palette.coral }]} />}
+        <Text style={[styles.detail, styles.fill]} numberOfLines={3} accessibilityLiveRegion="polite">{status}</Text>
+      </View>
     </View>
     {busy && <ActivityIndicator size="small" color={palette.inkMuted} />}
     {action && onPress && (
@@ -66,6 +75,7 @@ const ServiceHeader = ({ icon, name, status, busy, action, onPress }: {
         <Text style={[styles.pillText, action !== 'Manage' && styles.pillMainText]}>{action}</Text>
       </PressScale>
     )}
+    {onOptions && <IconButton icon="ellipsis-horizontal" label={`${name} options`} onPress={onOptions} />}
   </View>
 );
 
@@ -83,9 +93,8 @@ export default function ConnectedAppsScreen() {
   const {
     services,
     getActiveServicesCount,
-    isAnySyncing,
-    getExpiredService,
     syncService,
+    reconnectService,
     refreshLikedCollection,
   } = useConnectedLibrariesStore();
 
@@ -94,12 +103,18 @@ export default function ConnectedAppsScreen() {
   const [isRefreshingLikes, setIsRefreshingLikes] = useState(false);
 
   const activeCount = getActiveServicesCount();
-  const syncing = isAnySyncing();
-  const expiredService = getExpiredService();
+  const offline = useNetworkStore((state) => state.isOffline);
 
   const handleOpenHub = useCallback(() => {
     setHubVisible(true);
   }, []);
+
+  const handleSignIn = useCallback(async (id: ConnectedProviderId, name: string) => {
+    const result = await reconnectService(id);
+    if (!result.success && !result.cancelled) {
+      Alert.alert(`Couldn't Sign In to ${name}`, result.error || 'Please try again.', [{ text: 'OK' }]);
+    }
+  }, [reconnectService]);
 
   const handleOpenManage = useCallback((id: ConnectedProviderId) => {
     setManageProvider(id);
@@ -241,7 +256,11 @@ export default function ConnectedAppsScreen() {
 
   const youtube = services.ytmusic;
   const spotify = services.spotify;
-  const youtubeOpen = youtube?.status === 'connected' || youtube?.status === 'syncing';
+  const youtubeView = describeConnection(youtube, { offline });
+  const youtubeOpen = youtubeView.linked;
+  const firstSync = youtubeView.busy && !youtube?.lastSyncedAt;
+  const emptyNote = (nothing: string) =>
+    firstSync ? 'Loading' : youtube?.error || !youtube?.lastSyncedAt ? 'Not loaded yet.' : nothing;
   const likes = youtube?.likedCollection;
   const likesNote = [
     likes && `${likes.trackCount} songs`,
@@ -251,15 +270,25 @@ export default function ConnectedAppsScreen() {
 
   const header = (id: ConnectedProviderId, name: string, icon: React.ReactNode) => {
     const service = services[id];
-    const known = service?.status === 'connected' || service?.status === 'syncing';
+    const view = describeConnection(service, { offline });
+    const run = () => {
+      switch (view.action) {
+        case 'manage': return handleOpenManage(id);
+        case 'sign-in': return void handleSignIn(id, name);
+        case 'retry-sync': return void syncService(id);
+        default: return handleOpenHub();
+      }
+    };
     return (
       <ServiceHeader
         icon={icon}
         name={name}
-        busy={service?.status === 'syncing'}
-        status={statusText(service?.status, service?.accountName)}
-        action={known ? 'Manage' : service?.status === 'auth_expired' ? 'Sign In' : 'Connect'}
-        onPress={() => (known || service?.status === 'auth_expired' ? handleOpenManage(id) : handleOpenHub())}
+        busy={view.busy}
+        status={view.text}
+        tone={view.tone}
+        action={view.action ? ACTION_LABEL[view.action] : undefined}
+        onPress={run}
+        onOptions={view.action === 'retry-sync' || view.action === 'sign-in' ? () => handleOpenManage(id) : undefined}
       />
     );
   };
@@ -295,7 +324,7 @@ export default function ConnectedAppsScreen() {
               <View style={styles.sectionRow}>
                 <View style={styles.fill}>
                   <Text style={styles.section} accessibilityRole="header">{likes?.title || 'Liked Music'}</Text>
-                  <Text style={styles.detail}>{likesNote || 'Refresh to load your likes'}</Text>
+                  <Text style={styles.detail}>{likesNote || emptyNote('No liked songs')}</Text>
                 </View>
                 <IconButton icon="refresh" label="Refresh your YouTube likes" busy={isRefreshingLikes} onPress={handleRefreshYouTubeLikes} />
                 {likes && (
@@ -311,9 +340,6 @@ export default function ConnectedAppsScreen() {
                   </PressScale>
                 )}
               </View>
-              {youtube.error && likes && (
-                <Text style={[styles.detail, styles.note]}>Showing your saved list. {youtube.error}</Text>
-              )}
               {likes?.tracks?.length ? (
                 likes.tracks.slice(0, 6).map((song, index) => (
                   <MediaRow
@@ -327,20 +353,22 @@ export default function ConnectedAppsScreen() {
                   />
                 ))
               ) : (
-                <Text style={[styles.detail, styles.note]}>No liked songs have come through yet.</Text>
+                firstSync
+                  ? [0, 1, 2].map((row) => <Skeleton key={row} width="100%" height={50} radius={12} style={styles.placeholder} />)
+                  : <Text style={[styles.detail, styles.note]}>{emptyNote('Songs you like on YouTube Music will show up here.')}</Text>
               )}
 
               <Text style={[styles.section, styles.sectionGap]} accessibilityRole="header">Your Playlists</Text>
               {youtube.playlists.length > 0
                 ? shelf(youtube.playlists)
-                : <Text style={[styles.detail, styles.note]}>This account has no playlists.</Text>}
+                : <Text style={[styles.detail, styles.note]}>{emptyNote('This account has no playlists.')}</Text>}
             </>
           )}
         </GlassCard>
 
         <GlassCard style={styles.card}>
           {header('spotify', 'Spotify', <SpotifyIcon size={26} />)}
-          {spotify?.status === 'connected' && spotify.playlists.length > 0 && (
+          {!!spotify?.playlists.length && describeConnection(spotify).linked && (
             <>
               <Text style={[styles.section, styles.sectionGap]} accessibilityRole="header">Your Playlists</Text>
               {shelf(spotify.playlists)}
@@ -352,16 +380,6 @@ export default function ConnectedAppsScreen() {
           <ServiceHeader icon={<AppleMusicIcon size={26} />} name="Apple Music" status="Not available yet" />
         </GlassCard>
 
-        {syncing && <Text style={[styles.detail, styles.syncing]} accessibilityLiveRegion="polite">Updating your playlists</Text>}
-        {expiredService && (
-          <View style={styles.expired}>
-            <SheetButton
-              kind="primary"
-              label={`Sign In to ${expiredService.displayName} Again`}
-              onPress={() => handleOpenManage(expiredService.providerId)}
-            />
-          </View>
-        )}
       </Animated.ScrollView>
 
       <PageBar title="Connected Apps" scrollY={scrollY} titleAt={36} />
@@ -392,6 +410,7 @@ const styles = StyleSheet.create({
   sectionGap: { marginTop: 22, marginBottom: 12 },
   shelf: { marginHorizontal: -16 },
   shelfContent: { paddingLeft: 16, paddingRight: 2 },
-  syncing: { textAlign: 'center', marginTop: 18 },
-  expired: { marginTop: 18 },
+  statusRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 7 },
+  dot: { width: 7, height: 7, borderRadius: 4, marginTop: 7 },
+  placeholder: { marginVertical: 6 },
 });

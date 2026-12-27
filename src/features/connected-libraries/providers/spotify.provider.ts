@@ -73,9 +73,13 @@ export class SpotifyProvider implements ConnectedLibraryProvider {
   async refreshAuthentication(): Promise<ProviderAuthResult> {
     const refreshed = await SpotifyAuthService.refreshAccessToken();
     if (!refreshed) {
+      const unreachable = SpotifyAuthService.lastRefreshUnreachable;
       return {
         success: false,
-        error: 'Spotify session expired. Please re-authenticate.',
+        unreachable,
+        error: unreachable
+          ? "Couldn't reach Spotify. Check your connection and try again."
+          : 'You have been signed out of Spotify.',
       };
     }
     const user = await SpotifyApiService.getCurrentUser();

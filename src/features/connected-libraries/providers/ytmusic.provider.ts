@@ -57,11 +57,15 @@ export class YouTubeMusicProvider implements ConnectedLibraryProvider {
   }
 
   async refreshAuthentication(): Promise<ProviderAuthResult> {
-    const token = await GoogleAuthService.getValidAccessToken();
-    if (!token) {
+    const session = await GoogleAuthService.getSession();
+    if (!session.token) {
+      const unreachable = session.token === null && session.reason === 'unreachable';
       return {
         success: false,
-        error: 'YouTube Music session expired. Please re-authenticate.',
+        unreachable,
+        error: unreachable
+          ? "Couldn't reach Google. Check your connection and try again."
+          : 'You have been signed out of YouTube Music.',
       };
     }
 

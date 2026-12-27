@@ -1,7 +1,7 @@
 import { verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-const feeds = new Map([['auramusic-android-7', 'ota-android-7'], ['auramusic-android-8', 'ota-android-8']]);
+const feeds = new Map([['auramusic-android-7', 'ota-android-7'], ['auramusic-android-8', 'ota-android-8'], ['auramusic-android-9', 'ota-android-9']]);
 const certificate = readFileSync(new URL('../certs/certificate.pem', import.meta.url));
 const headers = {
   'expo-protocol-version': '1',

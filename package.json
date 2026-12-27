@@ -1,7 +1,7 @@
 {
   "name": "auramusic",
   "main": "index.js",
-  "version": "5.0.1",
+  "version": "5.0.2",
   "scripts": {
     "dev": "npm --prefix website run dev",
     "build": "npm --prefix website run build",

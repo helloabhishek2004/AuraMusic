@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { SearchRepository } from '../features/search/engine/search-repository';
 import { UnifiedSearchResponse, RankedSearchResult } from '../features/search/types/search-engine.types';
 import { useLikesStore } from '../features/likes/store/likes.store';
+import { networkConnectivityService } from '../features/network/services/network-connectivity.service';
 
 export interface SearchCategoryResults {
   songs: RankedSearchResult[];
@@ -13,6 +14,7 @@ export interface SearchCategoryResults {
   intent: any;
   isEmpty: boolean;
   isOffline: boolean;
+  isUnreachable: boolean;
   sectionOrder: string[];
 }
 
@@ -26,6 +28,7 @@ const EMPTY_RESULT: SearchCategoryResults = {
   intent: null,
   isEmpty: true,
   isOffline: false,
+  isUnreachable: false,
   sectionOrder: ['topResult', 'songs', 'artists', 'albums', 'playlists']
 };
 
@@ -47,8 +50,10 @@ export function useSearch(initialQuery: string = '') {
   const performSearch = useCallback(async (searchQuery: string) => {
     const trimmed = searchQuery.trim();
     if (!trimmed) {
+      abortControllerRef.current?.abort();
       setResults(EMPTY_RESULT);
       setIsLoading(false);
+      setIsEnriching(false);
       return;
     }
 
@@ -59,6 +64,20 @@ export function useSearch(initialQuery: string = '') {
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
+    const show = (response: UnifiedSearchResponse) => setResults({
+      songs: response.songs,
+      artists: response.artists,
+      albums: response.albums,
+      playlists: response.playlists,
+      videos: response.videos,
+      topResult: response.topResult,
+      intent: response.intent,
+      isEmpty: response.isEmpty,
+      isOffline: response.isOffline,
+      isUnreachable: response.isUnreachable,
+      sectionOrder: response.sectionOrder
+    });
+
     setIsLoading(true);
     setError(null);
 
@@ -68,24 +87,17 @@ export function useSearch(initialQuery: string = '') {
 
       const response: UnifiedSearchResponse = await SearchRepository.search(trimmed, {
         signal: controller.signal,
-        likedIds: likedTrackIds
+        likedIds: likedTrackIds,
+        onSlow: (local) => {
+          show(local);
+          setIsLoading(false);
+          setIsEnriching(true);
+        },
       });
 
       if (controller.signal.aborted) return;
 
-      setResults({
-        songs: response.songs,
-        artists: response.artists,
-        albums: response.albums,
-        playlists: response.playlists,
-        videos: response.videos,
-        topResult: response.topResult,
-        intent: response.intent,
-        isEmpty: response.isEmpty,
-        isOffline: response.isOffline,
-        sectionOrder: response.sectionOrder
-      });
-
+      show(response);
     } catch (err: any) {
       if (err.name === 'AbortError' || err.name === 'CanceledError' || err.message === 'Aborted') return;
       console.error('[Search] Error:', err);
@@ -111,6 +123,17 @@ export function useSearch(initialQuery: string = '') {
       clearTimeout(timer);
     };
   }, [query, performSearch]);
+
+  // A search that could not get through runs again by itself once the connection is back
+  const waiting = results.isOffline || results.isUnreachable;
+  const again = useRef(() => {});
+  useEffect(() => {
+    again.current = () => void performSearch(query);
+  }, [performSearch, query]);
+  useEffect(() => {
+    if (!waiting) return undefined;
+    return networkConnectivityService.onReconnected(() => again.current());
+  }, [waiting]);
 
   return {
     query,

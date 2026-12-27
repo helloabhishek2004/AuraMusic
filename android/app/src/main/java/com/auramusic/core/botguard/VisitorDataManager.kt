@@ -1,13 +1,13 @@
 package com.auramusic.core.botguard
 
+import com.auramusic.core.net.AuraHttp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.atomic.AtomicReference
 
 class VisitorDataManager {
-    private val client = OkHttpClient()
+    private val client = AuraHttp.client
     private val cachedVisitorData = AtomicReference<String?>(null)
 
     suspend fun getVisitorData(forceRefresh: Boolean = false): String? = withContext(Dispatchers.IO) {

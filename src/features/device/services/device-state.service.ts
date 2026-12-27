@@ -12,7 +12,7 @@ class DeviceStateService {
     NetInfo.addEventListener(state => {
       const prevType = useDeviceStateStore.getState().connectionType;
       let type: ConnectionType = 'unknown';
-      if (!state.isConnected) type = 'none';
+      if (state.isConnected === false) type = 'none';
       else if (state.type === 'wifi') type = 'wifi';
       else if (state.type === 'cellular') type = 'cellular';
       
@@ -33,7 +33,7 @@ class DeviceStateService {
     // Initial network check
     const netState = await NetInfo.fetch();
     let initialType: ConnectionType = 'unknown';
-    if (!netState.isConnected) initialType = 'none';
+    if (netState.isConnected === false) initialType = 'none';
     else if (netState.type === 'wifi') initialType = 'wifi';
     else if (netState.type === 'cellular') initialType = 'cellular';
     useDeviceStateStore.getState().setConnection(initialType);

@@ -1,3 +1,4 @@
+import { settleInterrupted } from '../utils/connection-state';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -33,7 +34,9 @@ interface ConnectedLibrariesStoreActions {
   disconnectService: (providerId: ConnectedProviderId) => Promise<DisconnectResult>;
   syncService: (providerId: ConnectedProviderId) => Promise<void>;
   refreshLikedCollection: (providerId: ConnectedProviderId) => Promise<boolean>;
-  reconnectService: (providerId: ConnectedProviderId) => Promise<{ success: boolean; error?: string }>;
+  reconnectService: (providerId: ConnectedProviderId) => Promise<{ success: boolean; cancelled?: boolean; error?: string }>;
+  /** Updates the apps whose last update could not get through. */
+  retryFailedSyncs: () => void;
   setDevScenario: (scenario: DevScenario) => void;
   getActiveServicesCount: () => number;
   isAnySyncing: () => boolean;
@@ -181,6 +184,7 @@ export const useConnectedLibrariesStore = create<
           return { success: false, error: 'Unknown provider' };
         }
 
+        const before = get().services[providerId];
         // Set connecting status
         set((state) => ({
           services: {
@@ -201,8 +205,8 @@ export const useConnectedLibrariesStore = create<
               ...state.services,
               [providerId]: {
                 ...state.services[providerId],
-                status: 'not_connected',
-                error: undefined,
+                status: before.status === 'connecting' ? 'not_connected' : before.status,
+                error: before.error,
               },
             },
           }));
@@ -222,8 +226,8 @@ export const useConnectedLibrariesStore = create<
             },
           }));
 
-          // Trigger library sync
-          await get().syncService(providerId);
+          // The library loads on its own; signing in is done
+          void get().syncService(providerId);
           return { success: true };
         } else {
           // Authentication was not successful; revert to not_connected with error reported
@@ -232,7 +236,7 @@ export const useConnectedLibrariesStore = create<
               ...state.services,
               [providerId]: {
                 ...state.services[providerId],
-                status: 'not_connected',
+                status: before.status === 'connecting' ? 'not_connected' : before.status,
                 error: authResult.error,
               },
             },
@@ -306,9 +310,17 @@ export const useConnectedLibrariesStore = create<
         }));
 
         try {
+          // One list that fails must not throw away the other
+          let partialError: string | undefined;
           const [playlists, likedCollection] = await Promise.all([
             provider.syncLibrary(),
-            provider.fetchLikedCollection ? provider.fetchLikedCollection() : Promise.resolve(undefined),
+            provider.fetchLikedCollection
+              ? provider.fetchLikedCollection().catch((error) => {
+                  if (error?.message === 'AUTH_EXPIRED') throw error;
+                  partialError = error?.message || 'Your likes could not be updated.';
+                  return undefined;
+                })
+              : Promise.resolve(undefined),
           ]);
 
           const now = Date.now();
@@ -342,7 +354,7 @@ export const useConnectedLibrariesStore = create<
                 playlists,
                 ...(likedCollection !== undefined ? { likedCollection } : {}),
                 lastSyncedAt: now,
-                error: undefined,
+                error: partialError,
               },
             },
             playlistCache: likedCacheEntry
@@ -458,7 +470,12 @@ export const useConnectedLibrariesStore = create<
           return { success: false, error: 'Unknown provider' };
         }
 
-        const refreshResult = await provider.refreshAuthentication();
+        let refreshResult = await provider.refreshAuthentication();
+        // A session that has really ended can only be opened again by signing in
+        if (!refreshResult.success && !refreshResult.unreachable) {
+          refreshResult = await provider.authenticate();
+          if (refreshResult.cancelled) return { success: false, cancelled: true };
+        }
         if (refreshResult.success) {
           set((state) => ({
             services: {
@@ -466,11 +483,12 @@ export const useConnectedLibrariesStore = create<
               [providerId]: {
                 ...state.services[providerId],
                 status: 'connected',
+                accountName: state.services[providerId]?.accountName || refreshResult.accountName,
                 error: undefined,
               },
             },
           }));
-          await get().syncService(providerId);
+          void get().syncService(providerId);
           return { success: true };
         } else {
           return { success: false, error: refreshResult.error };
@@ -488,6 +506,13 @@ export const useConnectedLibrariesStore = create<
             devScenario: scenario,
             services: mockServices as Record<ConnectedProviderId, ConnectedServiceState>,
           });
+        }
+      },
+
+      retryFailedSyncs: () => {
+        const { services, syncService } = get();
+        for (const service of Object.values(services)) {
+          if (service.status === 'connected' && service.error) void syncService(service.providerId).catch(() => undefined);
         }
       },
 
@@ -601,8 +626,13 @@ export const useConnectedLibrariesStore = create<
         devScenario: 'REAL' as DevScenario,
         playlistCache: state.playlistCache || {},
       }),
-      merge: (persisted, current) =>
-        persisted ? { ...current, ...expandLikes(persisted as ConnectedLibrariesStoreState) } : current,
+      merge: (persisted, current) => {
+        if (!persisted) return current;
+        const saved = expandLikes(persisted as ConnectedLibrariesStoreState);
+        const services = { ...current.services, ...saved.services };
+        for (const id of Object.keys(services) as ConnectedProviderId[]) services[id] = settleInterrupted(services[id]);
+        return { ...current, ...saved, services };
+      },
       onRehydrateStorage: () => (state) => {
         if (state) {
           YouTubeDataCleanupService.pruneExpiredCacheEntries();

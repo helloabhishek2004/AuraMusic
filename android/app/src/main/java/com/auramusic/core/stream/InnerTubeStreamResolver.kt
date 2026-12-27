@@ -51,6 +51,7 @@ class InnerTubeStreamResolver(private val context: Context) {
             }
             engine {
                 config {
+                    dns(com.auramusic.core.net.AuraHttp.dns)
                     connectionPool(okhttp3.ConnectionPool(10, 5, TimeUnit.MINUTES))
                     connectTimeout(30, TimeUnit.SECONDS)
                     readTimeout(60, TimeUnit.SECONDS)

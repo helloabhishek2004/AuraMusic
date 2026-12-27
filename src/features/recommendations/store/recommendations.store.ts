@@ -43,7 +43,7 @@ import { PlayerTrack } from '../../player/types/player';
 import { resolveArtwork } from '../../player/utils/artwork-resolver';
 import { DailyFeedEvolutionService, getTodayDateString } from '../services/daily-feed-evolution.service';
 import { buildDynamicHomeCategories, HomeSeedWithMeta, SimilarArtistGroup } from '../services/home-categories.service';
-import { fetchLiveSongs, toLiveTracks } from '../services/live-songs.service';
+import { forgetFailedSongs, fetchLiveSongs, toLiveTracks } from '../services/live-songs.service';
 import { buildTasteMixSet, localDay, TasteMixSet } from '../services/taste-engine.service';
 import { primaryArtist } from '../utils/song-identity';
 import { isShelfUnlocked, listeningSignal, rotateShelf } from '../services/home-feed';
@@ -56,6 +56,11 @@ import {
 let preloadSubscriptionInitialized = false;
 let activityDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let lastAutoBuildTimestamp = 0;
+let songRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** How long to wait before filling an empty Home again. */
+const SONG_RETRY_MS = [15_000, 45_000, 120_000, 300_000];
+const hasLiveSongs = (seeds?: TrendingSeed[]) => !!seeds?.some((seed) => seed.fetchedAt);
 
 function isOnlineNow(): boolean {
   const { useNetworkStore } = require('../../network/store/network.store');
@@ -451,6 +456,7 @@ export interface RecommendationsActions {
   resetRecommendations: () => void;
   refreshTrendingIfNeeded: () => Promise<void>;
   refreshDiscover: (forceNext?: boolean) => Promise<void>;
+  refreshAfterReconnect: () => Promise<void>;
   startPeriodicPreload: () => void;
   registerRecommendationShown: (seedId: string) => void;
   registerRecommendationClick: (seedId: string, action?: 'play' | 'like' | 'complete') => void;
@@ -1343,17 +1349,42 @@ export const useRecommendationsStore = create<RecommendationsState & Recommendat
         await get().refreshDiscover(false);
       },
 
+      refreshAfterReconnect: async () => {
+        forgetFailedSongs();
+        const { trendingSeeds, mixesBuiltAt } = get();
+        if (!hasLiveSongs(trendingSeeds) || !mixesBuiltAt) await get().generateRecommendations({ forceRotation: false });
+        else await get().refreshTrendingIfNeeded();
+      },
+
       startPeriodicPreload: () => {
         if (preloadSubscriptionInitialized) return;
         preloadSubscriptionInitialized = true;
 
         let pendingPreload: number | undefined;
         let isPreloading = false;
-        const checkAndPreload = async () => {
+        let retries = 0;
+        // A new install has nothing saved to show, so it keeps trying until songs arrive
+        const retryIfEmpty = () => {
+          if (songRetryTimer) clearTimeout(songRetryTimer);
+          songRetryTimer = null;
+          if (hasLiveSongs(get().trendingSeeds)) {
+            retries = 0;
+            return;
+          }
+          if (retries >= SONG_RETRY_MS.length) return;
+          songRetryTimer = setTimeout(() => {
+            songRetryTimer = null;
+            if (hasLiveSongs(get().trendingSeeds)) return;
+            if (AppState.currentState && AppState.currentState !== "active") return;
+            forgetFailedSongs();
+            void checkAndPreload(true);
+          }, SONG_RETRY_MS[retries++]);
+        };
+        const checkAndPreload = async (always = false) => {
           if (isPreloading || (AppState.currentState && AppState.currentState !== "active")) return;
           const state = get();
           const currentAnalyticsVersion = useAnalyticsStore.getState().analyticsVersion || 0;
-          const isColdOrEmpty = !state.generatedAt || !state.trendingSeeds?.length;
+          const isColdOrEmpty = always || !state.generatedAt || !hasLiveSongs(state.trendingSeeds);
           const isStale = Date.now() - (state.lastRecommendationBuild || 0) > 10 * 60 * 1000;
           const hasActivity = currentAnalyticsVersion !== (state.analyticsVersion || 0);
           if (!isColdOrEmpty && !isStale && !hasActivity) return;
@@ -1366,6 +1397,7 @@ export const useRecommendationsStore = create<RecommendationsState & Recommendat
             console.warn("[RecommendationsStore] Preload failed:", error);
           } finally {
             isPreloading = false;
+            retryIfEmpty();
           }
         };
 

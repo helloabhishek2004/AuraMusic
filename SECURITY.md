@@ -10,10 +10,11 @@ Only the latest release/beta version is actively maintained with security update
 
 | Version | Supported          |
 | ------- | ------------------ |
+| 5.0.2   | :white_check_mark: |
 | 5.0.1   | :white_check_mark: |
 | Older, including 5.0.0 | :x: |
 
-4.1 installations can receive the signed migration prompt on runtime 7. Version 5.0.1 uses runtime 8.
+4.1 installations can receive the signed migration prompt on runtime 7. Version 5.0.1 uses runtime 8 and 5.0.2 uses runtime 9.
 
 ---
 

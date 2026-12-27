@@ -34,7 +34,7 @@ class PoTokenManager(private val context: Context) {
     private val REQUEST_KEY = "O43z0dpjhgX20SCx4KAo"
     private val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.3"
     private val JSON_PROTO = "application/json+protobuf".toMediaType()
-    private val httpClient = OkHttpClient.Builder().build()
+    private val httpClient = OkHttpClient.Builder().dns(com.auramusic.core.net.AuraHttp.dns).build()
     
     private var webView: WebView? = null
     private val mutex = Mutex()

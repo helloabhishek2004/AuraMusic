@@ -1,5 +1,7 @@
 /** Library: Liked Songs, everything saved on the device, playlists and connected services. */
 
+import { describeConnection } from '@/src/features/connected-libraries/utils/connection-state';
+import { useNetworkStore } from '@/src/features/network/store/network.store';
 import { useLikesStore } from "@/src/features/likes/store/likes.store";
 import {
   ConnectedPlaylistCard,
@@ -311,6 +313,8 @@ const YouTubeLibrarySection = memo(({ onManage }: { onManage: () => void }) => {
   const likedCollection = ytService?.likedCollection;
   const playlists = ytService?.playlists ?? [];
   const status = ytService?.status ?? 'not_connected';
+  const offline = useNetworkStore((st) => st.isOffline);
+  const connection = describeConnection(ytService, { offline });
   const isConnectedOrCached =
     status === 'connected' ||
     status === 'syncing' ||
@@ -429,20 +433,20 @@ const YouTubeLibrarySection = memo(({ onManage }: { onManage: () => void }) => {
       <SectionHeader
         title="YouTube Music"
         action={onManage}
-        actionLabel={ytService?.accountName ? "Manage" : "Connect"}
+        actionLabel={connection.linked || status === "auth_expired" ? "Manage" : "Connect"}
       />
 
-      {status === "auth_expired" && (
+      {connection.tone === "problem" && (
         <PressScale
           haptic={Light}
           scaleTo={0.98}
           onPress={onManage}
           style={s.expired}
           accessibilityRole="button"
-          accessibilityLabel="YouTube Music has signed out. Sign in again"
+          accessibilityLabel={`YouTube Music. ${connection.text}`}
         >
           <Ionicons name="alert-circle" size={20} color={palette.coral} />
-          <Text style={[s.linkTitle, s.flex]}>Sign in again to keep syncing</Text>
+          <Text style={[s.linkTitle, s.flex]}>{connection.text}</Text>
           <Ionicons name="chevron-forward" size={16} color={palette.inkDim} />
         </PressScale>
       )}
@@ -473,7 +477,7 @@ const YouTubeLibrarySection = memo(({ onManage }: { onManage: () => void }) => {
             <View style={s.flex}>
               <Text style={s.trackName} numberOfLines={1}>{likedCollection.title || "Liked Music"}</Text>
               <Text style={s.trackArtist} numberOfLines={1}>
-                {status === "syncing" ? "Syncing" : countOf(likedCount, "song")}
+                {status === "syncing" ? connection.text : countOf(likedCount, "song")}
                 {ytService?.accountName ? ` · ${ytService.accountName}` : ""}
               </Text>
             </View>

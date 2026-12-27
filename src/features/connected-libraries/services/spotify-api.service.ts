@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '@/src/features/network/utils/fetch-with-timeout';
 import { ConnectedPlaylist, ExternalTrack } from '../types/provider';
 import { SpotifyAuthService } from './spotify-auth.service';
 
@@ -18,12 +19,15 @@ export class SpotifyApiService {
   ): Promise<{ data: T | null; error?: string; status: number; isAuthExpired?: boolean }> {
     const token = await SpotifyAuthService.getValidAccessToken();
     if (!token) {
+      if (SpotifyAuthService.lastRefreshUnreachable) {
+        return { data: null, error: "Couldn't reach Spotify. Check your connection and try again.", status: 0 };
+      }
       return { data: null, error: 'Not authenticated with Spotify', status: 401, isAuthExpired: true };
     }
 
     try {
       const url = endpoint.startsWith('http') ? endpoint : `${SPOTIFY_API_BASE}${endpoint}`;
-      const response = await fetch(url, {
+      const response = await fetchWithTimeout(url, {
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: 'application/json',
@@ -37,6 +41,9 @@ export class SpotifyApiService {
         if (refreshed) {
           return this.request<T>(endpoint, retryCount + 1);
         } else {
+          if (SpotifyAuthService.lastRefreshUnreachable) {
+            return { data: null, error: "Couldn't reach Spotify. Check your connection and try again.", status: 0 };
+          }
           return { data: null, error: 'Spotify session expired', status: 401, isAuthExpired: true };
         }
       }
@@ -61,7 +68,9 @@ export class SpotifyApiService {
         console.warn(`[SpotifyAPI] Request ${url} failed with status ${response.status}: ${errorDetails}`);
         return {
           data: null,
-          error: `Spotify API error (${response.status}): ${errorDetails}`,
+          error: response.status >= 500
+            ? 'Spotify is having trouble right now. Try again in a little while.'
+            : `Spotify could not answer (${response.status}).`,
           status: response.status,
         };
       }

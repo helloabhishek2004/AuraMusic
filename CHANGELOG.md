@@ -8,6 +8,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [5.0.2] - 2026-12-27
+
+- Fixed search, Home, artist pages and playback saying there is no internet on a new install or a slow, filtered or VPN connection. The app now always tries, repeats requests that drop, and switches between IPv6 and IPv4 when one of them does not connect or is refused by Google, as happens on some Wi-Fi networks.
+- Search shows matches on your phone first when the connection is slow, tells "offline" apart from "couldn't reach YouTube Music", and runs again by itself when you are back online.
+- Home keeps trying until its first songs arrive, and refreshes when the connection returns.
+- Fixed a weak connection signing you out of YouTube Music and removing its saved playlists and likes.
+- Connected Apps now shows what is really happening: signing in, loading, up to date, offline, signed out, or what went wrong and how to fix it. Signing in again now works from there.
+- Choosing an artist while setting up brings in artists like them, right beside your choice.
+- The first page is now just the logo and an arrow. Restoring a backup has its own page after the introduction.
+- Android's own permission questions for notifications and music now come before Home opens.
+- New opening: the logo starts dark, its bars glow and fill from the middle outwards, and the two sides rise until they meet at the top.
+- Smoother artist pages: the photo stretches as you pull, the name and Play button move into the bar as you scroll, and songs appear once the page has settled.
+
 ## [5.0.1] - 2026-12-27
 
 - Added a prominent Update now button and a smaller Maybe later option.

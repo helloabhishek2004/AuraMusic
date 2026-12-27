@@ -7,6 +7,8 @@ import { PressScale } from '@/src/components/ui/press-scale';
 import { palette } from '@/src/design/tokens';
 import { resolveArtwork } from '@/src/features/player/utils/artwork-resolver';
 import type { AlbumDetails, ArtistBasicInfo, MusicTrack } from '@/src/types/music';
+import { Skeleton } from '@/src/components/ui/skeleton';
+import { useNowPlayingTrack } from '@/src/context/MusicContext';
 import { parseDuration } from '@/src/utils/time';
 
 const EDGE = 20;
@@ -58,13 +60,14 @@ export const SongRow = memo(({ song, current, onPress }: { song: MusicTrack; cur
 SongRow.displayName = 'SongRow';
 
 /** Songs in columns of four that swipe sideways. */
-export const TopSongs = memo(({ songs, currentId, onPress, onSeeAll }: {
+export const TopSongs = memo(({ songs, onPress, onSeeAll }: {
   songs: MusicTrack[];
-  currentId?: string;
   onPress: (song: MusicTrack) => void;
   onSeeAll?: () => void;
 }) => {
   const { width } = useWindowDimensions();
+  // Read here, so a new song redraws two rows and not the page
+  const currentId = useNowPlayingTrack()?.id;
   const columns = useMemo(() => {
     const shown = songs.slice(0, ROWS * 4);
     return Array.from({ length: Math.ceil(shown.length / ROWS) }, (_, at) => shown.slice(at * ROWS, (at + 1) * ROWS));
@@ -185,13 +188,13 @@ About.displayName = 'About';
 /** Stands in for the first shelf while the artist loads. */
 export const ShelfSkeleton = () => (
   <View style={styles.shelf} accessibilityLabel="Loading artist" accessible>
-    <View style={[styles.block, styles.blockTitle]} />
+    <Skeleton width={130} height={22} style={styles.blockTitle} />
     {Array.from({ length: ROWS }, (_, at) => (
       <View key={at} style={[styles.song, { paddingHorizontal: EDGE, opacity: 1 - at * 0.2 }]}>
-        <View style={[styles.block, styles.songArt]} />
+        <Skeleton width={46} height={46} radius={7} />
         <View style={styles.blockLines}>
-          <View style={[styles.block, { width: '62%', height: 13 }]} />
-          <View style={[styles.block, { width: '38%', height: 11 }]} />
+          <Skeleton width="62%" height={13} />
+          <Skeleton width="38%" height={11} />
         </View>
       </View>
     ))}
@@ -224,7 +227,6 @@ const styles = StyleSheet.create({
   about: { marginHorizontal: EDGE, gap: 6 },
   aboutText: { fontFamily: 'Inter_400Regular', fontSize: 15, lineHeight: 22, color: palette.inkMuted },
   more: { fontFamily: 'Inter_600SemiBold', fontSize: 15, lineHeight: 21, color: palette.ink },
-  block: { borderRadius: 7, backgroundColor: 'rgba(255,255,255,0.07)' },
-  blockTitle: { width: 130, height: 22, marginLeft: EDGE, marginBottom: 14 },
+  blockTitle: { marginLeft: EDGE, marginBottom: 14 },
   blockLines: { flex: 1, gap: 8 },
 });

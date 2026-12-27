@@ -2,6 +2,7 @@ package com.auramusic.core.youtube
 
 import android.content.Context
 import android.util.Log
+import com.auramusic.core.net.AuraHttp
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.*
@@ -14,7 +15,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 class AuraYouTubeEngine(private val context: Context) {
-    private val client = OkHttpClient.Builder().build()
+    private val client = AuraHttp.api
     private val TAG = "AuraYouTubeEngine"
 
     private fun getBaseContext(): JSONObject {
@@ -1195,7 +1196,7 @@ class AuraYouTubeEngine(private val context: Context) {
      * Fetch radio automix recommendations for a videoId via InnerTube /v1/next.
      * Guaranteed bounded execution with timeout and safe fallback.
      */
-    suspend fun getRadioAutomix(videoId: String): JSONArray = withTimeoutOrNull(3500L) {
+    suspend fun getRadioAutomix(videoId: String): JSONArray = withTimeoutOrNull(8000L) {
         suspendCancellableCoroutine { continuation ->
             val json = JSONObject()
             json.put("context", getBaseContext())

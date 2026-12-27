@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '@/src/features/network/utils/fetch-with-timeout';
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import { SecureTokenStorage } from './secure-token-storage';
@@ -374,7 +375,7 @@ export class SpotifyAuthService {
         code_verifier: codeVerifier.trim(),
       });
 
-      const response = await fetch(SPOTIFY_TOKEN_ENDPOINT, {
+      const response = await fetchWithTimeout(SPOTIFY_TOKEN_ENDPOINT, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -426,7 +427,10 @@ export class SpotifyAuthService {
   /**
    * Refreshes the access token using the stored refresh token
    */
+  static lastRefreshUnreachable = false;
+
   static async refreshAccessToken(): Promise<boolean> {
+    this.lastRefreshUnreachable = false;
     const clientId = getSpotifyClientId();
     if (!clientId) return false;
 
@@ -444,7 +448,7 @@ export class SpotifyAuthService {
         client_id: clientId,
       });
 
-      const response = await fetch(SPOTIFY_TOKEN_ENDPOINT, {
+      const response = await fetchWithTimeout(SPOTIFY_TOKEN_ENDPOINT, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -456,6 +460,7 @@ export class SpotifyAuthService {
         if (__DEV__) {
           console.warn('[SpotifyAuth] Token refresh failed with status', response.status);
         }
+        this.lastRefreshUnreachable = response.status === 429 || response.status >= 500;
         return false;
       }
 
@@ -471,6 +476,7 @@ export class SpotifyAuthService {
 
       return true;
     } catch (err) {
+      this.lastRefreshUnreachable = true;
       if (__DEV__) {
         console.warn('[SpotifyAuth] Token refresh network error');
       }
@@ -482,6 +488,7 @@ export class SpotifyAuthService {
    * Returns a valid access token, auto-refreshing if within 60s of expiration
    */
   static async getValidAccessToken(): Promise<string | null> {
+    this.lastRefreshUnreachable = false;
     const tokens = await SecureTokenStorage.getSpotifyTokens();
     if (!tokens) return null;
 

@@ -5,7 +5,7 @@ import type { PlayerTrack } from '../../player/types/player';
 
 const MAX_SONGS = 25;
 const MAX_PARALLEL = 3;
-const RETRY_MS = 2 * 60 * 1000;
+const RETRY_MS = 20 * 1000;
 
 type Entry = { fetchedAt: number; songs: PlayerTrack[] };
 type Search = (query: string) => Promise<any[]>;
@@ -91,6 +91,7 @@ function createSongCache({ storageKey, freshMs, forcedFreshMs, maxEntries, maxSo
   };
 
   return {
+    forgetFailures: () => failedAt.clear(),
     async peek(key: string): Promise<PlayerTrack[]> {
       await restore();
       return cache.get(key)?.songs ?? [];
@@ -147,6 +148,12 @@ const loadRadio: Search = async (videoId) =>
 /** What YouTube Music plays after a song, best first, kept for a day. */
 export function fetchSongRadio(videoId: string, { load = loadRadio }: { load?: Search } = {}): Promise<PlayerTrack[]> {
   return radios.get(videoId, () => load(videoId));
+}
+
+/** Lets everything that failed be asked for again, now that the internet is back. */
+export function forgetFailedSongs(): void {
+  searches.forgetFailures();
+  radios.forgetFailures();
 }
 
 /** The same, but only if it is already on the phone. */

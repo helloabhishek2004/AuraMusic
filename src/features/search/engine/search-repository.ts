@@ -28,6 +28,8 @@ interface CacheEntry {
 const SEARCH_CACHE = new Map<string, CacheEntry>();
 const CACHE_TTL_MS = 60 * 1000; // 60 seconds
 
+const SLOW_MS = 1200;
+
 export class SearchRepository {
   private static personalizationContext: PersonalizationContext = {
     likedTrackIds: new Set(),
@@ -236,7 +238,12 @@ export class SearchRepository {
    * Executes intent-aware unified search:
    * Local First -> Online InnerTube Enhancement when reachable
    */
-  static async search(query: string, options?: { signal?: AbortSignal; likedIds?: string[] }): Promise<UnifiedSearchResponse> {
+  static async search(query: string, options?: {
+    signal?: AbortSignal;
+    likedIds?: string[];
+    /** Receives the matches on this phone when YouTube Music is slow to answer. */
+    onSlow?: (local: UnifiedSearchResponse) => void;
+  }): Promise<UnifiedSearchResponse> {
     const startTime = Date.now();
     const trimmed = query.trim();
 
@@ -253,6 +260,7 @@ export class SearchRepository {
         sectionOrder: ['topResult', 'songs', 'artists', 'albums', 'playlists'],
         isEmpty: true,
         isOffline: false,
+        isUnreachable: false,
         latencyMs: 0
       };
     }
@@ -270,48 +278,52 @@ export class SearchRepository {
     // 3. Multi-Source Local Search (always executed first)
     const localEntities = await this.searchLocal(trimmed);
 
-    const isOnline = useNetworkStore.getState().isOnline;
+    const respond = (remote: SearchEntity[], failed: boolean): UnifiedSearchResponse =>
+      this.buildResponse(trimmed, intent, localEntities, remote, failed, startTime, options?.likedIds);
+
     let remoteEntities: SearchEntity[] = [];
-    let isOffline = !isOnline;
+    let failed = false;
 
-    // 4. Online Enhancement via Native InnerTube (if connected & reachable)
-    if (isOnline) {
+    // 4. YouTube Music. It is always asked: only the request itself knows whether it can get through.
+    if (isNativeCoreAvailable() && AuraYouTube) {
+      const slow = localEntities.length > 0 && options?.onSlow
+        ? setTimeout(() => {
+            const local = respond([], false);
+            if (!options.signal?.aborted && !local.isEmpty) options.onSlow?.(local);
+          }, SLOW_MS)
+        : null;
       try {
-        if (isNativeCoreAvailable() && AuraYouTube) {
-          // Bounded 5.5-second timeout race to prevent Wi-Fi without WAN hangs
-          const remotePromise = (AuraYouTube as any).searchUnified(trimmed);
-          const timeoutPromise = new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('SearchTimeout')), 5500)
-          );
-
-          const rawResponse = await Promise.race([remotePromise, timeoutPromise]);
-          
-          if (options?.signal?.aborted) throw new Error('Aborted');
-
-          const nativeResponse = typeof rawResponse === 'string'
-            ? JSON.parse(rawResponse)
-            : rawResponse;
-
-          if (nativeResponse) {
-            if (nativeResponse.topResult) {
-              remoteEntities.push(nativeResponse.topResult);
-            }
-            if (Array.isArray(nativeResponse.songs)) remoteEntities.push(...nativeResponse.songs);
-            if (Array.isArray(nativeResponse.artists)) remoteEntities.push(...nativeResponse.artists);
-            if (Array.isArray(nativeResponse.albums)) remoteEntities.push(...nativeResponse.albums);
-            if (Array.isArray(nativeResponse.playlists)) remoteEntities.push(...nativeResponse.playlists);
-            if (Array.isArray(nativeResponse.videos)) remoteEntities.push(...nativeResponse.videos);
-          }
+        const raw = await (AuraYouTube as any).searchUnified(trimmed);
+        const answer = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        for (const list of [answer?.topResult && [answer.topResult], answer?.songs, answer?.artists, answer?.albums, answer?.playlists, answer?.videos]) {
+          if (Array.isArray(list)) remoteEntities.push(...list);
         }
       } catch (err: any) {
-        if (err.message === 'Aborted' || err.name === 'AbortError') {
-          throw err;
-        }
-        console.warn('[SearchRepository] Remote search failed or timed out; falling back to local results:', err?.message || err);
-        isOffline = true;
+        console.warn('[SearchRepository] YouTube Music did not answer:', err?.message || err);
+        failed = true;
+      } finally {
+        if (slow) clearTimeout(slow);
       }
+      if (options?.signal?.aborted) throw new Error('Aborted');
     }
 
+    const response = respond(remoteEntities, failed);
+    // A search that only covered this phone must be tried again next time
+    if (!response.isEmpty && !failed) {
+      SEARCH_CACHE.set(cacheKey, { response, timestamp: Date.now() });
+    }
+    return response;
+  }
+
+  private static buildResponse(
+    trimmed: string,
+    intent: ReturnType<typeof classifySearchIntent>,
+    localEntities: SearchEntity[],
+    remoteEntities: SearchEntity[],
+    failed: boolean,
+    startTime: number,
+    likedIds?: string[]
+  ): UnifiedSearchResponse {
     // 5. Merge Local + Remote: Local entities have higher priority in deduplication
     const combinedEntities = [...localEntities, ...remoteEntities];
     const durationsById = new Map<string, number>();
@@ -335,8 +347,8 @@ export class SearchRepository {
     const refinedIntent = refineIntentWithCandidates(intent, deduplicated, trimmed);
 
     // 7. Rank with Multi-Signal Scoring
-    if (options?.likedIds) {
-      this.personalizationContext.likedTrackIds = new Set(options.likedIds);
+    if (likedIds) {
+      this.personalizationContext.likedTrackIds = new Set(likedIds);
     }
     const ranked = rankSearchResults(deduplicated, trimmed, refinedIntent, this.personalizationContext);
 
@@ -350,21 +362,16 @@ export class SearchRepository {
       formatted.playlists.length === 0 &&
       formatted.videos.length === 0;
 
-    const response: UnifiedSearchResponse = {
+    const { isOffline } = useNetworkStore.getState();
+    return {
       query: trimmed,
       intent: refinedIntent,
       ...formatted,
       isEmpty,
-      isOffline,
+      isOffline: failed && isOffline,
+      isUnreachable: failed && !isOffline,
       latencyMs: Date.now() - startTime
     };
-
-    // Cache successful search responses
-    if (!response.isEmpty) {
-      SEARCH_CACHE.set(cacheKey, { response, timestamp: Date.now() });
-    }
-
-    return response;
   }
 
   /**

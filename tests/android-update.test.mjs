@@ -28,9 +28,9 @@ test('production update requests only reach their own runtime and reject invalid
     return response.statusCode;
   }
   assert.equal(await check('auramusic-android-7', 'test'), 204);
-  assert.equal(await check('auramusic-android-9'), 204);
+  assert.equal(await check('auramusic-android-10'), 204);
   assert.equal(urls.length, 0);
-  for (const build of [7, 8]) {
+  for (const build of [7, 8, 9]) {
     assert.equal(await check('auramusic-android-' + build), 204);
     assert.deepEqual(urls.splice(0), ['manifest.json','manifest.sig'].map(file =>
       'https://raw.githubusercontent.com/helloabhishek2004/AuraMusic/ota-android-' + build + '/' + file));

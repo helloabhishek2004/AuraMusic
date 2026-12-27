@@ -9,6 +9,7 @@
  */
 
 import { NativeModules, NativeEventEmitter, Platform } from 'react-native';
+import { withRetries } from './youtube-reach';
 
 // ─── Types ────────────────────────────────────────────────────────
 
@@ -159,7 +160,8 @@ export const AuraPlayer: AuraPlayerModuleInterface | null = isAndroid
   : null;
 
 export const AuraYouTube: AuraYouTubeModuleInterface | null = isAndroid
-  ? NativeModules.AuraYouTubeModule
+  && NativeModules.AuraYouTubeModule
+  ? withRetries(NativeModules.AuraYouTubeModule as AuraYouTubeModuleInterface)
   : null;
 
 export const AuraHistory: AuraHistoryModuleInterface | null = isAndroid

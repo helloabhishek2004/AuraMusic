@@ -8,6 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { ConnectedProviderId } from '../types/provider';
 import { useConnectedLibrariesStore } from '../store/connected-libraries.store';
 import { PROVIDER_METAS } from '../providers/base';
+import { describeConnection } from '../utils/connection-state';
 import { palette } from '@/src/design/tokens';
 import { Alert, LiquidSheet, SheetAction, SheetButton, SheetGroup, SheetText } from '@/src/components/ui/glass';
 import { ServiceIcon } from './ServiceIcons';
@@ -55,17 +56,16 @@ export function ServiceHubModal({ visible, onClose, onOpenManage }: ServiceHubMo
   const renderServiceCard = (id: ConnectedProviderId) => {
     const meta = PROVIDER_METAS[id];
     const serviceState = services[id];
-    const isConnected =
-      serviceState?.status === 'connected' ||
-      serviceState?.status === 'syncing' ||
-      serviceState?.status === 'auth_expired';
+    const view = describeConnection(serviceState);
+    const isConnected = view.linked || serviceState?.status === 'auth_expired';
 
     return (
       <SheetAction
         key={id}
         leading={<ServiceIcon providerId={id} size={26} />}
         label={meta.name}
-        detail={isConnected ? 'Connected' : meta.subtitle}
+        detail={isConnected || view.busy ? view.text : meta.subtitle}
+        busy={view.busy}
         onPress={() => {
           if (isConnected) {
             onClose();

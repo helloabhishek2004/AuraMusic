@@ -54,7 +54,7 @@ export default function PrivacyPolicyScreen() {
       >
         <View style={styles.headerBlock}>
           <Text style={styles.mainTitle}>Privacy & Data Transparency</Text>
-          <Text style={styles.lastUpdated}>Last Updated: December 2026 • v5.0.1</Text>
+          <Text style={styles.lastUpdated}>Last Updated: December 2026 • v5.0.2</Text>
           <Text style={styles.introParagraph}>
             AuraMusic is built on a <Text style={styles.boldWhite}>local-first, account-free</Text> architecture.
             Your privacy is respected by design: no user accounts, no tracking profiles, and no intermediary

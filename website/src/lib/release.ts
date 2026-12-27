@@ -7,7 +7,7 @@ export const GITHUB_REPO = "AuraMusic";
 export const GITHUB_RELEASES_PAGE = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`;
 
 // Verified direct download URL for the universal signed Android APK
-export const DIRECT_APK_DOWNLOAD_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v5.0.1/AuraMusic-v5.0.1-universal.apk`;
+export const DIRECT_APK_DOWNLOAD_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v5.0.2/AuraMusic-v5.0.2-universal.apk`;
 
 export interface ReleaseInfo {
   version: string;
@@ -20,10 +20,10 @@ export interface ReleaseInfo {
 }
 
 export const FALLBACK_RELEASE: ReleaseInfo = {
-  version: "v5.0.1",
-  tag: "v5.0.1",
+  version: "v5.0.2",
+  tag: "v5.0.2",
   apkUrl: DIRECT_APK_DOWNLOAD_URL,
-  apkName: "AuraMusic-v5.0.1-universal.apk",
+  apkName: "AuraMusic-v5.0.2-universal.apk",
   apkSize: "92.6 MB",
   publishedDate: "December 27, 2026",
   releasesPage: GITHUB_RELEASES_PAGE,

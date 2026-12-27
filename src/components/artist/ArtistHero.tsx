@@ -1,8 +1,18 @@
-import React, { memo } from 'react';
+import React, { memo, useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { SharedValue, interpolate, useAnimatedStyle } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeInDown,
+  SharedValue,
+  ZoomIn,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { AuraArtwork } from '@/src/components/ui/aura-artwork';
 import { PressScale } from '@/src/components/ui/press-scale';
 import { palette } from '@/src/design/tokens';
@@ -22,19 +32,42 @@ interface ArtistHeroProps {
   listeners?: string;
   height: number;
   scrollY: SharedValue<number>;
+  /** How far the page is pulled down past its top */
+  pull: SharedValue<number>;
   reduceMotion: boolean;
   onPlay?: () => void;
 }
 
-export const ArtistHero = memo(({ name, thumbnail, listeners, height, scrollY, reduceMotion, onPlay }: ArtistHeroProps) => {
+export const ArtistHero = memo(({ name, thumbnail, listeners, height, scrollY, pull, reduceMotion, onPlay }: ArtistHeroProps) => {
+  // It arrives a little close, then settles back
+  const arrival = useSharedValue(0);
+  useEffect(() => {
+    if (thumbnail) arrival.value = withTiming(1, { duration: reduceMotion ? 0 : 900, easing: Easing.out(Easing.cubic) });
+  }, [arrival, reduceMotion, thumbnail]);
+
+  // Pulling the page down stretches the picture to fill the room above it
+  const stretch = useAnimatedStyle(() => ({
+    transform: [{ translateY: -pull.value / 2 }, { scale: (height + pull.value) / height }],
+  }));
+
   // The picture moves slower than the page and sinks into it
   const picture = useAnimatedStyle(() => ({
     opacity: interpolate(scrollY.value, [0, height * 0.9], [1, 0.25], 'clamp'),
-    transform: [{ translateY: reduceMotion ? 0 : Math.max(0, scrollY.value) * 0.42 }],
+    transform: [
+      { translateY: reduceMotion ? 0 : Math.max(0, scrollY.value) * 0.42 },
+      { scale: reduceMotion ? 1 : 1.07 - arrival.value * 0.07 },
+    ],
+  }));
+
+  // The name leaves as the one in the bar arrives
+  const footer = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [height * 0.42, height * 0.7], [1, 0], 'clamp'),
+    transform: [{ translateY: reduceMotion ? 0 : interpolate(scrollY.value, [0, height * 0.7], [0, -18], 'clamp') }],
   }));
 
   return (
     <View style={[styles.hero, { height }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, styles.frame, stretch]}>
       <Animated.View style={[StyleSheet.absoluteFill, picture]}>
         {thumbnail ? (
           <AuraArtwork
@@ -49,18 +82,24 @@ export const ArtistHero = memo(({ name, thumbnail, listeners, height, scrollY, r
           />
         ) : null}
       </Animated.View>
+      </Animated.View>
       <LinearGradient
         pointerEvents="none"
         colors={['rgba(7,7,12,0.42)', 'transparent', 'transparent', 'rgba(7,7,12,0.72)', palette.background]}
         locations={[0, 0.24, 0.48, 0.84, 1]}
         style={StyleSheet.absoluteFill}
       />
-      <View style={styles.footer}>
+      <Animated.View style={[styles.footer, footer]}>
         <View style={styles.titles}>
           <Text style={styles.name} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7} accessibilityRole="header">{name}</Text>
-          {!!listeners && <Text style={styles.listeners} numberOfLines={1}>{listeners}</Text>}
+          {!!listeners && (
+            <Animated.View entering={reduceMotion ? FadeIn.duration(200) : FadeInDown.duration(360).withInitialValues({ transform: [{ translateY: 8 }] })}>
+              <Text style={styles.listeners} numberOfLines={1}>{listeners}</Text>
+            </Animated.View>
+          )}
         </View>
         {onPlay && (
+          <Animated.View entering={reduceMotion ? FadeIn.duration(200) : ZoomIn.springify().damping(22).stiffness(260)}>
           <PressScale
             scaleTo={0.9}
             haptic={Haptics.ImpactFeedbackStyle.Medium}
@@ -71,15 +110,17 @@ export const ArtistHero = memo(({ name, thumbnail, listeners, height, scrollY, r
           >
             <Ionicons name="play" size={24} color={palette.ink} style={styles.playGlyph} />
           </PressScale>
+          </Animated.View>
         )}
-      </View>
+      </Animated.View>
     </View>
   );
 });
 ArtistHero.displayName = 'ArtistHero';
 
 const styles = StyleSheet.create({
-  hero: { width: '100%', overflow: 'hidden', justifyContent: 'flex-end', backgroundColor: '#14141B' },
+  hero: { width: '100%', justifyContent: 'flex-end' },
+  frame: { overflow: 'hidden', backgroundColor: '#14141B' },
   footer: { flexDirection: 'row', alignItems: 'flex-end', gap: 16, paddingHorizontal: 20, paddingBottom: 18 },
   titles: { flex: 1, gap: 2 },
   name: { fontFamily: 'Manrope_700Bold', fontSize: 38, lineHeight: 45, letterSpacing: -1, color: palette.ink },

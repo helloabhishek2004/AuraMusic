@@ -20,7 +20,8 @@ export interface NetworkState {
 
 export const useNetworkStore = create<NetworkState>((set, get) => ({
   status: 'unknown',
-  isOnline: false,
+  // Until the phone says otherwise, requests are worth trying
+  isOnline: true,
   isOffline: false,
   isDegraded: false,
   isInternetReachable: null,
@@ -32,9 +33,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     const current = get();
     const updated = { ...current, ...partial };
     
-    // Explicit semantic evaluation:
-    // Online ONLY if connected AND internet is reachable (not false)
-    const isOnline = updated.status === 'online' || (updated.status === 'degraded' && updated.isInternetReachable === true);
+    const isOnline = updated.status !== 'offline';
     const isOffline = updated.status === 'offline';
     const isDegraded = updated.status === 'degraded';
 
