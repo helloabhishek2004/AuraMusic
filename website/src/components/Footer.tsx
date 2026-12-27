@@ -58,6 +58,9 @@ export const Footer: React.FC = () => {
           <a href="#architecture" onClick={() => trackPageRedirect('#architecture', 'internal_nav')} className="hover:text-white transition-colors">Architecture</a>
           <a href="#showcase" onClick={() => trackPageRedirect('#showcase', 'internal_nav')} className="hover:text-white transition-colors">Showcase</a>
           <a href="/faq" className="hover:text-white">FAQ</a>
+          <a href="/offline-music-player" className="hover:text-white">Offline player</a>
+          <a href="/flac-player" className="hover:text-white">FLAC on Android</a>
+          <a href="/synced-lyrics" className="hover:text-white">Synced lyrics</a>
           <a href="/github" className="hover:text-white">Source code</a>
           <a href="/download" className="hover:text-white transition-colors">Download</a>
           <a href="/philosophy" className="hover:text-white transition-colors">Philosophy</a>

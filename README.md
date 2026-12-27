@@ -9,6 +9,10 @@
     <b>A flagship-grade, serverless Android music player with native AndroidX Media3 playback, direct on-device stream resolution, and a signature Liquid Glass design language.</b>
   </p>
 
+  <p align="center">
+    AuraMusic by Manjadikuru Studio is a free, ad-free music player for Android 7.0 and later. It plays local files, works offline and shows synced lyrics. It is not affiliated with other apps named AuraMusic.
+  </p>
+
   <!-- Badges -->
   <p align="center">
     <a href="#-tech-stack"><img src="https://img.shields.io/badge/Version-v5.0.2-8A2BE2?style=for-the-badge&logo=android&logoColor=white" alt="Version" /></a>

@@ -7,6 +7,7 @@
     "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "tsc -b && vite build && vite build --ssr src/entry-static.tsx --outDir dist-ssr && node prerender.mjs && node verify-site.mjs",
     "lint": "oxlint",
+    "indexnow": "node indexnow.mjs",
     "preview": "vite preview --host 0.0.0.0 --port 3000"
   },
   "dependencies": {

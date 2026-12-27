@@ -90,8 +90,8 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
           }}
         >
           <img
-            src="/showcase/asap_album.jpg" loading="lazy" width={395} height={389}
-            alt="Album artwork"
+            src="/showcase/afterglow.svg" loading="lazy" width={600} height={600}
+            alt="Afterglow demo cover art"
             className="w-full h-full object-cover"
           />
           {/* Subtle frosted glass specular sheen */}
@@ -104,10 +104,10 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
         <div className="flex items-center justify-between">
           <div className="truncate pr-2">
             <p className="font-display font-bold text-base sm:text-lg text-white tracking-tight truncate">
-              I Smoked Away My Brain (I'm ...
+              Afterglow
             </p>
             <p className="text-xs sm:text-sm text-white/60 font-medium truncate mt-0.5">
-              A$AP Rocky
+              Aura Demo Sessions
             </p>
           </div>
           <div className="flex items-center gap-3 shrink-0">
@@ -157,7 +157,7 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
         <button
           onClick={() => {
             setProgress((p) => Math.max(0, p - 10));
-            trackTrackSkipped('prev', "I Smoked Away My Brain", 'showcase_player');
+            trackTrackSkipped('prev', "Afterglow", 'showcase_player');
           }}
           className="p-2 text-white/80 hover:text-white transition-colors active:scale-90"
           title="Previous (10s back)"
@@ -169,7 +169,7 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
           onClick={() => {
             const nextState = !isPlaying;
             setIsPlaying(nextState);
-            trackAudioPlayback(nextState ? 'play' : 'pause', "I Smoked Away My Brain", 'showcase_player');
+            trackAudioPlayback(nextState ? 'play' : 'pause', "Afterglow", 'showcase_player');
           }}
           aria-label={isPlaying ? "Pause demo" : "Play demo"}
           className="w-16 h-16 rounded-full bg-white text-black flex items-center justify-center shadow-[0_0_30px_rgba(255,255,255,0.3)] hover:scale-105 active:scale-95 transition-all"
@@ -184,7 +184,7 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
         <button
           onClick={() => {
             setProgress((p) => Math.min(totalDuration, p + 10));
-            trackTrackSkipped('next', "I Smoked Away My Brain", 'showcase_player');
+            trackTrackSkipped('next', "Afterglow", 'showcase_player');
           }}
           className="p-2 text-white/80 hover:text-white transition-colors active:scale-90"
           title="Skip Forward (10s)"
@@ -207,7 +207,7 @@ export const ShowcasePlayerScreen: React.FC<ShowcasePlayerScreenProps> = ({ onLy
         <button
           onClick={() => {
             onLyricsClick?.();
-            trackLyricsView("I Smoked Away My Brain");
+            trackLyricsView("Afterglow");
           }}
           className="p-2 hover:text-white transition-colors flex items-center gap-1 hover:bg-white/[0.08] rounded-xl"
           title="Open Synced Lyrics"

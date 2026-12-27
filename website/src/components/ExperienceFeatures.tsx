@@ -6,7 +6,7 @@ import AnimatedContent from './AnimatedContent';
 import { AuraChip } from './AuraChip';
 
 const features = [
-  ['Local library', 'Give AuraMusic access to your audio files and browse your MP3, FLAC, AAC and WAV collection by album or artist.'],
+  ['Local library', 'Give AuraMusic access to your audio files and browse your MP3, FLAC, AAC and WAV collection by song or folder.'],
   ['Offline listening', 'Save supported tracks while you have a connection. Once the download finishes, you can play them in airplane mode.'],
   ['Synced lyrics', 'Follow each line as the song plays. Lyrics you’ve already opened are cached on your phone.'],
   ['One queue', 'Put a local track after a streamed song, rearrange what plays next or save a playlist for later.'],
@@ -45,7 +45,7 @@ export const ExperienceFeatures: React.FC = () => {
           />
         </h2>
         <p className="mt-4 sm:mt-5 text-sm sm:text-base md:text-lg text-white/65 font-normal leading-relaxed max-w-2xl">
-          Play the songs on your phone alongside tracks you discover online.
+          Use AuraMusic as an <a className="underline underline-offset-4" href="/offline-music-player">offline music player</a> for your own files, a <a className="underline underline-offset-4" href="/flac-player">FLAC player</a> or a player with <a className="underline underline-offset-4" href="/synced-lyrics">synced lyrics</a>. You can also stream songs when you’re online.
         </p>
       </AnimatedContent>
 

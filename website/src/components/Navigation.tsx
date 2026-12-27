@@ -81,17 +81,17 @@ export const Navigation: React.FC<NavigationProps> = ({ activeSection, onIntroSt
     }
 
     // Exact 5-step visual sequence:
-    // 1. 'initial'     (0ms - 500ms):    Purple gradient background comes first.
-    // 2. 'glowing'     (500ms - 1500ms):  Logo appears with smooth fade-in.
-    // 3. 'title'       (1500ms - 3600ms): "AuraMusic" title appears with DecryptedText effect.
-    // 4. 'titleFading' (3600ms - 4300ms): "AuraMusic" title fades out first while purple BG & logo hold.
-    // 5. 'morphing'    (4300ms - 5200ms): Purple BG fades out along with the logo morph-animating into navbar.
-    // 6. 'settled'     (5200ms+):         Splash overlay unmounts.
-    const t1 = setTimeout(() => setIntroStage('glowing'), 500);
-    const t2 = setTimeout(() => setIntroStage('title'), 1500);
-    const t3 = setTimeout(() => setIntroStage('titleFading'), 3600);
-    const t4 = setTimeout(() => setIntroStage('morphing'), 4300);
-    const t5 = setTimeout(() => setIntroStage('settled'), 5200);
+    // 1. 'initial'     (0ms - 100ms):    Purple gradient background comes first.
+    // 2. 'glowing'     (100ms - 400ms):   Logo appears with smooth fade-in.
+    // 3. 'title'       (400ms - 1500ms): "AuraMusic" title appears with DecryptedText effect.
+    // 4. 'titleFading' (1500ms - 1700ms): "AuraMusic" title fades out first while purple BG & logo hold.
+    // 5. 'morphing'    (1700ms - 2500ms): Purple BG fades out along with the logo morph-animating into navbar.
+    // 6. 'settled'     (2500ms+):         Splash overlay unmounts.
+    const t1 = setTimeout(() => setIntroStage('glowing'), 100);
+    const t2 = setTimeout(() => setIntroStage('title'), 400);
+    const t3 = setTimeout(() => setIntroStage('titleFading'), 1500);
+    const t4 = setTimeout(() => setIntroStage('morphing'), 1700);
+    const t5 = setTimeout(() => setIntroStage('settled'), 2500);
 
     return () => {
       clearTimeout(t1);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { routes } from './dist-ssr/entry-static.js';
 
 const sitemap = await readFile('dist/sitemap.xml', 'utf8');
@@ -40,6 +40,10 @@ for (const { route, canonicalUrl, title } of routes) {
   assert.doesNotMatch(html, /\uFFFD|<meta name="robots" content="noindex/);
   const data = JSON.parse(html.match(/<script type="application\/ld\+json">(.+?)<\/script>/)[1]);
   assert.equal(data['@graph'][0].url, canonicalUrl);
+  const image = html.match(/<meta property="og:image" content="([^"]+)"/)?.[1];
+  assert.ok(image, 'Missing share image on ' + path);
+  const png = await readFile('dist' + new URL(image).pathname);
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630], 'Share image must be 1200x630');
   assert.ok(data['@graph'].some(node => node['@type'] === 'WebSite' && node.url === home));
   if (['home', 'features', 'download'].includes(route)) {
     const app = data['@graph'].find(node => node['@id'] === home + '#software');
@@ -65,5 +69,8 @@ for (const path of paths) {
 for (const [route, path, id] of fragments) {
   assert.ok(pages.get(path).includes('id="' + id + '"'), route + ' links to missing ' + path + '#' + id);
 }
+assert.equal((sitemap.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) || []).length, routes.length);
+const indexNowKey = (await readdir('dist')).find(name => /^[0-9a-f]{32}\.txt$/.test(name));
+assert.equal((await readFile('dist/' + indexNowKey, 'utf8')).trim() + '.txt', indexNowKey);
 assert.match(await readFile('dist/404.html', 'utf8'), /content="noindex"/);
 console.log('Verified ' + paths.size + ' indexable pages, internal routes and the 404 page.');

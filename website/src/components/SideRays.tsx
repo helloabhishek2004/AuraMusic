@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { Renderer, Program, Triangle, Mesh } from 'ogl';
+import type { Mesh, Renderer } from 'ogl';
 import './SideRays.css';
 
 export interface SideRaysProps {
@@ -83,12 +83,10 @@ export const SideRays: React.FC<SideRaysProps> = ({
       cleanupFunctionRef.current = null;
     }
 
+    let cancelled = false;
     const initializeWebGL = async () => {
-      if (!containerRef.current) return;
-
-      await new Promise(resolve => setTimeout(resolve, 10));
-
-      if (!containerRef.current) return;
+      const { Renderer, Program, Triangle, Mesh } = await import('ogl');
+      if (cancelled || !containerRef.current) return;
 
       const renderer = new Renderer({
         dpr: Math.min(window.devicePixelRatio, 1.5),
@@ -248,9 +246,12 @@ void main() {
       };
     };
 
-    initializeWebGL();
+    // The rays are decoration, so wait until the intro has finished.
+    const timer = window.setTimeout(() => void initializeWebGL(), 2600);
 
     return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
       if (cleanupFunctionRef.current) {
         cleanupFunctionRef.current();
         cleanupFunctionRef.current = null;

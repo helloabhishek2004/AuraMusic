@@ -1,18 +1,19 @@
 import { useState, useEffect, useRef } from 'react';
 import { ChevronDown, RotateCcw, MessageSquare } from 'lucide-react';
 
+// Original demo lyrics written for this preview.
 const LYRICS = [
-  'of these',
-  'Will you quit kicking me under the table?',
-  "I'm trying, will somebody make her (I just live, I live day by day)",
-  'Shut up about it, can we settle down please? (Fighting demons)',
-  "I smoked away my brain, I think I'm going dumb",
-  'I just live, I live day by day',
-  'Fell in love with a girl, fell out of love with the world',
-  "Lord forgive me, I'm trying to find my way",
-  "I'm trying, will somebody make her (I just live, I live day by day)",
-  'Shut up about it, can we settle down please? (Fighting demons)',
-  "I smoked away my brain, I think I'm going dumb"
+  'City lights are folding into blue',
+  'One more station, then I’m home',
+  'Headphones on, the day runs out of noise',
+  'And the window hums along',
+  'Hold the afterglow a little longer',
+  'Let the last train take it slow',
+  'Every colour leaving leaves a song',
+  'I keep the ones I know',
+  'Hold the afterglow a little longer',
+  'Let the evening find its tone',
+  'Every colour leaving leaves a song',
 ];
 
 export function ShowcaseLyricsScreen({ back }: { back: () => void }) {
@@ -77,7 +78,7 @@ export function ShowcaseLyricsScreen({ back }: { back: () => void }) {
 
         <div className="flex flex-col items-center max-w-[210px]">
           <span className="text-xs font-semibold text-white/95 truncate block">
-            I Smoked Away My Brain (I'm God x ...
+            Afterglow
           </span>
 
         </div>

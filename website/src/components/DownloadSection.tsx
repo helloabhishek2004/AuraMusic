@@ -156,7 +156,7 @@ export const DownloadSection: React.FC = () => {
             <div>
               <div className="text-xs font-mono text-white/40 uppercase">Distribution</div>
               <div className="text-sm font-medium text-white/90">Standalone Signed</div>
-              <div className="text-[11px] text-white/50">Zero telemetry or adware</div>
+              <div className="text-[11px] text-white/50">No ads or trackers in the app</div>
             </div>
           </div>
 

@@ -21,5 +21,5 @@ for (const route of [...routes.map(({ route }) => route), '404']) {
   await writeFile('dist/' + filename + '.html', html);
 }
 
-const urls = routes.map(({ canonicalUrl }) => '  <url><loc>' + canonicalUrl + '</loc></url>').join('\n');
+const urls = routes.map(({ canonicalUrl, updated }) => '  <url><loc>' + canonicalUrl + '</loc><lastmod>' + updated + '</lastmod></url>').join('\n');
 await writeFile('dist/sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + '\n</urlset>\n');

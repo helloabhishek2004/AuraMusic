@@ -132,15 +132,15 @@ export function Hero() {
         {/* ── Floating Signal Metadata Badges (Subtle music indicators) ── */}
         <div className="absolute top-8 left-12 hidden lg:flex items-center gap-3 text-white/50 text-xs font-mono">
           <div className="w-2 h-2 rounded-full bg-[#46F5E0] shadow-[0_0_8px_#46F5E0] animate-ping" />
-          <span className="text-white/70">Media3 Engine</span>
+          <span className="text-white/70">Android 7.0+</span>
           <span className="text-white/30">•</span>
-          <span className="text-white/40">Native Audio Thread</span>
+          <span className="text-white/40">Phones and tablets</span>
         </div>
 
         <div className="absolute top-8 right-12 hidden lg:flex items-center gap-3 text-white/50 text-xs font-mono">
-          <span className="text-[#DAB9FF]/80">Lossless 24-bit / 96kHz</span>
+          <span className="text-[#DAB9FF]/80">Local MP3, FLAC, AAC and WAV</span>
           <span className="text-white/30">•</span>
-          <span className="text-white/40">Direct Stream Sync</span>
+          <span className="text-white/40">Codec support varies by phone</span>
           <div className="w-1.5 h-1.5 rounded-full bg-[#BF5AF2]" />
         </div>
 
@@ -160,10 +160,13 @@ export function Hero() {
             className="lg:col-span-7 flex flex-col items-start text-left max-w-2xl"
           >
             {/* Main Headline */}
-            <h1
+            <h1 className="mb-3 sm:mb-4 font-display font-semibold text-base sm:text-xl leading-snug text-[#DAB9FF]">
+              AuraMusic: free offline music player for Android, no ads
+            </h1>
+            <p
               className="font-display font-extrabold text-3xl sm:text-5xl lg:text-[72px] leading-[1.1] sm:leading-[1.08] tracking-[-0.03em] text-white"
             >
-              <span className="sr-only">AuraMusic - </span>Music,{' '}
+              Music,{' '}
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#FFFFFF] via-[#E2DDEE] to-[#DAB9FF]/90">
                 in its
               </span>{' '}
@@ -174,13 +177,13 @@ export function Hero() {
                   style={{ background: 'linear-gradient(90deg, #BF5AF2 0%, #46F5E0 100%)' }}
                 />
               </span>
-            </h1>
+            </p>
 
             {/* Concise Supporting Copy */}
             <p
               className="mt-4 sm:mt-6 text-sm sm:text-lg text-white/75 leading-relaxed font-body font-normal max-w-xl"
             >
-              AuraMusic is a free Android music player with no ads. Play local files, stream songs and follow synced lyrics. Save your favourites for the ride home.
+              Play the MP3 and FLAC files on your phone, listen offline and follow synced lyrics. Stream songs when you’re online. Built by Abhishek S at Manjadikuru Studio.
             </p>
 
             {/* High-Intent Value Chips */}
@@ -280,19 +283,19 @@ export function Hero() {
                 size="xs"
                 variant="neutral"
                 icon={<ShieldCheck size={13} strokeWidth={1.8} className="text-[#46F5E0]" />}
-                label="Zero Cloud Proxy"
+                label="No account for local files"
               />
               <AuraChip
                 size="xs"
                 variant="neutral"
                 icon={<Cpu size={13} strokeWidth={1.8} className="text-[#BF5AF2]" />}
-                label="Kotlin Media3"
+                label="Lock screen controls"
               />
               <AuraChip
                 size="xs"
                 variant="neutral"
                 icon={<Disc3 size={13} strokeWidth={1.8} className="text-[#DAB9FF]" />}
-                label="Room SQLite Offline"
+                label="Plays offline"
               />
             </div>
           </AnimatedContent>
@@ -479,9 +482,9 @@ export function Hero() {
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-6 text-[10px] sm:text-[11px] tracking-wider uppercase text-center">
-            <span className="text-white/60">ExoPlayer Media3</span>
+            <span className="text-white/60">Local and online</span>
             <span className="hidden sm:inline text-white/20">•</span>
-            <span className="text-white/60">Android 14+ Ready</span>
+            <span className="text-white/60">Android 7.0+</span>
             <span className="hidden sm:inline text-white/20">•</span>
             <span className="text-white/60">100% Free • Source Available</span>
           </div>

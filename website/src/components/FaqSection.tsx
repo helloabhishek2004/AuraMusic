@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronDown, HelpCircle, ShieldCheck, Download, Music2, Smartphone, Mic2, Radio, Code2 } from 'lucide-react';
+import { ChevronDown, HelpCircle, ShieldCheck, Download, Music2, Smartphone, Mic2, Radio, Code2, Fingerprint, RefreshCw, Archive } from 'lucide-react';
 import { questions } from '../lib/faq';
 import BlurText from './BlurText';
 import AnimatedContent from './AnimatedContent';
 import { trackFaqToggle } from '../lib/analytics';
 
-const icons = [HelpCircle, ShieldCheck, Download, Radio, Music2, Smartphone, Mic2, Code2];
+const icons = [HelpCircle, ShieldCheck, Download, Radio, Music2, Smartphone, Mic2, Code2, Fingerprint, RefreshCw, Archive];
 const FAQS = questions.map(([question, answer], index) => {
   const Icon = icons[index] ?? HelpCircle;
   return { question, answer, icon: <Icon size={18} strokeWidth={1.8} /> };

@@ -15,6 +15,16 @@ import { trackSoundProfileChange } from './lib/analytics';
 
 const OptionWheel = lazy(() => import('./components/OptionWheel').then(({ OptionWheel }) => ({ default: OptionWheel })));
 
+// Separate boundaries let React hydrate each section in its own task. The HTML is still prerendered in full.
+const belowFold = <>
+  <Suspense><div id="features"><ExperienceFeatures /></div></Suspense>
+  <Suspense><div><ArchitectureEngine /></div></Suspense>
+  <Suspense><div><ShowcaseGallery /></div></Suspense>
+  <Suspense><FaqSection /></Suspense>
+  <Suspense><DownloadSection /></Suspense>
+  <Suspense><CreatorStory /></Suspense>
+</>;
+
 export function App() {
   const [introStage, setIntroStage] = useState<IntroStage>('initial');
   const [activeSection, setActiveSection] = useState<string>('hero');
@@ -75,23 +85,7 @@ export function App() {
           <Hero />
         </div>
 
-        <div id="features">
-          <ExperienceFeatures />
-        </div>
-
-        <div>
-          <ArchitectureEngine />
-        </div>
-
-        <div>
-          <ShowcaseGallery />
-        </div>
-
-        <FaqSection />
-
-        <DownloadSection />
-
-        <CreatorStory />
+        {belowFold}
       </main>
 
       {/* ── Left-Anchored Atmospheric Sound Wheel (Big screens only, starts from Core Capabilities) ── */}

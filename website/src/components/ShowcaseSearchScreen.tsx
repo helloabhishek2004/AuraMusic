@@ -8,69 +8,32 @@ interface SongItem {
   image: string;
 }
 
-const TOP_RESULT_IMAGE = '/showcase/asap_album.jpg';
+// Fictional demo catalogue with artwork made for this site.
+const COVERS = {
+  afterglow: '/showcase/afterglow.svg',
+  blueHour: '/showcase/blue-hour.svg',
+  coastline: '/showcase/coastline.svg',
+  nightSignal: '/showcase/night-signal.svg',
+};
+const TOP_RESULT_IMAGE = COVERS.afterglow;
 
 const RELATED_SONGS: SongItem[] = [
-  {
-    title: 'Pure [feat. Imogen Heap]',
-    artist: 'A$AP Rocky',
-    image: 'https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/64/8f/5f/648f5f68-3ffa-e33d-39d0-50210803074f/196871388221.jpg/600x600bb.jpg',
-  },
-  {
-    title: 'Demons',
-    artist: 'A$AP Rocky',
-    image: 'https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/c1/8b/a9/c18ba9c4-89a2-748b-5341-2b7d8b984d96/SonyBMG.589835672.00000000000027240959.CROPPED.dj.cbbenczy.jpg/600x600bb.jpg',
-  },
-  {
-    title: 'Sandman',
-    artist: 'A$AP Rocky',
-    image: 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/9f/9b/4c/9f9b4cbc-5910-51fb-8486-adf3b89bc973/886444594837.jpg/600x600bb.jpg',
-  },
-  {
-    title: 'D.M.B.',
-    artist: 'A$AP Rocky',
-    image: 'https://is1-ssl.mzstatic.com/image/thumb/Video112/v4/7d/48/7e/7d487e1c-d166-dc9e-8182-4bba3970b9be/1965891418590101.jpg/600x600bb.jpg',
-  },
-  {
-    title: 'RIOT (Rowdy Pipe\'n)',
-    artist: 'A$AP Rocky',
-    image: 'https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/2c/68/07/2c680788-dbd2-2a81-0c07-6ae67d9b36ce/196871306652.jpg/600x600bb.jpg',
-  },
-  {
-    title: 'Lord Pretty Flacko Jodye 2',
-    artist: 'A$AP Rocky',
-    image: 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/9f/9b/4c/9f9b4cbc-5910-51fb-8486-adf3b89bc973/886444594837.jpg/600x600bb.jpg',
-  },
-  {
-    title: 'I\'m God',
-    artist: 'Clams Casino & Imogen Heap',
-    image: 'https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/20/8d/df/208ddfb0-763a-2d8d-fcb8-804f9cc3960b/193436209786_01_img001.jpg/600x600bb.jpg',
-  },
+  { title: 'Afterglow (Acoustic)', artist: 'Aura Demo Sessions', image: COVERS.afterglow },
+  { title: 'Blue hour', artist: 'Aura Demo Sessions', image: COVERS.blueHour },
+  { title: 'Coastline', artist: 'Aura Demo Sessions', image: COVERS.coastline },
+  { title: 'Night signal', artist: 'Demo Ensemble', image: COVERS.nightSignal },
+  { title: 'Last train, slowly', artist: 'Demo Ensemble', image: COVERS.blueHour },
+  { title: 'Window hum', artist: 'Sample Quartet', image: COVERS.nightSignal },
+  { title: 'Low tide', artist: 'Sample Quartet', image: COVERS.coastline },
 ];
 
-const ARTISTS = ['Imogen Heap', 'Clams Casino', 'A$AP Rocky', 'Dean Blunt'];
+const ARTISTS = ['Aura Demo Sessions', 'Demo Ensemble', 'Sample Quartet'];
 
 const ALBUMS = [
-  {
-    title: 'CRYPTO RASTA',
-    artist: 'Crypto Rasta',
-    image: 'https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/64/8f/5f/648f5f68-3ffa-e33d-39d0-50210803074f/196871388221.jpg/600x600bb.jpg',
-  },
-  {
-    title: 'LIVE.LOVE.A$AP',
-    artist: 'A$AP Rocky',
-    image: 'https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/c1/8b/a9/c18ba9c4-89a2-748b-5341-2b7d8b984d96/SonyBMG.589835672.00000000000027240959.CROPPED.dj.cbbenczy.jpg/600x600bb.jpg',
-  },
-  {
-    title: 'TESTING',
-    artist: 'A$AP Rocky',
-    image: 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/d3/91/9c/d3919c54-3426-07a2-91a4-b4e46b2a8d34/886447076453.jpg/600x600bb.jpg',
-  },
-  {
-    title: 'AT.LONG.LAST.A$AP',
-    artist: 'A$AP Rocky',
-    image: 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/9f/9b/4c/9f9b4cbc-5910-51fb-8486-adf3b89bc973/886444594837.jpg/600x600bb.jpg',
-  },
+  { title: 'Afterglow', artist: 'Aura Demo Sessions', image: COVERS.afterglow },
+  { title: 'Blue hour', artist: 'Aura Demo Sessions', image: COVERS.blueHour },
+  { title: 'Low tide', artist: 'Sample Quartet', image: COVERS.coastline },
+  { title: 'Night signal', artist: 'Demo Ensemble', image: COVERS.nightSignal },
 ];
 
 export function ShowcaseSearchScreen({ onPlay }: { onPlay: () => void }) {
@@ -123,7 +86,7 @@ export function ShowcaseSearchScreen({ onPlay }: { onPlay: () => void }) {
           <div className="flex items-center gap-2.5 overflow-hidden">
             <Search size={13} className="text-white/50 shrink-0" />
             <span className="text-white/95 font-medium truncate text-xs">
-              i smoked away my brain
+              afterglow
             </span>
           </div>
 
@@ -146,7 +109,7 @@ export function ShowcaseSearchScreen({ onPlay }: { onPlay: () => void }) {
 
         {/* Results Tag */}
         <div className="pt-2 text-[10px] font-mono text-[#DAB9FF]/70 px-1">
-          Results for <span className="text-white font-semibold">"i smoked away my brain"</span>
+          Results for <span className="text-white font-semibold">"afterglow"</span>
         </div>
       </div>
 
@@ -167,7 +130,7 @@ export function ShowcaseSearchScreen({ onPlay }: { onPlay: () => void }) {
             <div className="relative w-full aspect-square rounded-xl overflow-hidden mb-3 border border-white/10 shadow-lg bg-[#140D20]">
               <img
                 src={TOP_RESULT_IMAGE}
-                alt="Album artwork"
+                alt="Afterglow demo cover art"
                 className="w-full h-full object-cover"
                 loading="lazy" referrerPolicy="no-referrer"
                     onError={e => {
@@ -187,10 +150,10 @@ export function ShowcaseSearchScreen({ onPlay }: { onPlay: () => void }) {
             </div>
 
             <h4 className="font-display font-bold text-sm sm:text-base text-white tracking-tight line-clamp-1">
-              I Smoked Away My Brain (I'm God x Demons...
+              Afterglow
             </h4>
             <p className="text-xs text-white/60 mt-0.5">
-              Song • A$AP Rocky
+              Song • Aura Demo Sessions
             </p>
 
             {/* Card Action Row */}

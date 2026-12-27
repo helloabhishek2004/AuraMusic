@@ -123,12 +123,12 @@ export function ArchitectureEngine() {
                   Adaptive Chunking
                 </div>
                 <div className="p-2.5 rounded-xl bg-black/30 border border-white/5">
-                  <span className="text-white/40 block text-[10px]">RESOLVER</span>
-                  InnerTube & VR Direct
+                  <span className="text-white/40 block text-[10px]">SOURCES</span>
+                  Local files and streams
                 </div>
                 <div className="p-2.5 rounded-xl bg-black/30 border border-white/5 col-span-2 sm:col-span-1">
-                  <span className="text-white/40 block text-[10px]">SESSION ID</span>
-                  Hardware Passthrough
+                  <span className="text-white/40 block text-[10px]">EQUALIZER</span>
+                  Uses Android’s own
                 </div>
               </div>
             </div>
@@ -136,7 +136,7 @@ export function ArchitectureEngine() {
             {/* Connection Bridge Indicator */}
             <div className="flex items-center justify-center gap-2 py-1 text-xs font-mono text-white/60">
               <span className="h-4 w-[1px] bg-gradient-to-b from-white/20 to-white/5" />
-              <span>SQLite Vector & DAO</span>
+              <span>Saved on your phone</span>
               <span className="h-4 w-[1px] bg-gradient-to-b from-white/20 to-white/5" />
             </div>
 
