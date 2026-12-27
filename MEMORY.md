@@ -2,7 +2,7 @@
 
 **Repository:** `helloabhishek2004/AuraMusic`  
 **Branch:** `master`  
-**Version:** `3.1.0` (Android `versionCode 5`)  
+**Version:** `5.0.1` (Android `versionCode 8`)  
 **Package:** `com.anonymous.AuraMusic`  
 **Last Updated:** December 2026
 
@@ -15,8 +15,8 @@ This file preserves cross-session memory, verified forensic findings, hardware i
 ### Core Architectural Rules
 * **ExoPlayer/Media3 is Authoritative:** Audio decoding, position polling, timeline state, and queue transitions are owned exclusively by `AuraPlayer.kt`. React Native never computes playback timing independently.
 * **Stream Resolution is On-Device:** InnerTube client requests and format extractions happen directly in Kotlin via `UnifiedStreamResolver.kt`. No proxy servers or third-party web scrapers.
-* **Liquid Glass Visual Standard:** Never flatten UI cards, remove blur hierarchies, or alter padding tokens without explicit approval.
-* **Fail-Safe AI Boundary:** AI models (Gemini Nano) must NEVER directly mutate audio pipelines or database tables. All model outputs must be strictly validated candidate IDs (`TrackID[] -> TrackID[]`), backed by instantaneous deterministic fallbacks.
+* **Visual Standard:** Glass on floating parts only, purple only for what is playing, liked or chosen, and no neon, glows or sparkle icons. Use the shared components and tokens.
+* **AI Boundary:** The app uses no AI model today. If one is added, it must NEVER directly mutate audio pipelines or database tables. All model outputs must be strictly validated candidate IDs (`TrackID[] -> TrackID[]`), backed by instantaneous deterministic fallbacks.
 * **Strict Google OAuth Compliance:** Whenever Google/YouTube integration is touched, maintain strict adherence to Google API Services User Data Policy and YouTube API Services Terms of Service (minimal scope, zero persistent caching beyond 30 days, complete purge on disconnect).
 
 ---
@@ -39,6 +39,8 @@ This file preserves cross-session memory, verified forensic findings, hardware i
 ---
 
 ## 3. Chronological Change Ledger (Recent Sessions)
+
+Entries describe the app as it was at the time. Files and screens they name may since have been replaced. [CONTEXT.md](CONTEXT.md) describes the app now.
 
 ### 3.1. Google / YouTube OAuth Compliance & Authorized Data Cleanup
 * **Privacy Policy Realignment (`app/privacy_policy.tsx`):**
@@ -268,6 +270,21 @@ This file preserves cross-session memory, verified forensic findings, hardware i
 
 ---
 
+### 3.15. Redesign, Recommendations and Library Safety (December 2026)
+
+This work originated on `codex/auramusic-v4.1`, recorded on 27 December 2026. The [Unreleased changelog](CHANGELOG.md#unreleased) lists the visible changes.
+
+- **Design.** Every screen moved to shared components and one still background. The atmosphere backgrounds, constellation particles, curved name input and artist loader named in earlier entries are gone.
+- **Recommendations.** `taste-model.ts`, `taste-mixes.ts` and `taste-engine.service.ts` replaced fixed-search mixes. The older generators remain as a fallback.
+- **Queue faults fixed.** Smart Shuffle discarded songs past three per artist or two per album. A new list ignored shuffle. Songs added by hand landed after autoplay's.
+- **Consistency faults fixed.** The notification heart was updated only for the song playing at the time. Playlist writes could reach Room out of order. History could not be read again after a restore.
+- **Backup.** Only one backup existed, so a nearly empty one could replace a good one. An older copy is now kept, and restores merge instead of replacing.
+- **Checks passed.** TypeScript, `npm run lint:app`, 65 of 65 Node tests, and the arm64 release build.
+- **Not tested on a device.** Backup and restore changes, tablet layouts and rotation, and the new onboarding animations. The Preview (`com.anonymous.AuraMusic.preview`, backups in `Documents/AuraMusicPreview`) was installed beside the released app on the iQOO Neo6 for the owner to test.
+- **Before release.** Raise `versionCode` and `runtimeVersion` together, because Kotlin code changed.
+
+---
+
 ### V5 production candidate handoff
 
 - The current working tree contains V5 source changes beyond Phase 1. Git has published tags through `v3.1.0`. There is no verified V4 tag in this checkout to compare with the reported working install.
@@ -288,12 +305,12 @@ This file preserves cross-session memory, verified forensic findings, hardware i
 
 ## 4. Active Codebase State & Release Identifiers
 
-* **Release Version:** `3.1.0`
-* **Android Version Code:** `5`
-* **V5 development.** Phase 1 changes are tracked under [Unreleased](CHANGELOG.md#unreleased).
+* **Release Version:** `5.0.1`
+* **Android Version Code:** `8` (update runtime `auramusic-android-8`)
+* **In development:** See [Unreleased](CHANGELOG.md#unreleased).
 * **Target / Compile SDK:** `36` (Android 16 preview compatible)
 * **Min SDK:** `24` (Android 7.0)
 * **License Model:** Source-available (all rights reserved; no formal OSI license)
 * **Connected Libraries Status:** Personal / manual testing capability
-* **Backup/Restore Status:** Scoped Storage local backup engine (`Documents/AuraMusic/backup.json`) active and verified; Google Cloud Backup disabled in UI.
+* **Backup/Restore Status:** Scoped Storage local backup engine (`Documents/AuraMusic/backup.json`) with one older copy beside it. The older copy and merging restore are not yet tested on a device. Android cloud backup has no control in Settings.
 * **Canonical website source.** `website/` ([deployment](https://listenwith-auramusic.vercel.app/)).

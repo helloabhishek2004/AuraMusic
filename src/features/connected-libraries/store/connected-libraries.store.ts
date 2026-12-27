@@ -5,6 +5,7 @@ import {
   CachedConnectedPlaylist,
   ConnectedProviderId,
   ConnectedServiceState,
+  ExternalTrack,
   DevScenario,
   DisconnectResult,
   isYouTubeDataExpired,
@@ -15,6 +16,7 @@ import { getDevScenarioState } from '../providers/dev-mock.provider';
 import { YouTubeDataCleanupService } from '../services/youtube-data-cleanup.service';
 import {
   filterYouTubeLikedMusic,
+  toImportedYouTubeTrack,
   YOUTUBE_LIKED_MUSIC_SOURCE,
   YOUTUBE_LIKED_MUSIC_TITLE,
 } from '../services/youtube-api.service';
@@ -99,6 +101,68 @@ function migrateConnectedLibraries(persisted: unknown): ConnectedLibrariesStoreS
     ...state,
     services: { ...state.services, ytmusic: { ...service, likedCollection: musicCollection } },
     playlistCache,
+  };
+}
+
+const likesCacheKey = (services: ConnectedLibrariesStoreState['services']) =>
+  `ytmusic:${services?.ytmusic?.likedCollection?.externalId}`;
+
+/**
+ * Likes can run to thousands of tracks, and memory holds them three ways. Android cannot read back
+ * a saved row over about 2 MB, so save one slim copy and rebuild the rest in `expandLikes`.
+ */
+function compactLikes<T extends Pick<ConnectedLibrariesStoreState, 'services' | 'playlistCache'>>(state: T): T {
+  const key = likesCacheKey(state.services);
+  const cached = state.playlistCache?.[key];
+  const service = state.services?.ytmusic;
+  if (!cached || !service?.likedCollection) return state;
+  return {
+    ...state,
+    services: {
+      ...state.services,
+      ytmusic: { ...service, likedCollection: { ...service.likedCollection, tracks: undefined } },
+    },
+    playlistCache: {
+      ...state.playlistCache,
+      [key]: {
+        ...cached,
+        externalTracks: cached.externalTracks.map(
+          ({ externalUrl, providerId, isAvailable, ...track }) => track as ExternalTrack
+        ),
+        resolvedTracks: cached.resolvedTracks.filter((track) => track.source !== 'ytmusic_imported'),
+      },
+    },
+  };
+}
+
+function expandLikes<T extends Pick<ConnectedLibrariesStoreState, 'services' | 'playlistCache'>>(state: T): T {
+  const key = likesCacheKey(state.services);
+  const cached = state.playlistCache?.[key];
+  const service = state.services?.ytmusic;
+  if (!cached || !service?.likedCollection || service.likedCollection.tracks) return state;
+  const tracks = (cached.externalTracks || []).map((track): ExternalTrack => ({
+    ...track,
+    providerId: 'ytmusic',
+    externalUrl: `https://www.youtube.com/watch?v=${track.externalId}`,
+    isAvailable: true,
+  }));
+  return {
+    ...state,
+    services: {
+      ...state.services,
+      ytmusic: { ...service, likedCollection: { ...service.likedCollection, tracks } },
+    },
+    playlistCache: {
+      ...state.playlistCache,
+      [key]: {
+        ...cached,
+        externalTracks: tracks,
+        resolvedTracks: [
+          ...tracks.map(toImportedYouTubeTrack).filter((track) => track !== null),
+          ...(cached.resolvedTracks || []),
+        ],
+      },
+    },
   };
 }
 
@@ -532,11 +596,13 @@ export const useConnectedLibrariesStore = create<
       migrate: migrateConnectedLibraries,
       storage: createJSONStorage(() => AsyncStorage),
       // In dev mode, do not persist devScenario or mock overrides
-      partialize: (state) => ({
+      partialize: (state) => compactLikes({
         services: state.devScenario === 'REAL' ? state.services : DEFAULT_SERVICES,
         devScenario: 'REAL' as DevScenario,
         playlistCache: state.playlistCache || {},
       }),
+      merge: (persisted, current) =>
+        persisted ? { ...current, ...expandLikes(persisted as ConnectedLibrariesStoreState) } : current,
       onRehydrateStorage: () => (state) => {
         if (state) {
           YouTubeDataCleanupService.pruneExpiredCacheEntries();

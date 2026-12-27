@@ -10,7 +10,7 @@ assignees: ''
 Describe the performance bottleneck, lag, dropped frames, or high latency you are experiencing.
 
 ## Environment
-- **AuraMusic Version**: [e.g., 5.0.0]
+- **AuraMusic Version**: [e.g., 5.0.1]
 - **Device Model**: [e.g., Google Pixel 7, Samsung Galaxy A54, Vivo I2202]
 - **Android Version**: [e.g., Android 14, Android 12]
 - **Refresh Rate**: [e.g., 60Hz, 90Hz, 120Hz]

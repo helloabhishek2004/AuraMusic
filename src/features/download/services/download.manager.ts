@@ -6,8 +6,6 @@ import type { DownloadTask, DownloadedTrack } from "../types/download";
 import { DownloadNotificationService } from "./notification.service";
 import { StorageService } from "./storage.service";
 
-const MAX_CONCURRENT_DOWNLOADS = 3;
-const MAX_RETRIES = 2;
 
 // In-memory cache for resolved stream URLs to avoid duplicate network calls
 const resolvedStreamCache: Record<string, string> = {};

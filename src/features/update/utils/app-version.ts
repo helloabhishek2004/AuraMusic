@@ -14,10 +14,3 @@ export function getInstalledAppVersion(): string {
   return v;
 }
 
-export function getAppBuildNumber(): string {
-  const build =
-    Constants.expoConfig?.android?.versionCode ??
-    (Constants as any).nativeBuildVersion ??
-    'Unknown';
-  return String(build);
-}

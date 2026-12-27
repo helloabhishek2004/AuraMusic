@@ -36,7 +36,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.audiofx.AudioEffect
 import com.facebook.react.bridge.*
-import com.doublesymmetry.trackplayer.TrackPlayerPlaybackService
+import com.auramusic.core.playback.AuraPlayer
 
 class AuraAudioSessionModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
@@ -48,8 +48,7 @@ class AuraAudioSessionModule(reactContext: ReactApplicationContext) : ReactConte
     fun getAudioSessionId(promise: Promise) {
         UiThreadUtil.runOnUiThread {
             try {
-                val player = TrackPlayerPlaybackService.sharedExoPlayer
-                val sessionId = player?.audioSessionId ?: 0
+                val sessionId = AuraPlayer.getInstance(reactApplicationContext).getAudioSessionId()
                 promise.resolve(sessionId)
             } catch (e: Exception) {
                 promise.reject("ERR_SESSION", e.message)
@@ -66,8 +65,7 @@ class AuraAudioSessionModule(reactContext: ReactApplicationContext) : ReactConte
                 return@runOnUiThread
             }
 
-            val player = TrackPlayerPlaybackService.sharedExoPlayer
-            val sessionId = player?.audioSessionId ?: 0
+            val sessionId = AuraPlayer.getInstance(reactApplicationContext).getAudioSessionId()
             val packageName = reactApplicationContext.packageName
 
             val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {

@@ -1,37 +1,16 @@
-/**
- * FloatingNavBar — Apple HIG & Google Photos-inspired Liquid Glass Bottom Navigation
- *
- * Architecture:
- *  - Dual-element floating layout:
- *     1. Primary Navigation Pill (Left): Contains Home, Library, Settings wrapped in React Bits <GlassSurface />
- *        - Vertical layout: Icon above, label below on ALL tabs.
- *        - Selected item illuminated in signature AuraMusic violet.
- *        - No label clipping (Android BoringLayout letterSpacing bug resolved).
- *     2. Separated Search Button (Right): Circular <GlassSurface /> action button for Search.
- *        - Minimalist magnifying glass (star/sparkle removed).
- *        - Turns violet when selected.
- *        - Re-tap triggers search input focus and keyboard appearance.
- *  - Integrated <GlassSurface /> from React Bits:
- *     - Multi-layer frosted liquid glass with native blur, chromatic refraction rim, specular top sheen, and refractive bevel.
- *  - Apple HIG Fluid Spring Physics:
- *     - Smooth active capsule glide with spring physics
- *     - Micro-scale touch-down compression and light haptics
- *     - Re-tap emits `tabPress` for native scroll-to-top and search-focus support
- */
+/** The floating tab bar: a glass pill of tabs, and Search in its own circle. */
 
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   DeviceEventEmitter,
   Easing,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from '@/src/utils/haptics';
@@ -39,7 +18,8 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 
 import { palette } from '@/src/design/tokens';
 import { FLOATING_BAR_HEIGHT, getFloatingBarBottom } from '@/src/constants/navigation';
-import { GlassSurface } from '@/src/components/ui/GlassSurface';
+import { GlassMaterial } from '@/src/components/ui/glass';
+import { useReducedMotionPreference } from '@/src/hooks/use-accessibility-preferences';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -66,6 +46,7 @@ const PRIMARY_TABS: PrimaryTabConfig[] = [
 
 export function FloatingNavBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const reduceMotion = useReducedMotionPreference();
   const { width: windowWidth } = useWindowDimensions();
 
   // Compute immediate stable dimensions with 10% wider container room
@@ -118,7 +99,11 @@ export function FloatingNavBar({ state, descriptors, navigation }: BottomTabBarP
 
   // Track sliding capsule and search highlight on route change
   useEffect(() => {
-    if (activePrimaryIndex >= 0) {
+    if (reduceMotion) {
+      if (activePrimaryIndex >= 0) slideAnim.setValue(activePrimaryIndex);
+      capsuleOpacity.setValue(activePrimaryIndex >= 0 ? 1 : 0);
+      searchActiveAnim.setValue(isSearchActive ? 1 : 0);
+    } else if (activePrimaryIndex >= 0) {
       Animated.parallel([
         Animated.spring(slideAnim, {
           toValue: activePrimaryIndex,
@@ -152,7 +137,7 @@ export function FloatingNavBar({ state, descriptors, navigation }: BottomTabBarP
         }),
       ]).start();
     }
-  }, [activePrimaryIndex, isSearchActive, slideAnim, capsuleOpacity, searchActiveAnim]);
+  }, [activePrimaryIndex, isSearchActive, reduceMotion, slideAnim, capsuleOpacity, searchActiveAnim]);
 
   // ─── Navigation Handlers ───────────────────────────────────────────────────
 
@@ -163,7 +148,8 @@ export function FloatingNavBar({ state, descriptors, navigation }: BottomTabBarP
 
       const isFocused = activeRouteName === routeName;
 
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      if (isFocused) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      else Haptics.selectionAsync();
 
       const event = navigation.emit({
         type: 'tabPress',
@@ -208,15 +194,9 @@ export function FloatingNavBar({ state, descriptors, navigation }: BottomTabBarP
       ]}
     >
       <View style={styles.floatingRow}>
-        {/* ─── 1. Primary Navigation Pill with <GlassSurface /> ─────────── */}
-        <GlassSurface
-          height={FLOATING_BAR_HEIGHT}
-          borderRadius={999}
-          blur={40}
-          opacity={0.40}
-          style={styles.mainPillGlass}
-          contentStyle={styles.mainPillContent}
-        >
+        {/* ─── 1. Primary Navigation Pill ─────────── */}
+        <View style={styles.mainPillGlass}>
+          <GlassMaterial over="content" borderRadius={FLOATING_BAR_HEIGHT / 2} />
           <View
             style={StyleSheet.absoluteFill}
             onLayout={(e) => {
@@ -239,12 +219,6 @@ export function FloatingNavBar({ state, descriptors, navigation }: BottomTabBarP
                 },
               ]}
             >
-              <LinearGradient
-                colors={['rgba(191, 90, 242, 0.26)', 'rgba(155, 56, 218, 0.14)']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={StyleSheet.absoluteFill}
-              />
               <View style={styles.activeCapsuleBorder} />
             </Animated.View>
 
@@ -263,9 +237,9 @@ export function FloatingNavBar({ state, descriptors, navigation }: BottomTabBarP
               })}
             </View>
           </View>
-        </GlassSurface>
+        </View>
 
-        {/* ─── 2. Separated Search Circle with <GlassSurface /> ─────────── */}
+        {/* ─── 2. Separated Search Circle ─────────── */}
         <SearchCircleButton
           isFocused={isSearchActive}
           activeAnim={searchActiveAnim}
@@ -295,7 +269,7 @@ const PrimaryTabButton = memo(function PrimaryTabButton({
     Animated.spring(scaleAnim, {
       toValue: 0.92,
       tension: 300,
-      friction: 16,
+      friction: 26,
       useNativeDriver: true,
     }).start();
   };
@@ -304,7 +278,7 @@ const PrimaryTabButton = memo(function PrimaryTabButton({
     Animated.spring(scaleAnim, {
       toValue: 1,
       tension: 280,
-      friction: 18,
+      friction: 26,
       useNativeDriver: true,
     }).start();
   };
@@ -328,6 +302,8 @@ const PrimaryTabButton = memo(function PrimaryTabButton({
         />
         <Text
           textBreakStrategy="simple"
+          maxFontSizeMultiplier={1.15}
+          numberOfLines={1}
           style={[
             styles.tabLabel,
             isFocused ? styles.tabLabelActive : styles.tabLabelInactive,
@@ -361,7 +337,7 @@ const SearchCircleButton = memo(function SearchCircleButton({
     Animated.spring(scaleAnim, {
       toValue: 0.91,
       tension: 300,
-      friction: 16,
+      friction: 26,
       useNativeDriver: true,
     }).start();
   };
@@ -370,7 +346,7 @@ const SearchCircleButton = memo(function SearchCircleButton({
     Animated.spring(scaleAnim, {
       toValue: 1,
       tension: 280,
-      friction: 18,
+      friction: 26,
       useNativeDriver: true,
     }).start();
   };
@@ -397,15 +373,8 @@ const SearchCircleButton = memo(function SearchCircleButton({
           },
         ]}
       >
-        <GlassSurface
-          width={SEARCH_BUTTON_SIZE}
-          height={SEARCH_BUTTON_SIZE}
-          borderRadius={SEARCH_BUTTON_SIZE / 2}
-          blur={40}
-          opacity={0.40}
-          contentStyle={styles.searchButtonContent}
-        >
-          {/* Active Accent Glow Overlay */}
+        <View style={styles.searchButtonContent}>
+          <GlassMaterial over="content" borderRadius={SEARCH_BUTTON_SIZE / 2} />
           <Animated.View
             pointerEvents="none"
             style={[
@@ -413,22 +382,14 @@ const SearchCircleButton = memo(function SearchCircleButton({
               styles.searchActiveOverlay,
               { opacity: activeAnim },
             ]}
-          >
-            <LinearGradient
-              colors={['rgba(191, 90, 242, 0.32)', 'rgba(155, 56, 218, 0.18)']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
-          </Animated.View>
+          />
 
-          {/* Clean Magnifying Glass Icon (No Star/Sparkle) */}
           <Ionicons
             name={isFocused ? 'search' : 'search-outline'}
             size={24}
             color={isFocused ? palette.primary : 'rgba(240, 235, 250, 0.82)'}
           />
-        </GlassSurface>
+        </View>
       </Animated.View>
     </Pressable>
   );
@@ -459,10 +420,8 @@ const styles = StyleSheet.create({
   mainPillGlass: {
     flex: 1,
     height: FLOATING_BAR_HEIGHT,
-  },
-
-  mainPillContent: {
-    flex: 1,
+    borderRadius: FLOATING_BAR_HEIGHT / 2,
+    overflow: 'hidden',
   },
 
   tabItemsRow: {
@@ -492,19 +451,17 @@ const styles = StyleSheet.create({
 
   tabLabel: {
     fontSize: 11,
-    fontFamily: Platform.OS === 'android' ? 'sans-serif-medium' : 'Inter_500Medium',
+    fontFamily: 'Inter_600SemiBold',
     textAlign: 'center',
     paddingHorizontal: 4,
   },
 
   tabLabelActive: {
-    color: palette.primary, // AuraMusic Signature Violet
-    fontWeight: '700',
+    color: palette.ink,
   },
 
   tabLabelInactive: {
-    color: 'rgba(240, 235, 250, 0.78)',
-    fontWeight: '600',
+    color: palette.inkMuted,
   },
 
   // Active Capsule (sliding)
@@ -514,13 +471,14 @@ const styles = StyleSheet.create({
     height: ACTIVE_CAPSULE_HEIGHT,
     borderRadius: 999,
     overflow: 'hidden',
+    backgroundColor: 'rgba(255,255,255,0.13)',
   },
 
   activeCapsuleBorder: {
     ...StyleSheet.absoluteFillObject,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: 'rgba(191, 90, 242, 0.45)',
+    borderColor: 'rgba(255,255,255,0.10)',
   },
 
   // Search Button
@@ -536,14 +494,17 @@ const styles = StyleSheet.create({
   },
 
   searchButtonContent: {
+    width: SEARCH_BUTTON_SIZE,
+    height: SEARCH_BUTTON_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
   searchActiveOverlay: {
+    backgroundColor: 'rgba(255,255,255,0.13)',
     borderRadius: SEARCH_BUTTON_SIZE / 2,
     borderWidth: 1.2,
-    borderColor: 'rgba(191, 90, 242, 0.55)',
+    borderColor: 'rgba(255,255,255,0.10)',
   },
 });
 

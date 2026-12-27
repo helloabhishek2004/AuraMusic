@@ -1,233 +1,118 @@
-/**
- * AuraMusic — Dynamic Artist Discovery Service
- *
- * Discovers and curates artist suggestions dynamically from YouTube Music
- * based on the user's selected languages and music genres/vibes.
- * Uses the canonical music taxonomy as a rock-solid offline fallback and anchor.
- */
-
 import { OnboardingArtist } from '../types/taste-profile';
-import {
-  MUSIC_LANGUAGES,
-  MUSIC_GENRES,
-  getCuratedArtistSuggestions,
-} from '@/src/data/music-taxonomy';
-import { musicService } from '@/src/services/api/music';
+import { MUSIC_LANGUAGES, MUSIC_GENRES, getCuratedArtistSuggestions } from '../../../data/music-taxonomy';
+import { splitArtistNames } from '../../analytics/store/analytics.store';
+import { fetchLiveSongs } from '../../recommendations/services/live-songs.service';
+import { primaryArtist } from '../../recommendations/utils/song-identity';
 
-// In-memory cache for the session to prevent redundant network fetches
-const discoveryCache = new Map<string, OnboardingArtist[]>();
+const COUNT = 18;
+const LOOKUPS = 4;
+const SONGS_TIMEOUT_MS = 9000;
+// Labels and channels that YouTube credits as if they were artists.
+const NOT_ARTISTS = /\b(unknown artist|various artists|t-series|records|music (company|south|india)|zee music|sony music|saregama|tips official|entertainment|films?|studios?|lyrics|jukebox|playlist|vevo|channel|official)\b/i;
 
-export class DynamicArtistDiscoveryService {
-  /**
-   * Generates a stable cache key for language and genre selections
-   */
-  private static getCacheKey(languages: string[], genres: string[]): string {
-    const sortedLangs = [...languages].sort().join(',');
-    const sortedGenres = [...genres].sort().join(',');
-    return `${sortedLangs}__${sortedGenres}`;
-  }
+const cache = new Map<string, OnboardingArtist[]>();
 
-  /**
-   * Builds targeted YouTube Music artist search queries based on user preferences
-   */
-  private static buildDiscoveryQueries(languages: string[], genres: string[]): string[] {
-    const queries: string[] = [];
+type Lookup = (name: string) => Promise<{ id: string; title: string; art?: string } | null>;
+type Songs = (query: string) => Promise<{ artist: string }[]>;
 
-    const langNames = languages
-      .map(id => MUSIC_LANGUAGES.find(l => l.id.toLowerCase() === id.toLowerCase())?.name || id)
-      .filter(Boolean);
+const lookupArtist: Lookup = (name) =>
+  require('../../../services/api/music').musicService.lookupArtistByName(name);
 
-    const genreObjects = genres
-      .map(id => MUSIC_GENRES.find(g => g.id.toLowerCase() === id.toLowerCase()))
-      .filter(Boolean);
+function queriesFor(languages: string[], genres: string[]): string[] {
+  const queries = [
+    ...languages.slice(0, 3).map((id) => MUSIC_LANGUAGES.find((item) => item.id === id.toLowerCase())?.searchTag),
+    ...genres.slice(0, 3).map((id) => MUSIC_GENRES.find((item) => item.id === id.toLowerCase())?.searchQuery),
+  ].filter((query): query is string => !!query);
+  return queries.length ? Array.from(new Set(queries)) : ['Global Top Hits'];
+}
 
-    // 1. Language-focused artist queries (up to 3)
-    for (const lang of langNames.slice(0, 3)) {
-      if (lang.toLowerCase() === 'english') {
-        queries.push('Top Pop Artists');
-        queries.push('Global Top Artists');
-      } else if (lang.toLowerCase() === 'hindi') {
-        queries.push('Top Hindi Artists');
-        queries.push('Bollywood Singers');
-      } else if (lang.toLowerCase() === 'k-pop' || lang.toLowerCase() === 'korean') {
-        queries.push('Top K-Pop Artists');
-      } else {
-        queries.push(`Top ${lang} Artists`);
+/** Takes turns between the searches, so one language cannot fill the page. */
+export function artistsFromSongs(results: { artist: string }[][], count: number): string[] {
+  const lists = results.map((songs) => {
+    const names = new Map<string, { name: string; songs: number }>();
+    for (const song of songs) {
+      for (const name of splitArtistNames(song.artist || '')) {
+        const key = primaryArtist(name);
+        if (key.length < 2 || NOT_ARTISTS.test(name)) continue;
+        const entry = names.get(key) ?? { name, songs: 0 };
+        entry.songs += 1;
+        names.set(key, entry);
       }
     }
-
-    // 2. Genre-focused artist queries (up to 3)
-    for (const g of genreObjects.slice(0, 3)) {
-      if (g) {
-        const cleanName = g.name.replace('&', '').replace('Hits', '').trim();
-        if (cleanName.toLowerCase() === 'bollywood film') {
-          queries.push('Bollywood Singers');
-        } else if (cleanName.toLowerCase() === 'devotional ambient') {
-          queries.push('Devotional Ambient Singers');
-        } else {
-          queries.push(`${cleanName} Artists`);
-        }
-      }
-    }
-
-    // 3. Cross-pollinated queries (e.g. Punjabi + Hip-Hop, Hindi + Pop)
-    if (langNames.length > 0 && genreObjects.length > 0) {
-      const topLang = langNames[0];
-      const topGenre = genreObjects[0]!.name.replace('&', '').replace('Hits', '').trim();
-      if (topLang.toLowerCase() !== 'english' || topGenre.toLowerCase() !== 'pop') {
-        queries.push(`${topLang} ${topGenre} Artists`);
-      }
-    }
-
-    // Deduplicate queries and cap to 5 parallel searches
-    return Array.from(new Set(queries)).slice(0, 5);
-  }
-
-  /**
-   * Sanitizes artist display names returned from YouTube Music
-   */
-  private static sanitizeArtistName(rawName: string): string {
-    if (!rawName) return '';
-    return rawName
-      .replace(/\s*-\s*Topic$/i, '')
-      .replace(/\s*\(Official\)$/i, '')
-      .replace(/\s*\(VEVO\)$/i, '')
-      .replace(/\s*VEVO$/i, '')
-      .trim();
-  }
-
-  /**
-   * Fetches dynamic artist suggestions based on user-selected languages and genres.
-   * Blends dynamic YouTube Music results with curated anchors and ensures 3-column completeness.
-   */
-  public static async discoverArtists(
-    languages: string[],
-    genres: string[]
-  ): Promise<OnboardingArtist[]> {
-    const cacheKey = this.getCacheKey(languages, genres);
-    const cached = discoveryCache.get(cacheKey);
-    if (cached && cached.length > 0) {
-      return cached;
-    }
-
-    const curatedAnchor = getCuratedArtistSuggestions(languages, genres);
-
-    try {
-      const queries = this.buildDiscoveryQueries(languages, genres);
-      if (queries.length === 0) {
-        return curatedAnchor;
-      }
-
-      // Execute queries with individual timeouts so one slow request does not hang all
-      const queryPromises = queries.map(query =>
-        Promise.race([
-          musicService.searchArtists(query),
-          new Promise<any[]>((_, reject) =>
-            setTimeout(() => reject(new Error('Search query timeout')), 5000)
-          ),
-        ]).catch(err => {
-          console.warn(`[DynamicArtistDiscovery] Query "${query}" failed or timed out:`, err?.message || err);
-          return [];
-        })
-      );
-
-      const searchOutputs = await Promise.all(queryPromises);
-
-      // Collect and normalize all dynamic artists
-      const dynamicList: OnboardingArtist[] = [];
-      const seenNames = new Set<string>();
-      const seenIds = new Set<string>();
-
-      // Pre-seed seen with curated names for canonical matching
-      const curatedMap = new Map<string, OnboardingArtist>();
-      for (const c of curatedAnchor) {
-        curatedMap.set(c.name.toLowerCase().trim(), c);
-      }
-
-      for (const list of searchOutputs) {
-        if (!Array.isArray(list)) continue;
-        for (const item of list) {
-          if (!item || !item.title) continue;
-          const cleanName = this.sanitizeArtistName(item.title);
-          if (!cleanName || cleanName.length < 2) continue;
-
-          const normKey = cleanName.toLowerCase().trim();
-          if (seenNames.has(normKey) || (item.id && seenIds.has(item.id))) {
-            continue;
-          }
-
-          seenNames.add(normKey);
-          if (item.id) seenIds.add(item.id);
-
-          // If this artist exists in curated list, leverage verified high-res artwork
-          const curatedMatch = curatedMap.get(normKey);
-          const artworkUrl = curatedMatch?.artworkUrl || item.art || undefined;
-
-          dynamicList.push({
-            id: item.id || curatedMatch?.id || `dynamic_${normKey}`,
-            name: cleanName,
-            artworkUrl,
-            source: 'dynamic',
-          });
-        }
-      }
-
-      // Interleave dynamic discovered artists with high-scoring curated anchors
-      const finalBlended: OnboardingArtist[] = [];
-      const blendedSeen = new Set<string>();
-
-      // 1. First add top curated anchors (up to 6) matching user taste for rock-solid quality
-      for (const anchor of curatedAnchor.slice(0, 6)) {
-        const k = anchor.name.toLowerCase().trim();
-        if (!blendedSeen.has(k)) {
-          blendedSeen.add(k);
-          finalBlended.push(anchor);
-        }
-      }
-
-      // 2. Add dynamically discovered artists
-      for (const dynamic of dynamicList) {
-        const k = dynamic.name.toLowerCase().trim();
-        if (!blendedSeen.has(k)) {
-          blendedSeen.add(k);
-          finalBlended.push(dynamic);
-        }
-        if (finalBlended.length >= 24) break;
-      }
-
-      // 3. Backfill from curated pool if fewer than 18 artists (to keep 3-column grid filled)
-      if (finalBlended.length < 18) {
-        for (const fallback of curatedAnchor) {
-          const k = fallback.name.toLowerCase().trim();
-          if (!blendedSeen.has(k)) {
-            blendedSeen.add(k);
-            finalBlended.push(fallback);
-            if (finalBlended.length >= 18) break;
-          }
-        }
-      }
-
-      // 4. Ensure total count is a multiple of 3 for the 3-column layout
-      const remainder = finalBlended.length % 3;
-      const finalCount = remainder === 0 ? finalBlended.length : finalBlended.length - remainder;
-      const result = finalBlended.slice(0, finalCount);
-
-      if (result.length > 0) {
-        discoveryCache.set(cacheKey, result);
-        return result;
-      }
-
-      return curatedAnchor;
-    } catch (error) {
-      console.warn('[DynamicArtistDiscovery] Error during discovery, using curated fallback:', error);
-      return curatedAnchor;
+    return [...names.entries()].sort((a, b) => b[1].songs - a[1].songs);
+  });
+  const picked = new Map<string, string>();
+  for (let index = 0; picked.size < count && lists.some((list) => index < list.length); index++) {
+    for (const list of lists) {
+      const entry = list[index];
+      if (entry && picked.size < count && !picked.has(entry[0])) picked.set(entry[0], entry[1].name);
     }
   }
+  return [...picked.values()];
+}
 
-  /**
-   * Clears the in-memory cache
-   */
-  public static clearCache(): void {
-    discoveryCache.clear();
+/**
+ * Suggests artists behind the songs that are popular right now in the chosen
+ * languages and genres. `onUpdate` receives names first, then their photos.
+ * The built-in list only fills gaps and covers for a missing connection.
+ */
+export async function discoverArtists(
+  languages: string[],
+  genres: string[],
+  onUpdate: (artists: OnboardingArtist[]) => void = () => undefined,
+  { lookup = lookupArtist, songs = fetchLiveSongs }: { lookup?: Lookup; songs?: Songs } = {}
+): Promise<{ artists: OnboardingArtist[]; live: boolean }> {
+  const key = `${[...languages].sort()}|${[...genres].sort()}`;
+  const cached = cache.get(key);
+  if (cached) {
+    onUpdate(cached);
+    return { artists: cached, live: true };
   }
+
+  const builtIn = getCuratedArtistSuggestions(languages, genres);
+  const timeout = new Promise<never[]>((resolve) => setTimeout(() => resolve([]), SONGS_TIMEOUT_MS));
+  const results = await Promise.all(
+    queriesFor(languages, genres).map((query) => Promise.race([songs(query).catch(() => []), timeout]))
+  );
+  const names = artistsFromSongs(results, COUNT);
+  if (names.length < 3) {
+    onUpdate(builtIn);
+    return { artists: builtIn, live: false };
+  }
+
+  const known = new Map(builtIn.map((artist) => [primaryArtist(artist.name), artist]));
+  const artists: OnboardingArtist[] = names.map((name) => {
+    const match = known.get(primaryArtist(name));
+    return {
+      id: match?.id || `dynamic_${primaryArtist(name)}`,
+      name: match?.name || name,
+      source: 'dynamic',
+    };
+  });
+  for (const artist of builtIn) {
+    if (artists.length >= COUNT) break;
+    if (!artists.some((item) => primaryArtist(item.name) === primaryArtist(artist.name))) artists.push({ ...artist });
+  }
+  onUpdate([...artists]);
+
+  let next = 0;
+  let found = 0;
+  const worker = async () => {
+    while (next < artists.length) {
+      const index = next++;
+      const artist = artists[index];
+      const match = await lookup(artist.name).catch(() => null);
+      const same = match && primaryArtist(match.title) === primaryArtist(artist.name);
+      if (same && match.art) found += 1;
+      artists[index] = {
+        ...artist,
+        id: (same && match.id) || artist.id,
+        artworkUrl: (same && match.art) || known.get(primaryArtist(artist.name))?.artworkUrl || artist.artworkUrl,
+      };
+      onUpdate([...artists]);
+    }
+  };
+  await Promise.all(Array.from({ length: LOOKUPS }, worker));
+  if (found >= artists.length / 2) cache.set(key, artists);
+  return { artists, live: true };
 }

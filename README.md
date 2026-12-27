@@ -11,7 +11,7 @@
 
   <!-- Badges -->
   <p align="center">
-    <a href="#-tech-stack"><img src="https://img.shields.io/badge/Version-v4.1.0-8A2BE2?style=for-the-badge&logo=android&logoColor=white" alt="Version" /></a>
+    <a href="#-tech-stack"><img src="https://img.shields.io/badge/Version-v5.0.1-8A2BE2?style=for-the-badge&logo=android&logoColor=white" alt="Version" /></a>
     <a href="#-tech-stack"><img src="https://img.shields.io/badge/Platform-Android%20First-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Platform" /></a>
     <a href="#-architecture"><img src="https://img.shields.io/badge/Core-Kotlin%20%7C%20Media3-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Native Core" /></a>
     <a href="#-tech-stack"><img src="https://img.shields.io/badge/Framework-Expo%20SDK%2055-000020?style=for-the-badge&logo=expo&logoColor=white" alt="Expo" /></a>
@@ -38,11 +38,11 @@
     <a href="#-ai-engineering-tooling"><b>AI Tools</b></a>
   </p>
 
-  <sub>🚀 <b>v4.1.0</b> | Distributed as source code & standalone signed APK builds.</sub>
+  <sub>🚀 <b>v5.0.1</b> | Distributed as source code & standalone signed APK builds.</sub>
 
 </div>
 
-Download the signed Android APK from [GitHub Releases](https://github.com/helloabhishek2004/AuraMusic/releases). If you already use AuraMusic 3.1.0 or earlier, read the [4.1 migration steps](RELEASE_NOTES.md#installing-41) before installing.
+Download the signed Android APK from [GitHub Releases](https://github.com/helloabhishek2004/AuraMusic/releases). If you already use AuraMusic 3.1.0 or earlier, read the [upgrade instructions](RELEASE_NOTES.md#installation) before installing.
 
 ---
 
@@ -58,23 +58,7 @@ AuraMusic pairs modern **React Native (Expo SDK 55)** UI ergonomics with a robus
 
 <div align="center">
 
-```text
-┌──────────────────────────────────────────────────────────────────────────────────┐
-│                                                                                  │
-│                        ✨ [ LIQUID GLASS INTERFACE PREVIEW ] ✨                   │
-│                                                                                  │
-│   ┌───────────────────┐  ┌───────────────────┐  ┌───────────────────┐            │
-│   │     🏠 Home       │  │    🔍 Search      │  │   🎧 Now Playing  │            │
-│   │  Dynamic Gradients│  │ Multi-Signal Rank │  │ Synced LRC Lyrics │            │
-│   │  Atmospheric Blur │  │  Intent Filtering │  │ Liquid Artwork Glass│          │
-│   └───────────────────┘  └───────────────────┘  └───────────────────┘            │
-│                                                                                  │
-│      [ High-Resolution Showcase & Demo Screen Recordings will be linked here ]   │
-│                                                                                  │
-└──────────────────────────────────────────────────────────────────────────────────┘
-```
-
-*(Screenshots will be uploaded prior to the tagged v0.1.0-beta.1 GitHub release assets)*
+Screenshots will be added with the next release. Until then, see the [website](https://listenwith-auramusic.vercel.app/).
 
 </div>
 
@@ -88,8 +72,8 @@ AuraMusic brings flagship polish directly to your Android device:
 
 * ⚡ **Direct On-Device Stream Resolution:** Resolves raw streaming media directly in Kotlin without depending on external proxy servers or middleman scraping services.
 * 🛡️ **Authoritative Native Android Pipeline:** Media timeline, playback positions, and queue states are maintained strictly in Kotlin on the Android OS thread for glitch-free playback.
-* 🌌 **Liquid Glass Material:** An original aesthetic built around 38–54 blur radius hierarchies, dynamic album-art gradient tinting, and fluid gesture-driven navigation.
-* 🧠 **Vibe-Aware Dynamic Continuation:** Never lets the music die. Blends online radio automix streams with local listening history affinity and diversity rules.
+* 🌌 **Liquid Glass Material:** Real blur on floating bars, sheets and the player, over calm, dark pages. Purple marks only what is playing, liked or chosen.
+* 🧠 **Autoplay that follows the mood:** When the queue runs low, it continues from the song you are playing and the ones before it, shaped by what you like and skip.
 * 💾 **Local-First SQLite Persistence:** Instantaneous state recovery, offline cataloging, and local history tracking via an on-device Room SQLite database.
 
 > [!NOTE]
@@ -112,29 +96,26 @@ AuraMusic includes only verified, actively implemented functionality:
 ### 🔍 Discovery & Intelligence
 * 🔎 **Intelligent Search Engine:** Multi-signal matching utilizing token overlap, exact prefix matching, and Jaro-Winkler string similarity.
 * 🎵 **Music-Focused Filtering:** Automatic classification that filters out podcasts, reaction videos, and UGC noise in favor of official releases.
-* 🎯 **Search Intent Detection:** Accurately categorizes queries targeting tracks, artists, albums, or playlists to display contextual top-result cards.
+* 🎯 **Search Intent Detection:** Recognises whether you are looking for a song, artist, album or playlist, and shows a matching top result.
 * 🧬 **Deduplication & Canonical Merging:** Deduplicates identical re-uploads while strictly preserving intentional variants (remixes, live tours, acoustic sets).
-* 🌊 **Vibe-Aware Dynamic Queue & Autoplay:** Generates 8–10 track continuation queues via mathematical scoring (`Score = Relational + Affinity + Session - Fatigue`) with strict diversity constraints (max 3 tracks per artist, max 2 per album, 4-position artist separation).
+* 🌊 **Autoplay:** Adds up to 12 songs at a time from the current song's radio, nudged by the two songs before it. At most three songs by one artist and two from one album, kept apart where possible.
+* 🏠 **Personal Home:** Your Supermix, up to five Daily Mixes that each keep to one style, and a weekly Discover mix of songs you haven't played. Home starts with a few shelves and gains more as you listen.
+* 🎛️ **Queue:** Shuffle keeps every song. Songs you add play before the ones autoplay picked. The last queue, song and position come back when you reopen the app.
 
-### 🌟 First-Run Onboarding & Dynamic Music Taste
-* 🚀 **The Sonic Nebula Onboarding:** Cinematic 9-screen first-run experience (`app/onboarding.tsx`) featuring a living Grape Dusk atmospheric sky (`GrapeDuskAtmosphere.tsx`, optimized 77 KB WebP with smooth horizontal drift and organic scaling), scalable vector SVG logo (`AuraLogoSvg.tsx`), celestial constellation particles (`ConstellationParticles.tsx`), and Apple-grade micro-interactions.
-* ✍️ **CurvedNameInput & Signature Welcome Stroke:** Fluid curved capsule name input with dynamic dual-gradient focus ring (`#BF5AF2` to `#46F5E0`), clear action, smooth keyboard handling, and a signature animated "hello" vector stroke (`WelcomeStrokeSvg.tsx`).
-* 🎭 **Dynamic Artist Discovery & Avatars:** Live pill-shaped loading indicator (`ArtistDiscoveryLoader.tsx`) with rotating status phrases ("Finding best artists...", "Figuring out who is best for you...") while dynamically querying artist suggestions based on user language/genre selections. Features a 4-tier fallback hierarchy (Remote InnerTube CDN → Memory Cache → Deterministic Gradient with Initials → Icon Placeholder) with an interactive selected artist tray.
-* 🌱 **Decoupled Taste Profile Prior Layer:** Strictly separates explicit onboarding cold-start preferences (`src/features/taste-profile/store/taste-profile.store.ts`) from organic listening history. Seeds Home screen carousels (`trendingSeeds`, `featuredHeroMix`, and `favorite_artists`) immediately upon launch without synthesizing fake play/completion events.
-* 📉 **Mathematical Cold-Start Prior Decay:** Balances onboarding priors against organic listening history using an explicit decay formula:
-  $$\text{decayFactor} = \max\left(0.1, 1.0 - \frac{\text{totalHistoryCount}}{40}\right)$$
-  As organic listening signals accumulate, recommendation weighting seamlessly transitions from initial priors to verified user behavior.
-* 🔄 **Backup-First Entrypoint:** "Look for Backups" button on the welcome screen automatically inspects Google Cloud restore state to recover playlists, favorites, and settings, skipping manual onboarding when valid restore data is present.
-* 🛡️ **Zero-Flash Splash Gate:** Holds `SplashScreen` until fonts, taste profile, and Screen 01 mount and paint, completely eliminating the 1-frame Home screen flash on fresh installations.
-* 🎛️ **Taste Profile Editor & Safe Reset:** Dedicated Settings interface (`/music_taste`) enabling continuous refinement or safe resetting of musical preferences without touching listening history, downloads, or custom playlists.
+### 🌟 Onboarding & Music Taste
+* 🚀 **Animated setup (`app/onboarding.tsx`):** Your name, languages, genres and favourite artists, with every step optional. It ends with the artists you chose gathering around a handwritten welcome.
+* 🎭 **Live artists:** Suggestions come from your languages and genres. The built-in list is only a fallback for when there is no connection.
+* 🌱 **Taste kept apart from history:** Setup choices live in `taste-profile.store.ts` and never create fake plays. Their weight fades as you listen, by `max(0.1, 1 - plays / 40)`.
+* 🔄 **Restore first:** A backup left by an earlier install is offered on the first screen.
+* 🎛️ **Music Taste (`/music_taste`):** Change or reset your choices at any time. Playlists, downloads and history stay.
 
 ### 📚 Library & Offline Support
 * 📥 **Native Download Engine:** Standalone background download manager powered by Media3 `DownloadManager` and `DownloadService` with parallel chunking and resume support.
 * ✈️ **100% Offline Playback:** Seamlessly plays downloaded tracks directly from the local file cache with zero network access.
-* 📜 **Synchronized Lyrics System:** Real-time synced LRC lyrics rendering powered by **LRCLIB** and **KuGou**, backed by local Room database caching and an LRU memory cache.
+* 📜 **Synchronized Lyrics System:** Real-time synced LRC lyrics rendering powered by **LRCLIB** and **KuGou**, with plain text from **Lyrics.ovh** as a last resort, backed by local Room database caching and an LRU memory cache.
 * 📊 **Listening History & Analytics:** Tracks local play counts, completion rates, skip actions, and daily listening sessions for on-device taste profiling.
 * 📁 **Local Music Scanner:** Scans and indexes local audio tracks stored on device storage.
-* 🎴 **Custom Playlists:** Full playlist CRUD (create, reorder, add/remove, pin) backed by Room database entities and TypeScript Zustand state mirrors, with one-tap track deletion.
+* 🎴 **Custom Playlists:** Full playlist CRUD (create, reorder, add/remove, pin) backed by Room and mirrored in Zustand, so a change shows everywhere at once.
 
 ### 🔗 Connected Libraries & Cloud Sync (Personal Testing Capability)
 * 🔴 **Google / YouTube Library Sync:** Personal / manual testing capability backed by `@react-native-google-signin/google-signin` and native `play-services-auth:21.4.0` requesting minimal read-only scope (`youtube.readonly`).
@@ -142,24 +123,21 @@ AuraMusic includes only verified, actively implemented functionality:
 * 🛡️ **Strict Google Data API Compliance:** Full automatic purge of local Authorized Data (collections, playlists, tokens) upon disconnect via `youtube-data-cleanup.service.ts`. Provides verified remote revocation signaling (`remotelyRevoked`) with direct fallback to Google Account Security Settings.
 * 🌐 **Multi-Provider Library Architecture:** Unified provider abstractions for Spotify, Apple Music, and YouTube Music with batch playlist hydration and metadata reconciliation.
 
-### ☁️ Android Auto Cloud Backup & Restore
-* 🔄 **Full SQLite & State Synchronization:** Complete allowlist configuration for Android 12+ `data_extraction_rules.xml` and legacy `backup_rules.xml`, covering Room DB (`aura_music.db`, `-wal`, `-shm`), `AsyncStorage`/`RKStorage`, and `aura_player_prefs.xml` for both Google Cloud Backup and Device-to-Device transfer.
-* 💾 **On-Demand Checkpointing:** "Back Up Now" action creates a local database/preferences checkpoint and dispatches `BackupManager.dataChanged()` to schedule Android Cloud Backup.
-* 📦 **Selective Cloud Inclusion:** Large offline media files are intentionally excluded from cloud backups to prevent quota saturation; download queue records are preserved and reconciled post-restore.
-* 📥 **Manual Cloud Restore:** Dedicated "Fetch Latest Backup" UI action in Settings allowing users to trigger restoration on demand.
-* 🔔 **Native Status Notifications:** Foreground notification indicators displaying backup and restore progress, completion, and failure states.
-* 🧪 **Post-Restore Integrity Validation:** Built-in `RestoreValidatorService` verifying database schema consistency, WAL journal reconciliation, and playlist integrity after fresh installation. *(Note: Local checkpointing and BackupManager scheduling are verified on-device; cross-device cloud round-trip testing is not physically verified.)*
+### 💾 Backup & Restore
+* 📦 **Local backup:** Playlists, likes, history, settings and music taste are saved to `Documents/AuraMusic/backup.json`, which survives an uninstall. Audio files are not included.
+* 🔁 **Automatic or on demand:** Backups run after your library changes and when the app goes to the background. **Settings → Backup** has Back Up Now, Restore Backup and Look for a Backup.
+* 🛟 **Older copy kept:** `previous-backup.json` stays beside the newest backup, and restore uses it when the newest is damaged. Every file carries a SHA-256 checksum.
+* ➕ **Restore adds:** Newer likes, songs added to playlists, play counts and downloads stay.
+* ☁️ **Android's own backup:** Android may also back up the database and settings under the rules in `data_extraction_rules.xml` and `backup_rules.xml`. There is no control for it in Settings, and a cloud round trip between two devices has not been tested.
 
 ### 🎨 Liquid Glass UI & Display Fidelity
-* 🪟 **Atmospheric Glass Surfaces:** Refractive blur hierarchy (38–54 blur radius) with translucent borders and soft atmospheric lighting.
+* 🪟 **Real glass:** The navigation bar, mini player and sheets blur what is behind them on Android 12 and later. Older versions use a solid tint.
+* 📱 **Phones and tablets:** Pages keep a readable width, grids show more, and the player puts the artwork beside the controls when a tablet is on its side.
+* ♿ **Accessibility:** Screen reader labels, larger text, and calmer motion when Reduce Motion is on.
 * 🏎️ **Display refresh rate.** Android requests the highest supported refresh rate for the current resolution.
-* 🎨 **Dynamic Artwork Theming:** Real-time extraction of ambient gradient hues from album covers.
+* 🎨 **Artwork colours:** The player's background takes its colours from the cover.
 * 💫 **Kinetic Gestures & Motion:** Reanimated v4 gesture-driven modals, collapsible now-playing sheets, and fluid spring animations.
 * ⚡ **High-Density Virtualized Lists:** Uses `@shopify/flash-list` for smooth 60–120 FPS scrolling across large playlists and search queries.
-
-### 🧠 On-Device AI Intelligence (Gemini Nano Ready)
-* ⚡ **2-Stage Recommendation Architecture:** Decouples candidate generation (30–60 track pools from Room history and online automix) from semantic ranking.
-* 🛡️ **Hardware-Gated Fallback:** Designed for Android AICore / Google ML Kit GenAI Prompt API with instant, zero-stutter fallback to deterministic heuristic scoring on non-AICore chipsets.
 
 *(Note: In-app software DSP equalizers, audio crossfade, and gapless playback toggles are intentionally excluded from the active codebase to preserve Media3 pipeline stability.)*
 
@@ -171,7 +149,7 @@ AuraMusic utilizes a modular bridge architecture separating the presentation lay
 
 ```text
 React Native (Expo SDK 55)
-├── Presentation Layer (Liquid Glass UI, React Navigation, Reanimated)
+├── Presentation Layer (Liquid Glass UI, Expo Router, Reanimated)
 ├── State Management (Zustand Stores)
 └── Search & Queue Orchestration
         │
@@ -182,7 +160,9 @@ Native Android Bridge (`com.auramusic.core.bridge`)
         ├── AuraDownloadModule (Media3 download scheduling)
         ├── AuraHistoryModule (History tracking)
         ├── AuraPlaylistModule (Room playlist CRUD)
-        └── AuraLyricsModule (Multi-provider lyrics fetching)
+        ├── AuraLyricsModule (Multi-provider lyrics fetching)
+        ├── AuraRestoreModule (Local backup and restore)
+        └── AuraInstallerModule (Installs downloaded updates)
         │
         ▼
 Kotlin Music Core (`com.auramusic.core`)
@@ -240,11 +220,10 @@ AuraMusic implements a deterministic, multi-signal search and queue system execu
   * Version Integrity (Matches requested modifiers like "acoustic" or "live")
   * Music Quality Signals (Prioritizes official audio tracks over unofficial uploads and UGC)
   * Personalization Boost (Increases score for tracks already liked, downloaded, or frequently played in the local Room DB)
-* 📻 **Continuation & Autoplay:** When playback reaches the end of the user-initiated queue, `AutoplayRadio` queries the streaming automix endpoint (`/v1/next`) and blends candidates with the user's on-device taste clusters using a greedy separation algorithm:
+* 📻 **Autoplay:** When the queue runs low, `autoplay-radio.ts` takes the current song's radio from YouTube Music and `autoplay-ranking.ts` orders it by closeness to the song, then by your taste. Recently played songs wait, and songs or artists you keep skipping are left out.
+* 🏠 **Home mixes:** `taste-model.ts` scores songs and artists from plays, finishes, likes, playlist adds and skips, with recent listening counting most. `taste-mixes.ts` groups them by how much their radios overlap, so each mix keeps to one style.
 
-$$\text{Candidate Score} = \text{Relational} + \text{Affinity} + \text{Session} - \text{Fatigue}$$
-
-*(Enforces greedy diversity rules: max 3 tracks per artist, max 2 per album, 4-position artist separation. No machine learning models are run on-device.)*
+No machine learning model runs on the device or on a server of ours.
 
 ---
 
@@ -261,7 +240,7 @@ AuraMusic prioritizes user privacy, low latency, and offline resilience:
 | **Playback & Media** | 📱 AndroidX Media3 / ExoPlayer hardware decode | 🌐 HTTPS media stream chunks |
 | **User Library & State** | 📱 100% On-device Room Database (SQLite) | 🚫 None (No remote tracking server) |
 | **Offline Playback** | 📱 100% On-device Media3 local storage | 🚫 None (Zero internet required) |
-| **Lyrics** | 📱 Room SQLite & LRU memory cache | 🌐 LRCLIB & KuGou APIs (Uncached only) |
+| **Lyrics** | 📱 Room SQLite & LRU memory cache | 🌐 LRCLIB, KuGou & Lyrics.ovh APIs (Uncached only) |
 | **Taste Profiling** | 📱 On-device play frequency & affinity | 🚫 None (Private to device) |
 
 </div>
@@ -294,15 +273,15 @@ AuraMusic was engineered using an advanced multi-agent AI pair programming workf
 | :--- | :--- | :--- | :--- |
 | **UI Framework** | React Native | `0.83.6` | Mobile UI framework with New Architecture support |
 | **Platform Runtime** | Expo SDK | `55.0.26` | Native modules, tooling, and config plugins |
-| **Language** | TypeScript | `5.3.3` | Type-safe application logic and bridge definitions |
+| **Language** | TypeScript | `5.9.3` | Type-safe application logic and bridge definitions |
 | **Native Platform** | Kotlin | `2.1.20` | Android music core, background services, and native modules |
 | **Audio Engine** | AndroidX Media3 | `1.9.2` | Native audio decoding, streaming, buffer chunking |
 | **Persistence** | AndroidX Room (KSP) | `2.7.1` | SQLite persistence for tracks, history, playlists, lyrics |
 | **State Management** | Zustand | `5.0.13` | Lightweight, reactive domain-driven stores |
 | **Animations** | Reanimated | `4.2.1` | Native UI thread animations and gesture handlers |
 | **List Virtualization**| FlashList | `2.0.2` | High-performance virtualized 120 FPS scrolling |
-| **Network Client** | OkHttp3 / Ktor | `3.5.2` | Low-level HTTP requests and streaming inside Kotlin |
-| **Lyrics Providers** | LRCLIB & KuGou | REST | Synchronized and plain-text lyrics sources |
+| **Network Client** | OkHttp / Ktor | `4.12.0` / `3.5.2` | Low-level HTTP requests and streaming inside Kotlin |
+| **Lyrics Providers** | LRCLIB, KuGou & Lyrics.ovh | REST | Synchronized and plain-text lyrics sources |
 | **Build System** | Gradle | `9.0` | Android native build chain and packaging |
 
 </div>
@@ -314,12 +293,11 @@ AuraMusic was engineered using an advanced multi-agent AI pair programming workf
 Ensure your development environment meets the following specifications:
 
 * **Operating System:** Windows 10/11, macOS (12+), or Linux
-* **Node.js:** `>= 18.x` (Recommended: Node 20 LTS)
+* **Node.js:** 24 is what the automatic checks use
 * **Package Manager:** `npm` (bundled with Node)
 * **Java Development Kit (JDK):** **JDK 17** (Required for React Native 0.83+ and Gradle 9)
 * **Android SDK:**
-  * Android SDK Build-Tools `35.0.0`
-  * Android Platform SDK `35` (Android 15)
+  * Android Platform SDK `36` (compile and target SDK)
   * Minimum supported device runtime: **Android 7.0 (API Level 24)**
 * **Android Studio:** Recommended for managing SDKs, virtual devices (AVD), and inspecting native code.
 * **Hardware:** Physical Android device with USB debugging enabled, or an Android Virtual Device (AVD).
@@ -337,7 +315,7 @@ cd AuraMusic
 
 ### 2. Install Dependencies
 
-Install the project dependencies. This automatically applies necessary native patches using `patch-package`:
+Install the project dependencies. This also installs the website's packages:
 
 ```bash
 npm install
@@ -383,7 +361,7 @@ adb shell am start -n com.anonymous.AuraMusic/.MainActivity
 
 ### Generating a Standalone Release APK
 
-To create an optimized, standalone unsigned Release APK:
+To create an optimized, standalone release APK:
 
 ```bash
 cd android
@@ -395,6 +373,8 @@ Once compilation finishes, the generated APK will be located at:
 ```text
 android/app/build/outputs/apk/release/app-release.apk
 ```
+
+The universal release includes armeabi-v7a, arm64-v8a and x86_64.
 
 *(Note: In the default project configuration, the release build uses the debug keystore for testing convenience. For distribution, configure a production keystore in `android/app/build.gradle`.)*
 
@@ -424,25 +404,30 @@ AuraMusic/
 │   ├── artist/                # Dynamic artist view routes
 │   ├── playlist/              # Dynamic playlist view routes
 │   ├── downloads.tsx          # Offline library and transfer summary
-│   └── download-queue.tsx     # Detailed, virtualized transfer queue
+│   ├── download-queue.tsx     # Detailed, virtualized transfer queue
+│   ├── onboarding.tsx         # Animated first-run setup
+│   └── music_taste.tsx        # Change or reset music taste
 ├── assets/                    # Icons, splash screens, and static images
-├── patches/                   # Dependency patches managed by patch-package
 ├── plugins/                   # Custom Expo Config Plugins (withAuraNative)
 ├── src/                       # Application TypeScript source
 │   ├── components/            # Shared UI and root-level PlayerOverlay
 │   ├── design/                # Design tokens (blur, spacing, typography, colors)
 │   ├── features/              # Modular domain features
-│   │   ├── audio/             # Native audio session & equalizer helpers
+│   │   ├── analytics/         # Listening history and what it says about taste
+│   │   ├── connected-libraries/ # YouTube Music and Spotify
+│   │   ├── download/          # Download store and queue manager
+│   │   ├── likes/             # Liked songs
 │   │   ├── lyrics/            # Synced lyrics sheet & state
 │   │   ├── player/            # Player stores, controllers, and queue logic
 │   │   ├── playlist/          # Playlist stores and management
-│   │   ├── recommendations/   # Taste cluster & discovery models
+│   │   ├── recommendations/   # Taste model, mixes and Home shelves
 │   │   ├── search/            # Search normalization, ranker, deduplicator
-│   │   └── settings/          # User preferences and storage stats
+│   │   ├── settings/          # User preferences and storage stats
+│   │   └── taste-profile/     # Choices made during setup
 │   ├── hooks/                 # Custom React hooks
 │   ├── services/              # Native bridge bindings (native-core.ts)
-│   ├── styles/                # Global style sheets
 │   └── types/                 # TypeScript interfaces and contracts
+├── tests/                     # Node tests (npm test)
 ├── app.json                   # Expo application configuration
 └── package.json               # Node.js project manifest & dependencies
 ```
@@ -465,16 +450,18 @@ Contributions to AuraMusic are welcome. To maintain architectural stability and 
    git checkout -b feat/your-feature-name
    ```
 4. **Implement and Test:** Test your changes on a physical Android device or emulator.
-5. **Verify Types and Lints:**
+5. **Check Types, Tests and Lint:**
    ```bash
-   npm run lint
+   npm run typecheck
+   npm test
+   npm run lint:app
    ```
 6. **Commit:** Write clear, concise commit messages following standard conventional commit guidelines.
 7. **Push & Open Pull Request:** Push to your fork and submit a Pull Request describing your changes and verification steps.
 
 ### Engineering Expectations
 * **Respect Architectural Boundaries:** Do not embed streaming resolution or playback logic directly into React components. Keep playback inside Kotlin and state inside domain-specific Zustand stores.
-* **Preserve Design Identity:** Maintain the Liquid Glass design language (prescribed blur radii, smooth springs, adaptive colors, and padding tokens). Avoid utilitarian or flat card replacements.
+* **Preserve Design Identity:** Maintain the Liquid Glass design language (shared components in `src/components/ui`, tokens in `src/design`, glass only on floating parts, purple only with a purpose).
 * **No Secret Commits:** Never commit API keys, personal credentials, or local environment configurations.
 * **Validate Native Changes:** If modifying files in `android/`, verify that both debug and release builds compile without errors.
 
@@ -485,7 +472,7 @@ Contributions to AuraMusic are welcome. To maintain architectural stability and 
 If you encounter bugs, unexpected crashes, or playback errors, please open an issue on the [GitHub Issues](https://github.com/helloabhishek2004/AuraMusic/issues) page.
 
 Please include the following details in your report:
-* **AuraMusic Version:** (e.g., `v5.0.0`)
+* **AuraMusic Version:** (e.g., `v5.0.1`)
 * **Device Model:** (e.g., `Google Pixel 7`, `Samsung Galaxy S22`, `Vivo I2202`)
 * **Android OS Version:** (e.g., `Android 14 / API 34`)
 * **Steps to Reproduce:** Clear, sequential steps leading to the issue.
@@ -524,6 +511,16 @@ Please include the following details in your report:
 - [x] **Phase 4.** Show music-only YouTube likes in Library and Connected Apps. Verified a live refresh and automatic local backup on the iQOO Neo6.
 
 See the [Current release notes](RELEASE_NOTES.md) for installation and migration from older APKs. [GitHub Releases](https://github.com/helloabhishek2004/AuraMusic/releases) lists published downloads.
+
+### AuraMusic 5.0.1
+
+- [x] One calm iOS-style design across every screen, with real Liquid Glass bars and sheets.
+- [x] Home mixes and autoplay built from what you play, finish, like and skip.
+- [x] A queue that keeps every song when shuffled and puts your picks before autoplay's.
+- [x] Safer backups with an older copy, and restores that add to the library.
+- [x] Animated onboarding and tablet layouts.
+
+See the [AuraMusic 5 release notes](RELEASE_NOTES.md).
 
 ### Planned (Near-Term)
 - [ ] Enhanced local library tag editing and embedded ID3 artwork extraction.

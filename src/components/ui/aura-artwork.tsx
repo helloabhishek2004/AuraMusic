@@ -1,6 +1,7 @@
 import React, { memo, useMemo, useState, useEffect } from 'react';
-import { StyleSheet, View, Text, StyleProp, ViewStyle, ImageStyle } from 'react-native';
+import { PixelRatio, StyleSheet, View } from 'react-native';
 import { Image, ImageProps } from 'expo-image';
+import { sharpArtwork } from './artwork-size';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { 
@@ -9,7 +10,7 @@ import {
   getDeterministicGradient, 
   getInitials 
 } from '@/src/features/player/utils/artwork-resolver';
-import { palette, radius } from '@/src/design/tokens';
+import { radius } from '@/src/design/tokens';
 
 export type AuraArtworkProps = Omit<ImageProps, 'source'> & {
   source?: string | { uri: string } | null;
@@ -18,6 +19,8 @@ export type AuraArtworkProps = Omit<ImageProps, 'source'> & {
   entityType?: 'song' | 'artist' | 'album' | 'playlist';
   fallbackIcon?: keyof typeof Ionicons.prototype.props.name;
   hideFallbackGlyph?: boolean;
+  /** How wide it is drawn, for covers sized by their parent */
+  displayWidth?: number;
   borderRadius?: number;
 };
 
@@ -28,6 +31,7 @@ const AuraArtworkComponent = ({
   entityType = 'song',
   fallbackIcon,
   hideFallbackGlyph = false,
+  displayWidth,
   borderRadius = radius.md,
   style,
   contentFit = 'cover',
@@ -37,10 +41,12 @@ const AuraArtworkComponent = ({
 }: AuraArtworkProps) => {
   const initialUri = typeof source === 'string' ? source : source?.uri;
   const [imageFailed, setImageFailed] = useState(false);
+  const [sharpFailed, setSharpFailed] = useState(false);
 
   // [ARTWORK TRACE] Reset failure state if source changes
   useEffect(() => {
     setImageFailed(false);
+    setSharpFailed(false);
   }, [initialUri]);
 
   const uri = imageFailed ? null : initialUri;
@@ -75,6 +81,12 @@ const AuraArtworkComponent = ({
     style as any,
   ], [borderRadius, style]);
 
+  // Covers that fill their parent don't carry a width in their style
+  const drawnWidth = displayWidth ?? StyleSheet.flatten(style as any)?.width;
+  const sharpUri = uri && !sharpFailed
+    ? sharpArtwork(uri, typeof drawnWidth === 'number' ? PixelRatio.getPixelSizeForLayoutSize(drawnWidth) : 544)
+    : uri;
+
   // ── CASE 1: Valid Remote / Local Artwork ──────────────────────────────────
   if (uri && !isGeneratedArtwork(uri)) {
     const validPlaceholder =
@@ -87,7 +99,7 @@ const AuraArtworkComponent = ({
     return (
       <Image
         {...props}
-        source={{ uri }}
+        source={{ uri: sharpUri ?? uri }}
         placeholder={validPlaceholder}
         placeholderContentFit={contentFit}
         style={containerStyle}
@@ -98,7 +110,8 @@ const AuraArtworkComponent = ({
           if (__DEV__) {
             console.log(`[ARTWORK TRACE ERROR] Image load failed for: ${uri}`);
           }
-          setImageFailed(true);
+          if (sharpUri !== uri) setSharpFailed(true);
+          else setImageFailed(true);
         }}
       />
     );

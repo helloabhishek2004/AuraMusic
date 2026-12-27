@@ -1,7 +1,9 @@
 import { Platform } from "react-native";
-import { PlayerTrack } from "../types/player";
+import { PlayerTrack, RepeatMode } from "../types/player";
 import { AuraPlayer, isNativeCoreAvailable } from "../../../services/native-core";
 import { extractRawArtworkUrl } from "../utils/track-identity";
+import { pendingSession } from "./pending-session";
+import { playbackProgress } from "./playback-progress";
 
 /**
  * PlaybackService - Decoupled wrapper for the Native AuraPlayer.
@@ -31,6 +33,8 @@ export class PlaybackService {
    * Hands off videoId to the native AuraPlayer for internal resolution and playback.
    */
   static async loadTrack(track: PlayerTrack, queue: PlayerTrack[] = [], startIndex: number = -1): Promise<void> {
+    // Any explicit load replaces a queue restored from the last launch.
+    pendingSession.clear();
     if (Platform.OS === "web") return;
 
     if (!isNativeCoreAvailable() || !AuraPlayer) {
@@ -75,15 +79,40 @@ export class PlaybackService {
     }
   }
 
+  /** Loads a restored queue into native. Does nothing when no track is at that index. */
+  private static async startPending(index: number, positionMs: number): Promise<void> {
+    const session = pendingSession.get();
+    const track = session?.queue[index];
+    if (!session || !track) return;
+    const { queue } = session;
+    const load = this.loadTrack(track, queue, index);
+    pendingSession.resumeAt(track.id, positionMs);
+    await load;
+  }
+
   static async play(): Promise<void> {
+    const pending = pendingSession.get();
+    if (pending) return this.startPending(pending.index, pending.positionMs);
     if (AuraPlayer) AuraPlayer.resume();
   }
 
   static async skipToNext(): Promise<void> {
+    const pending = pendingSession.get();
+    if (pending) {
+      const next = pending.index + 1;
+      return this.startPending(pending.repeatMode === "queue" ? next % pending.queue.length : next, 0);
+    }
     if (AuraPlayer) AuraPlayer.skipNext();
   }
 
   static async skipToPrevious(): Promise<void> {
+    const pending = pendingSession.get();
+    if (pending) {
+      // Matches AuraPlayer.skipPrevious: restart the track when it is more than 3 seconds in.
+      if (pending.positionMs > 3000) return this.startPending(pending.index, 0);
+      const last = pending.repeatMode === "queue" ? pending.queue.length - 1 : 0;
+      return this.startPending(pending.index > 0 ? pending.index - 1 : last, 0);
+    }
     if (AuraPlayer) AuraPlayer.skipPrevious();
   }
 
@@ -92,6 +121,12 @@ export class PlaybackService {
   }
 
   static async seek(positionMs: number): Promise<void> {
+    const pending = pendingSession.get();
+    if (pending) {
+      pending.positionMs = Math.max(0, positionMs);
+      playbackProgress.positionMs.value = pending.positionMs;
+      return;
+    }
     if (AuraPlayer) AuraPlayer.seekTo(positionMs);
   }
 
@@ -116,10 +151,13 @@ export class PlaybackService {
   }
 
   static async reset(): Promise<void> {
+    pendingSession.clear();
     if (AuraPlayer) AuraPlayer.stop();
   }
 
   static async setRepeatMode(mode: string): Promise<void> {
+    const pending = pendingSession.get();
+    if (pending) pending.repeatMode = mode as RepeatMode;
     if (AuraPlayer) AuraPlayer.setRepeatMode(mode);
   }
 
@@ -128,6 +166,11 @@ export class PlaybackService {
   }
 
   static async syncQueue(queue: PlayerTrack[], activeIndex: number = -1) {
+    const pending = pendingSession.get();
+    if (pending) {
+      pending.queue = queue;
+      if (activeIndex >= 0) pending.index = activeIndex;
+    }
     if (AuraPlayer && queue.length > 0) {
       AuraPlayer.setQueue(queue.map(t => t.id));
       if (typeof AuraPlayer.saveTracksMetadata === 'function') {
@@ -147,6 +190,8 @@ export class PlaybackService {
   }
 
   static async appendQueue(tracks: PlayerTrack[]) {
+    const pending = pendingSession.get();
+    if (pending) pending.queue = [...pending.queue, ...tracks];
     if (!AuraPlayer || tracks.length === 0) return;
     if (typeof AuraPlayer.appendQueue === 'function') {
       AuraPlayer.appendQueue(tracks.map(t => t.id));

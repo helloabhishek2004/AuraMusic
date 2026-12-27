@@ -1,4 +1,3 @@
-import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import * as logger from '@/src/utils/logger';
@@ -8,7 +7,7 @@ import { usePlaylistStore } from '../features/playlist/store/playlist.store';
 import { useDeviceStateStore } from '../features/device/store/device-state.store';
 import { StorageService } from '../features/download/services/storage.service';
 import { LocalMusicService } from './local-music.service';
-import { LocalTrack, DuplicateGroup, LibraryHealthReport, PendingDeletion, ScanMode, ScanStage } from '../features/library-health/types/library-health';
+import { LocalTrack, DuplicateGroup, LibraryHealthReport, PendingDeletion, ScanMode } from '../features/library-health/types/library-health';
 import { MusicTrack } from '../types/music';
 
 // Debounce timer holders

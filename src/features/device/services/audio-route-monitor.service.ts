@@ -1,6 +1,5 @@
 import { Platform } from 'react-native';
 import { useDeviceStateStore, AudioRoute } from '../store/device-state.store';
-import { PlaybackService } from '../../player/services/playback.service';
 
 /**
  * AudioRouteMonitorService - Diagnostics for hardware playback routing.

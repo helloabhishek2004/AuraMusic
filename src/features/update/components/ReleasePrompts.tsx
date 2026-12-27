@@ -2,10 +2,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { usePathname, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { LiquidSheet, SheetButton, SheetText } from '@/src/components/ui/glass';
 import { useUpdateStore } from '../store/update.store';
 
 const repository = 'https://github.com/helloabhishek2004/AuraMusic';
@@ -73,45 +74,29 @@ export function ReleasePrompts() {
           </Pressable>
         </Animated.View>
       )}
-      <Modal visible={showRelease} transparent animationType="none" onRequestClose={dismissRelease}>
-        <View style={styles.scrim}>
-          <Animated.View accessibilityViewIsModal entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)} style={styles.dialog}>
-            <Text accessibilityRole="header" style={styles.title}>AuraMusic {release?.version}</Text>
-            <Text style={styles.text}>A new version is available.</Text>
-            <ScrollView style={styles.notes} contentContainerStyle={styles.noteSpacing}>
-              {highlights.slice(0, 6).map((item, index) => <Text key={index} style={styles.text}>• {item}</Text>)}
-            </ScrollView>
-            <View style={styles.actions}>
-              <Pressable accessibilityRole="button" style={styles.tap} onPress={dismissRelease}>
-                <Text style={styles.text}>Cancel</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" style={[styles.tap, styles.primary]} onPress={() => {
-                dismissRelease();
-                router.push('/software_update');
-                void useUpdateStore.getState().startDownload();
-              }}>
-                <Text style={styles.primaryText}>Update</Text>
-              </Pressable>
-            </View>
-          </Animated.View>
+      <LiquidSheet visible={showRelease} onClose={dismissRelease} title={`AuraMusic ${release?.version ?? ''}`} subtitle="A new version is available.">
+        {highlights.length > 0 && <SheetText>{highlights.slice(0, 6).map((item) => `• ${item}`).join('\n')}</SheetText>}
+        <View style={styles.actions}>
+          <SheetButton style={styles.button} kind="primary" label="Update now" onPress={() => {
+            dismissRelease();
+            router.push('/software_update');
+            void useUpdateStore.getState().startDownload();
+          }} />
+          <Pressable accessibilityRole="button" style={styles.skip} onPress={dismissRelease}><Text style={styles.secondary}>Maybe later</Text></Pressable>
         </View>
-      </Modal>
+      </LiquidSheet>
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  scrim: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: 'rgba(9,8,12,0.7)' },
-  dialog: { width: '100%', maxWidth: 420, backgroundColor: '#24202B', borderColor: '#413949', borderWidth: 1, borderRadius: 24, padding: 22, gap: 10 },
-  title: { color: '#F4F0F6', fontSize: 25, fontWeight: '700', letterSpacing: -0.6 },
   text: { color: '#E4DCE8', fontSize: 15, lineHeight: 21 },
-  notes: { maxHeight: 250 },
-  noteSpacing: { gap: 8, paddingVertical: 6 },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 12, marginTop: 8 },
+  actions: { gap: 4, marginTop: 6 },
+  button: { width: '100%' },
+  skip: { minHeight: 48, justifyContent: 'center', alignItems: 'center' },
+  secondary: { color: '#C2B7CC', fontSize: 14 },
   tap: { minHeight: 46, minWidth: 48, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
   action: { color: '#DECCE9', fontWeight: '700' },
-  primary: { backgroundColor: '#C9B7D8', paddingHorizontal: 20, borderRadius: 12 },
-  primaryText: { color: '#231C2B', fontWeight: '700' },
   snackbar: { position: 'absolute', left: 16, right: 16, zIndex: 200, elevation: 10, flexDirection: 'row', alignItems: 'center', backgroundColor: '#24202B', borderColor: '#413949', borderWidth: 1, borderRadius: 16, paddingLeft: 14 },
   snackText: { flex: 1 },
 });

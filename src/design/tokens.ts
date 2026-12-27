@@ -13,21 +13,10 @@ export const palette = {
   primary: '#bf5af2',
   primaryMid: '#9b38da',
   primaryDeep: '#6f2bbe',
-  cyan: '#46f5e0',
   blue: '#2f8cff',
   coral: '#ff7a8a',
   amber: '#ffd166',
   success: '#47e39a',
-};
-
-export const spacing = {
-  xxs: 3,
-  xs: 6,
-  sm: 10,
-  md: 14,
-  lg: 20,
-  xl: 28,
-  xxl: 40,
 };
 
 export const radius = {
@@ -36,39 +25,6 @@ export const radius = {
   lg: 22,
   xl: 28,
   pill: 999,
-};
-
-export const typography = {
-  display: {
-    fontFamily: 'Manrope_700Bold',
-    fontSize: 42,
-    lineHeight: 48,
-    color: palette.ink,
-  },
-  title: {
-    fontFamily: 'Manrope_700Bold',
-    fontSize: 24,
-    lineHeight: 30,
-    color: palette.ink,
-  },
-  headline: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 17,
-    lineHeight: 22,
-    color: palette.ink,
-  },
-  body: {
-    fontFamily: 'Inter_400Regular',
-    fontSize: 14,
-    lineHeight: 20,
-    color: palette.inkMuted,
-  },
-  caption: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 12,
-    lineHeight: 16,
-    color: palette.inkDim,
-  },
 };
 
 export const motion = {
@@ -84,6 +40,21 @@ export const motion = {
     sheet: { tension: 58, friction: 12 },
     soft: { tension: 68, friction: 11 },
   },
+};
+
+/** Floating glass, by thickness. `solid` replaces blur where the device can't do it. */
+export const glassMaterial = {
+  thin: { blur: 44, tint: 'rgba(18, 15, 27, 0.34)', solid: 'rgba(20, 17, 29, 0.94)' },
+  thick: { blur: 72, tint: 'rgba(20, 17, 29, 0.46)', solid: 'rgba(24, 21, 33, 0.98)' },
+};
+
+export const sheet = {
+  radius: 34,
+  innerRadius: 22,
+  margin: 8,
+  padding: 16,
+  rowHeight: 52,
+  maxWidth: 560,
 };
 
 export const glass = {

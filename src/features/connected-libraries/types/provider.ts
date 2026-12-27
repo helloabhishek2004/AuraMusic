@@ -49,6 +49,8 @@ export interface ConnectedPlaylist {
   tracks?: ExternalTrack[];
   kind?: 'playlist' | 'likes';
   unavailableCount?: number;
+  /** Liked videos left out because they are not music. */
+  otherVideoCount?: number;
   sourceLabel?: string;
   sortOrder?: 'latest_first';
 }
@@ -70,13 +72,6 @@ export const YOUTUBE_API_DATA_MAX_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30
 export function isYouTubeDataExpired(cached: CachedConnectedPlaylist | null): boolean {
   if (!cached || cached.providerId !== 'ytmusic') return false;
   const timestamp = cached.lastHydratedAt || cached.fetchedAt || 0;
-  if (!timestamp) return true;
-  return Date.now() - timestamp >= YOUTUBE_API_DATA_MAX_CACHE_TTL_MS;
-}
-
-export function isYouTubePlaylistExpired(playlist: ConnectedPlaylist | null): boolean {
-  if (!playlist || playlist.providerId !== 'ytmusic') return false;
-  const timestamp = playlist.lastSyncedAt || 0;
   if (!timestamp) return true;
   return Date.now() - timestamp >= YOUTUBE_API_DATA_MAX_CACHE_TTL_MS;
 }

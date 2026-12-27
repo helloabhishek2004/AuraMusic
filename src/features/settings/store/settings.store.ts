@@ -53,10 +53,6 @@ const _settingsHydrationPromise = new Promise<void>((resolve) => {
   _resolveSettingsHydrated = resolve;
 });
 
-export function isSettingsHydrated(): boolean {
-  return _settingsHydrated;
-}
-
 export function ensureSettingsHydrated(): Promise<void> {
   if (_settingsHydrated) return Promise.resolve();
   return _settingsHydrationPromise;

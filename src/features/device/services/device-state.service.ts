@@ -1,6 +1,5 @@
 import NetInfo from '@react-native-community/netinfo';
-import * as Network from 'expo-network';
-import { useDeviceStateStore, ConnectionType, AudioRoute } from '../store/device-state.store';
+import { useDeviceStateStore, ConnectionType } from '../store/device-state.store';
 import { Platform } from 'react-native';
 
 class DeviceStateService {

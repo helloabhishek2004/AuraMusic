@@ -1,9 +1,9 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { persist } from 'zustand/middleware';
+import { createCoalescedStorage } from '../../../utils/coalesced-storage';
 import { PlayerTrack } from '../../player/types/player';
 import { catalogTracks, catalogAlbums, catalogArtists } from '../../../data/music-catalog';
-import { extractRawArtworkUrl, getArtworkUrl } from '../../player/utils/track-identity';
+import { extractRawArtworkUrl } from '../../player/utils/track-identity';
 
 export function splitArtistNames(artistStr: string): string[] {
   if (!artistStr) return [];
@@ -144,7 +144,8 @@ export interface AnalyticsActions {
   rebuildTasteProfile: (force?: boolean) => void;
   rebuildComputedCollections: () => void;
   resetAnalytics: () => void;
-  initialize: () => Promise<void>;
+  /** Loads listening history from the phone's database. `force` loads it again after a restore. */
+  initialize: (options?: { force?: boolean }) => Promise<void>;
   setCurrentSession: (session: { trackId: string; startedAt: number; startPosition: number } | null) => void;
   setHydrated: (hydrated: boolean) => void;
 
@@ -156,13 +157,36 @@ export interface AnalyticsActions {
   incrementNewSongsCompleted: () => void;
 
   // Feedback Actions
-  trackLiked: (trackId: string) => void;
-  trackAddedToPlaylist: (trackId: string) => void;
-  trackRepeated: (trackId: string) => void;
-  trackShared: (trackId: string) => void;
+  trackLiked: (trackId: string, track?: Partial<PlayerTrack>) => void;
+  trackUnliked: (trackId: string, track?: Partial<PlayerTrack>) => void;
+  trackAddedToPlaylist: (trackId: string, track?: Partial<PlayerTrack>) => void;
+  trackRepeated: (trackId: string, track?: Partial<PlayerTrack>) => void;
+  trackShared: (trackId: string, track?: Partial<PlayerTrack>) => void;
 }
 
 let isAnalyticsInitializing = false;
+/** While saved history is loading, lists built from it wait until it is all there. */
+let isLoadingHistory = false;
+
+type Feedback = Partial<Pick<AffinityMetric, 'likedCount' | 'playlistAddCount' | 'repeatCount' | 'shareCount'>>;
+
+/** Counts a like, playlist add, repeat or share towards the song, its artists and its album. */
+function noteFeedback(trackId: string, feedback: Feedback, given?: Partial<PlayerTrack>) {
+  const analytics = useAnalyticsStore.getState();
+  let track = given?.title ? given : analytics.history.find((entry) => entry.id === trackId);
+  if (!track) {
+    try {
+      const { queue, currentTrack } = require('../../player/store/player.store').usePlayerStore.getState();
+      track = [...queue, currentTrack].find((item: any) => item?.id === trackId);
+    } catch {
+      // The player may not be loaded yet.
+    }
+  }
+  if (!track) return;
+  analytics.incrementTrackAffinity(trackId, feedback);
+  if (track.artist) analytics.incrementArtistAffinity(track.artist, { ...feedback, trackId });
+  if (track.album) analytics.incrementAlbumAffinity(track.album, feedback);
+}
 
 export const useAnalyticsStore = create<AnalyticsState & AnalyticsActions>()(
   persist(
@@ -422,13 +446,15 @@ export const useAnalyticsStore = create<AnalyticsState & AnalyticsActions>()(
             const totalListenMs = existing.totalListenMs + (partial.totalListenMs || 0);
             const skip15sCount = (existing.skip15sCount || 0) + (partial.skipWithin15s ? 1 : 0);
             const abandonedCount = (existing.abandonedCount || 0) + (partial.abandoned ? 1 : 0);
-            const likedCount = (existing.likedCount || 0) + (partial.likedCount || 0);
+            const likedCount = Math.max(0, (existing.likedCount || 0) + (partial.likedCount || 0));
             const playlistAddCount = (existing.playlistAddCount || 0) + (partial.playlistAddCount || 0);
             const repeatCount = (existing.repeatCount || 0) + (partial.repeatCount || 0);
             const shareCount = (existing.shareCount || 0) + (partial.shareCount || 0);
 
             const firstPlayedAt = existing.firstPlayedAt || Date.now();
-            const lastPlayedAt = partial.playCount ? Date.now() : (existing.lastPlayedAt || Date.now());
+            const lastPlayedAt = partial.playCount
+              ? Math.max(partial.lastPlayedAt ?? Date.now(), existing.playCount ? existing.lastPlayedAt || 0 : 0)
+              : (existing.lastPlayedAt || Date.now());
 
             // Compute consecutive skips for same artist - only look at recent history for performance
             let consecutiveSkips = 0;
@@ -501,7 +527,7 @@ export const useAnalyticsStore = create<AnalyticsState & AnalyticsActions>()(
           const skipCount = existing.skipCount + (partial.skipCount || 0);
           const totalListenMs = existing.totalListenMs + (partial.totalListenMs || 0);
           const skip15sCount = (existing.skip15sCount || 0) + (partial.skip15sCount || (partial.skipWithin15s ? 1 : 0));
-          const likedCount = (existing.likedCount || 0) + (partial.likedCount || 0);
+          const likedCount = Math.max(0, (existing.likedCount || 0) + (partial.likedCount || 0));
           const playlistAddCount = (existing.playlistAddCount || 0) + (partial.playlistAddCount || 0);
           const repeatCount = (existing.repeatCount || 0) + (partial.repeatCount || 0);
           const shareCount = (existing.shareCount || 0) + (partial.shareCount || 0);
@@ -555,7 +581,7 @@ export const useAnalyticsStore = create<AnalyticsState & AnalyticsActions>()(
           const skipCount = existing.skipCount + (partial.skipCount || 0);
           const totalListenMs = existing.totalListenMs + (partial.totalListenMs || 0);
           const skip15sCount = (existing.skip15sCount || 0) + (partial.skip15sCount || (partial.skipWithin15s ? 1 : 0));
-          const likedCount = (existing.likedCount || 0) + (partial.likedCount || 0);
+          const likedCount = Math.max(0, (existing.likedCount || 0) + (partial.likedCount || 0));
           const playlistAddCount = (existing.playlistAddCount || 0) + (partial.playlistAddCount || 0);
           const repeatCount = (existing.repeatCount || 0) + (partial.repeatCount || 0);
           const shareCount = (existing.shareCount || 0) + (partial.shareCount || 0);
@@ -563,7 +589,9 @@ export const useAnalyticsStore = create<AnalyticsState & AnalyticsActions>()(
 
           const now = Date.now();
           const firstPlayedAt = existing.firstPlayedAt || now;
-          const lastPlayedAt = partial.playCount ? now : (existing.lastPlayedAt || now);
+          const lastPlayedAt = partial.playCount
+            ? Math.max(partial.lastPlayedAt ?? now, existing.playCount ? existing.lastPlayedAt || 0 : 0)
+            : (existing.lastPlayedAt || now);
           
           const hour = new Date(now).getHours();
           const day = new Date(now).getDay();
@@ -717,6 +745,7 @@ export const useAnalyticsStore = create<AnalyticsState & AnalyticsActions>()(
       },
 
       rebuildComputedCollections: () => {
+        if (isLoadingHistory) return;
         const state = get();
         
         // 1. Continue Listening
@@ -958,8 +987,8 @@ export const useAnalyticsStore = create<AnalyticsState & AnalyticsActions>()(
       setCurrentSession: (currentSession) => {
         set({ currentSession });
       },
-      initialize: async () => {
-        if (get().isHydrated || isAnalyticsInitializing) return;
+      initialize: async ({ force = false } = {}) => {
+        if ((get().isHydrated && !force) || isAnalyticsInitializing) return;
         isAnalyticsInitializing = true;
         try {
           const { isNativeCoreAvailable, AuraHistory } = require('../../../services/native-core');
@@ -971,7 +1000,10 @@ export const useAnalyticsStore = create<AnalyticsState & AnalyticsActions>()(
                 currentHistory.map((h) => `${h.id}_${Math.floor((h.playedAt || 0) / 1000)}`)
               );
 
-              let hasNewEntries = false;
+              let added = 0;
+              let completedCount = 0;
+              let skippedCount = 0;
+              isLoadingHistory = true;
               const mergedHistory = [...currentHistory];
 
               for (const entry of rawRoomHistory) {
@@ -979,15 +1011,23 @@ export const useAnalyticsStore = create<AnalyticsState & AnalyticsActions>()(
                 const timestamp = entry.timestamp || Date.now();
                 const key = `${entry.trackId}_${Math.floor(timestamp / 1000)}`;
 
-                if (!existingKeys.has(key)) {
+                // JS and Room log the same listen milliseconds apart, which can straddle a second.
+                const second = Math.floor(timestamp / 1000);
+                const isKnown = [second - 1, second, second + 1]
+                  .some((value) => existingKeys.has(`${entry.trackId}_${value}`));
+
+                if (!isKnown) {
                   existingKeys.add(key);
-                  hasNewEntries = true;
+                  added += 1;
+                  if (added % 40 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
 
                   const durationSec = entry.duration || 0;
                   const durationMs = durationSec > 0 ? durationSec * 1000 : (entry.listenDuration || 240000);
                   const positionMs = entry.listenDuration || 0;
                   const completed = !!entry.completed;
                   const skipped = !!entry.skipped;
+                  if (completed) completedCount += 1;
+                  if (skipped) skippedCount += 1;
                   const completionRatio = durationMs > 0 ? Math.min(1, positionMs / durationMs) : (completed ? 1 : 0);
 
                   mergedHistory.push({
@@ -1047,10 +1087,15 @@ export const useAnalyticsStore = create<AnalyticsState & AnalyticsActions>()(
                 }
               }
 
-              if (hasNewEntries) {
+              if (added) {
                 mergedHistory.sort((a, b) => b.playedAt - a.playedAt);
-                const trimmedHistory = mergedHistory.slice(0, 500);
-                set({ history: trimmedHistory, totalHistoryCount: trimmedHistory.length });
+                set((state) => ({
+                  // Songs played while this was loading are newer than all of it.
+                  history: [...state.history.filter((h) => !currentHistory.includes(h)), ...mergedHistory].slice(0, 1000),
+                  totalHistoryCount: (state.totalHistoryCount || 0) + added,
+                  totalCompletedCount: (state.totalCompletedCount || 0) + completedCount,
+                  totalSkippedCount: (state.totalSkippedCount || 0) + skippedCount,
+                }));
               }
             }
           }
@@ -1058,6 +1103,7 @@ export const useAnalyticsStore = create<AnalyticsState & AnalyticsActions>()(
           console.warn('[AnalyticsStore] Failed to synchronize history from native Room DB:', e);
         } finally {
           isAnalyticsInitializing = false;
+          isLoadingHistory = false;
         }
 
         // Deferred heavy re-computations
@@ -1082,101 +1128,15 @@ export const useAnalyticsStore = create<AnalyticsState & AnalyticsActions>()(
       incrementNewSongsCompleted: () => {
         set((state) => ({ newSongsCompletedCount: (state.newSongsCompletedCount || 0) + 1 }));
       },
-      trackLiked: (trackId: string) => {
-        const state = get();
-        let track = state.history.find(h => h.id === trackId)?.trackSnapshot;
-        if (!track) {
-          try {
-            const playerStore = require('../../player/store/player.store').usePlayerStore.getState();
-            track = playerStore.queue.find((t: any) => t.id === trackId) || playerStore.currentTrack;
-          } catch (e) {}
-        }
-        if (!track) {
-          track = catalogTracks.find(t => t.id === trackId) as any;
-        }
-        if (!track) return;
-        
-        get().incrementTrackAffinity(trackId, { likedCount: 1 });
-        if (track.artist) {
-          get().incrementArtistAffinity(track.artist, { likedCount: 1, trackId: track.id });
-        }
-        if (track.album) {
-          get().incrementAlbumAffinity(track.album, { likedCount: 1 });
-        }
-      },
-
-      trackAddedToPlaylist: (trackId: string) => {
-        const state = get();
-        let track = state.history.find(h => h.id === trackId)?.trackSnapshot;
-        if (!track) {
-          try {
-            const playerStore = require('../../player/store/player.store').usePlayerStore.getState();
-            track = playerStore.queue.find((t: any) => t.id === trackId) || playerStore.currentTrack;
-          } catch (e) {}
-        }
-        if (!track) {
-          track = catalogTracks.find(t => t.id === trackId) as any;
-        }
-        if (!track) return;
-        
-        get().incrementTrackAffinity(trackId, { playlistAddCount: 1 });
-        if (track.artist) {
-          get().incrementArtistAffinity(track.artist, { playlistAddCount: 1, trackId: track.id });
-        }
-        if (track.album) {
-          get().incrementAlbumAffinity(track.album, { playlistAddCount: 1 });
-        }
-      },
-
-      trackRepeated: (trackId: string) => {
-        const state = get();
-        let track = state.history.find(h => h.id === trackId)?.trackSnapshot;
-        if (!track) {
-          try {
-            const playerStore = require('../../player/store/player.store').usePlayerStore.getState();
-            track = playerStore.queue.find((t: any) => t.id === trackId) || playerStore.currentTrack;
-          } catch (e) {}
-        }
-        if (!track) {
-          track = catalogTracks.find(t => t.id === trackId) as any;
-        }
-        if (!track) return;
-        
-        get().incrementTrackAffinity(trackId, { repeatCount: 1 });
-        if (track.artist) {
-          get().incrementArtistAffinity(track.artist, { repeatCount: 1, trackId: track.id });
-        }
-        if (track.album) {
-          get().incrementAlbumAffinity(track.album, { repeatCount: 1 });
-        }
-      },
-
-      trackShared: (trackId: string) => {
-        const state = get();
-        let track = state.history.find(h => h.id === trackId)?.trackSnapshot;
-        if (!track) {
-          try {
-            const playerStore = require('../../player/store/player.store').usePlayerStore.getState();
-            track = playerStore.queue.find((t: any) => t.id === trackId) || playerStore.currentTrack;
-          } catch (e) {}
-        }
-        if (!track) {
-          track = catalogTracks.find(t => t.id === trackId) as any;
-        }
-        if (!track) return;
-        
-        get().incrementTrackAffinity(trackId, { shareCount: 1 });
-        if (track.artist) {
-          get().incrementArtistAffinity(track.artist, { shareCount: 1, trackId: track.id });
-        }
-        if (track.album) {
-          get().incrementAlbumAffinity(track.album, { shareCount: 1 });
-        }
-      },
+      trackLiked: (trackId, track) => noteFeedback(trackId, { likedCount: 1 }, track),
+      trackUnliked: (trackId, track) => noteFeedback(trackId, { likedCount: -1 }, track),
+      trackAddedToPlaylist: (trackId, track) => noteFeedback(trackId, { playlistAddCount: 1 }, track),
+      trackRepeated: (trackId, track) => noteFeedback(trackId, { repeatCount: 1 }, track),
+      trackShared: (trackId, track) => noteFeedback(trackId, { shareCount: 1 }, track),
     }),
     {
       name: 'aura-analytics',
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: createCoalescedStorage(),
       partialize: (state) => ({
         history: state.history,
         artistAffinities: state.artistAffinities,
@@ -1311,47 +1271,5 @@ export const useAnalyticsStore = create<AnalyticsState & AnalyticsActions>()(
   )
 );
 
-// Memo-ready sorted selectors (Now using stable state references)
-export const getRecentHistory = (state: AnalyticsState) => state.history;
-export const getContinueListeningCandidates = (state: AnalyticsState) => state.computed.continueListening;
-export const getRecentlyPlayedCandidates = (state: AnalyticsState) => state.computed.recentlyPlayed;
-export const getTopArtists = (state: AnalyticsState) => state.computed.topArtists;
-export const getTopAlbums = (state: AnalyticsState) => state.computed.topAlbums;
-export const getTopTracks = (state: AnalyticsState) => state.computed.topTracks;
-
-// Rolling Window selectors (Now using stable timestamps)
-export const getHistoryLast7Days = (state: AnalyticsState) => {
-  const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  return state.history.filter((h) => h.playedAt >= sevenDaysAgo);
-};
-
-export const getHistoryLast30Days = (state: AnalyticsState) => {
-  const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
-  return state.history.filter((h) => h.playedAt >= thirtyDaysAgo);
-};
-
-export const getHistoryLast90Days = (state: AnalyticsState) => {
-  const ninetyDaysAgo = Date.now() - 90 * 24 * 60 * 60 * 1000;
-  return state.history.filter((h) => h.playedAt >= ninetyDaysAgo);
-};
-
-// Computed Recommendation Metrics selectors
-export const getRecommendationClickRate = (state: AnalyticsState) => {
-  const shown = state.shownRecommendationsCount || 0;
-  const clicked = state.clickedRecommendationsCount || 0;
-  return clicked / Math.max(1, shown);
-};
-
-export const getRecommendationCompletionRate = (state: AnalyticsState) => {
-  const clicked = state.clickedRecommendationsCount || 0;
-  const completed = state.completedRecommendationsCount || 0;
-  return completed / Math.max(1, clicked);
-};
-
-export const getDiscoverySuccessRate = (state: AnalyticsState) => {
-  const recommended = state.newSongsRecommendedCount || 0;
-  const completed = state.newSongsCompletedCount || 0;
-  return completed / Math.max(1, recommended);
-};
 
 

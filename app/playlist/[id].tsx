@@ -1,489 +1,55 @@
-import { refreshLiveCollection } from "@/src/features/recommendations/services/live-collection.service";
-import { useNetworkStore } from "@/src/features/network/store/network.store";
-import { musicService as collectionMusicService } from "@/src/services/api/music";
-import { LiquidGlass } from "@/src/components/ui/liquid-glass";
-import { Ionicons } from "@expo/vector-icons";
-import { BlurView } from "expo-blur";
-import * as Haptics from "@/src/utils/haptics";
-import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { useShallow } from "zustand/react/shallow";
-import { MotionTiming, MotionSpring, MotionEasing } from "@/src/design/motion";
-import { ScrollPhysics } from "@/src/design/scroll-physics";
-import {
-  ActivityIndicator,
-  Alert,
-  Animated,
-  Dimensions,
-  Easing,
-  InteractionManager,
-  Modal,
-  Platform,
-  ScrollView,
-  StatusBar,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import DraggableFlatList, {
-  RenderItemParams,
-  ScaleDecorator,
-} from "react-native-draggable-flatlist";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { usePlaybackInsets } from "@/src/hooks/use-playback-insets";
-
-import AnimatedReanimated, {
-  useSharedValue,
-  useAnimatedStyle,
-  useAnimatedScrollHandler,
-  useAnimatedReaction,
-  runOnJS,
-  interpolate,
-  Extrapolation,
-  withTiming,
-  withSpring,
-  withRepeat,
-  withDelay,
-  Easing as EasingReanimated,
-  SharedValue,
-} from "react-native-reanimated";
-
-const AnimatedDraggableFlatList = AnimatedReanimated.createAnimatedComponent(
-  DraggableFlatList,
-) as unknown as typeof DraggableFlatList;
-
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, InteractionManager, ScrollView, StatusBar, StyleSheet, TextInput, View } from "react-native";
+import { useLocalSearchParams } from "expo-router";
 import { FlashList } from "@shopify/flash-list";
-const AnimatedFlashList = AnimatedReanimated.createAnimatedComponent(
-  FlashList,
-) as any;
-
-import { usePressScale } from "@/src/components/ui/press-scale";
+import DraggableFlatList, { RenderItemParams, ScaleDecorator } from "react-native-draggable-flatlist";
+import Animated, { useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useShallow } from "zustand/react/shallow";
+import { CollectionHeader, CollectionSkeleton, useCoverSize } from "@/src/components/ui/collection-header";
+import { EmptyState } from "@/src/components/ui/empty-state";
+import { LiquidSheet, SheetButton } from "@/src/components/ui/glass";
+import { IconButton } from "@/src/components/ui/icon-button";
+import { MediaRow } from "@/src/components/ui/media-row";
+import { PAGE_BAR_HEIGHT, PageBar } from "@/src/components/ui/page-bar";
+import { PageBackground } from "@/src/components/ui/page-background";
+import { SearchField } from "@/src/components/ui/search-field";
+import { LikeButton, SongRow } from "@/src/components/ui/song-row";
 import { useMusicControls } from "@/src/context/MusicContext";
+import { ScrollPhysics } from "@/src/design/scroll-physics";
+import { palette } from "@/src/design/tokens";
+import { ConnectedPlaylistView, useConnectedLibrariesStore } from "@/src/features/connected-libraries";
 import { useDownloadStore } from "@/src/features/download/store/download.store";
 import { useLikesStore } from "@/src/features/likes/store/likes.store";
 import { getLikedTracks } from "@/src/features/likes/utils/get-liked-tracks";
+import { useNetworkStore } from "@/src/features/network/store/network.store";
 import { PlaybackService } from "@/src/features/player/services/playback.service";
 import { usePlayerStore } from "@/src/features/player/store/player.store";
 import { PlayerTrack } from "@/src/features/player/types/player";
+import { resolveArtwork } from "@/src/features/player/utils/artwork-resolver";
 import PlaylistArtwork from "@/src/features/playlist/components/PlaylistArtwork";
 import { usePlaylistStore } from "@/src/features/playlist/store/playlist.store";
-import { useRecommendationsStore } from "@/src/features/recommendations/store/recommendations.store";
+import { filterCollectionTracks, refreshLiveCollection } from "@/src/features/recommendations/services/live-collection.service";
 import { hydrateRecommendationSeed } from "@/src/features/recommendations/services/recommendation-hydrator";
-import { openArtistByName } from "@/src/navigation/music-navigation";
-import { getTrackArtwork, getArtworkUrl, isDeviceLocalTrack } from "@/src/features/player/utils/track-identity";
-import { resolveArtwork } from "@/src/features/player/utils/artwork-resolver";
-import { AuraArtwork } from "@/src/components/ui/aura-artwork";
-import { ConnectedPlaylistView, useConnectedLibrariesStore } from "@/src/features/connected-libraries";
-import { useNetInfo } from "@react-native-community/netinfo";
-import { requestIdleTask } from "@/src/utils/idle-task";
-import { useReducedMotionPreference } from "@/src/hooks/use-accessibility-preferences";
+import { useRecommendationsStore } from "@/src/features/recommendations/store/recommendations.store";
+import { usePlaybackInsets } from "@/src/hooks/use-playback-insets";
+import { useScreenLayout } from "@/src/hooks/use-screen-layout";
+import { musicService as collectionMusicService } from "@/src/services/api/music";
+import * as Haptics from "@/src/utils/haptics";
+import { parseDuration } from "@/src/utils/time";
 
-const { width, height } = Dimensions.get("window");
+const PAD = 20;
 
-// ── Design Tokens ─────────────────────────────────────────────────────────────
-const COLORS = {
-  primary: "#C9B7D8",
-  primaryMid: "#897394",
-  primaryDeep: "#6C5879",
-  primaryContainer: "#514059",
-  surface: "rgba(18,18,22,0.72)",
-  surfaceMid: "rgba(28,28,36,0.68)",
-  onSurface: "#FFFFFF",
-  onSurfaceVariant: "rgba(170,170,185,0.65)",
-  borderGlass: "rgba(255,255,255,0.09)",
-  borderHighlight: "rgba(255,255,255,0.18)",
-  topEdgeLight: "rgba(255,255,255,0.13)",
-  accent: "#B8C7BE",
+const AnimatedDraggableFlatList = Animated.createAnimatedComponent(DraggableFlatList) as unknown as typeof DraggableFlatList;
+const AnimatedFlashList = Animated.createAnimatedComponent(FlashList) as any;
+
+const listLength = (tracks: PlayerTrack[]) => {
+  const minutes = Math.round(tracks.reduce((sum, track) => sum + parseDuration(track.duration), 0) / 60);
+  if (minutes < 1) return null;
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} hr ${minutes % 60} min`;
 };
 
-// ── iOS 26 Liquid Glass Tokens ────────────────────────────────────────────────
-const GLASS = {
-  // Frosted layer
-  frost: "rgba(255,255,255,0.07)",
-  frostMid: "rgba(255,255,255,0.11)",
-  frostStrong: "rgba(255,255,255,0.16)",
-  // Borders
-  borderSubtle: "rgba(255,255,255,0.10)",
-  borderMed: "rgba(255,255,255,0.18)",
-  borderBright: "rgba(255,255,255,0.26)",
-  // Specular highlights
-  specularTop: "rgba(255,255,255,0.28)",
-  specularLeft: "rgba(255,255,255,0.18)",
-  // Left-edge glow
-  leftGlow: "rgba(191,90,242,0.55)",
-  leftGlowDiffuse: "rgba(191,90,242,0.22)",
-  // Inner shadows / depth
-  innerShadow: "rgba(0,0,0,0.32)",
-  // Refraction tint
-  refractionTint: "rgba(191,90,242,0.06)",
-};
-
-const hexToRgba = (color: string, a: number) => {
-  if (!color) return `rgba(255,255,255,${a})`;
-  if (typeof color !== "string") return `rgba(255,255,255,${a})`;
-  if (color.startsWith("rgba")) return color.replace(/[\d\.]+\)$/g, `${a})`);
-  if (color.startsWith("rgb"))
-    return color.replace("rgb", "rgba").replace(")", `, ${a})`);
-  const hex = color.replace("#", "");
-  if (hex.length === 3) {
-    const r = parseInt(hex[0] + hex[0], 16);
-    const g = parseInt(hex[1] + hex[1], 16);
-    const b = parseInt(hex[2] + hex[2], 16);
-    return `rgba(${r},${g},${b},${a})`;
-  }
-  if (hex.length >= 6) {
-    const r = parseInt(hex.slice(0, 2), 16);
-    const g = parseInt(hex.slice(2, 4), 16);
-    const b = parseInt(hex.slice(4, 6), 16);
-    return `rgba(${r},${g},${b},${a})`;
-  }
-  return `rgba(255,255,255,${a})`;
-};
-
-// ── iOS 26 Liquid Glass Surface ───────────────────────────────────────────────
-const LiquidGlassSurface = React.memo(
-  ({
-    style,
-    children,
-    borderRadius = 20,
-    blurIntensity = 55,
-    glowColor,
-    glowOpacity = 0,
-    showLeftGlow = false,
-    leftGlowAnimValue,
-    showTopSpecular = true,
-    showLeftSpecular = true,
-    enableRipple = false,
-    onPress,
-    activeOpacity = 0.92,
-    accessible,
-    accessibilityLabel,
-    accessibilityRole,
-  }: {
-    style?: any;
-    children?: React.ReactNode;
-    borderRadius?: number;
-    blurIntensity?: number;
-    glowColor?: string;
-    glowOpacity?: number;
-    showLeftGlow?: boolean;
-    leftGlowAnimValue?: any;
-    showTopSpecular?: boolean;
-    showLeftSpecular?: boolean;
-    enableRipple?: boolean;
-    onPress?: () => void;
-    activeOpacity?: number;
-    accessible?: boolean;
-    accessibilityLabel?: string;
-    accessibilityRole?: any;
-  }) => {
-    const rippleAnim = useRef(new Animated.Value(0)).current;
-    const rippleOpacity = useRef(new Animated.Value(0)).current;
-
-    const leftGlowCoreStyle = useAnimatedStyle(() => {
-      if (!leftGlowAnimValue) return { opacity: 0.6 };
-      return {
-        opacity: interpolate(leftGlowAnimValue.value, [0, 1], [0.45, 0.85], Extrapolation.CLAMP),
-      };
-    });
-
-    const leftGlowDiffuseStyle = useAnimatedStyle(() => {
-      if (!leftGlowAnimValue) return { opacity: 0.22 };
-      return {
-        opacity: interpolate(leftGlowAnimValue.value, [0, 1], [0.18, 0.38], Extrapolation.CLAMP),
-      };
-    });
-
-    const triggerRipple = useCallback(() => {
-      rippleAnim.setValue(0);
-      rippleOpacity.setValue(0.45);
-      Animated.parallel([
-        Animated.timing(rippleAnim, {
-          toValue: 1,
-          duration: 520,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(rippleOpacity, {
-          toValue: 0,
-          duration: 520,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }, [rippleAnim, rippleOpacity]);
-
-    const resolvedGlowColor = glowColor || COLORS.primary;
-
-    const content = (
-      <View
-        style={[
-          glassStyles.surface, 
-          { 
-            borderRadius,
-            backgroundColor: Platform.OS === 'android' ? 'rgba(20, 20, 28, 0.94)' : COLORS.surface 
-          }, 
-          style
-        ]}
-        accessible={accessible}
-        accessibilityLabel={accessibilityLabel}
-        accessibilityRole={accessibilityRole}
-      >
-        {Platform.OS === 'ios' && (
-          <BlurView
-            intensity={blurIntensity}
-            tint="dark"
-            style={[StyleSheet.absoluteFill, { borderRadius }]}
-          />
-        )}
-
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              borderRadius,
-              backgroundColor: GLASS.refractionTint,
-            },
-          ]}
-          pointerEvents="none"
-        />
-
-        <LinearGradient
-          colors={[GLASS.frostMid, GLASS.frost, "rgba(255,255,255,0.03)"]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[StyleSheet.absoluteFill, { borderRadius }]}
-          pointerEvents="none"
-        />
-
-        {showTopSpecular && (
-          <View
-            style={[
-              glassStyles.topSpecular,
-              {
-                borderRadius: borderRadius,
-                borderTopLeftRadius: borderRadius,
-                borderTopRightRadius: borderRadius,
-              },
-            ]}
-            pointerEvents="none"
-          />
-        )}
-
-        {showLeftSpecular && (
-          <View
-            style={[
-              glassStyles.leftSpecular,
-              {
-                borderTopLeftRadius: borderRadius,
-                borderBottomLeftRadius: borderRadius,
-              },
-            ]}
-            pointerEvents="none"
-          />
-        )}
-
-        {showLeftGlow && (
-          <>
-            <AnimatedReanimated.View
-              style={[
-                glassStyles.leftGlowCore,
-                {
-                  borderTopLeftRadius: borderRadius,
-                  borderBottomLeftRadius: borderRadius,
-                  backgroundColor: resolvedGlowColor,
-                },
-                leftGlowCoreStyle,
-              ]}
-              pointerEvents="none"
-            />
-            <AnimatedReanimated.View
-              style={[
-                glassStyles.leftGlowDiffuse,
-                {
-                  borderTopLeftRadius: borderRadius,
-                  borderBottomLeftRadius: borderRadius,
-                  backgroundColor: resolvedGlowColor,
-                },
-                leftGlowDiffuseStyle,
-              ]}
-              pointerEvents="none"
-            />
-          </>
-        )}
-
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              borderRadius,
-              borderWidth: 1,
-              borderColor: GLASS.borderMed,
-              backgroundColor: "transparent",
-            },
-          ]}
-          pointerEvents="none"
-        />
-
-        <LinearGradient
-          colors={["transparent", GLASS.innerShadow]}
-          start={{ x: 0.5, y: 0.6 }}
-          end={{ x: 0.5, y: 1 }}
-          style={[StyleSheet.absoluteFill, { borderRadius }]}
-          pointerEvents="none"
-        />
-
-        {glowOpacity > 0 && (
-          <View
-            style={[
-              StyleSheet.absoluteFill,
-              {
-                borderRadius,
-                backgroundColor: hexToRgba(
-                  resolvedGlowColor,
-                  glowOpacity * 0.18,
-                ),
-              },
-            ]}
-            pointerEvents="none"
-          />
-        )}
-
-        {enableRipple && (
-          <Animated.View
-            style={[
-              glassStyles.ripple,
-              {
-                borderRadius: borderRadius,
-                opacity: rippleOpacity,
-                transform: [
-                  {
-                    scale: rippleAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.6, 1.4],
-                    }),
-                  },
-                ],
-                backgroundColor: hexToRgba(resolvedGlowColor, 0.25),
-              },
-            ]}
-            pointerEvents="none"
-          />
-        )}
-
-        {children}
-      </View>
-    );
-
-    if (onPress) {
-      return (
-        <TouchableOpacity
-          activeOpacity={activeOpacity}
-          onPress={() => {
-            if (enableRipple) triggerRipple();
-            onPress();
-          }}
-          accessible={accessible}
-          accessibilityLabel={accessibilityLabel}
-          accessibilityRole={accessibilityRole}
-        >
-          {content}
-        </TouchableOpacity>
-      );
-    }
-    return content;
-  },
-);
-
-const glassStyles = StyleSheet.create({
-  surface: {
-    overflow: "hidden",
-    backgroundColor: "rgba(18,18,24,0.45)",
-  },
-  topSpecular: {
-    position: "absolute",
-    top: 0,
-    left: 16,
-    right: 16,
-    height: 1.5,
-    backgroundColor: GLASS.specularTop,
-  },
-  leftSpecular: {
-    position: "absolute",
-    left: 0,
-    top: 12,
-    bottom: 12,
-    width: 2.5,
-    backgroundColor: GLASS.specularLeft,
-    transform: [{ skewY: "-2deg" }],
-  },
-  leftGlowCore: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: 3,
-  },
-  leftGlowDiffuse: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: 14,
-  },
-  ripple: {
-    ...StyleSheet.absoluteFillObject,
-  },
-});
-
-// ── GlassPane wrapper (preserves existing API surface) ───────────────────────
-const GlassPane = ({
-  blurIntensity,
-  accentGlow,
-  accentOpacity = 0,
-  accentColor,
-  style,
-  borderRadius,
-  children,
-  ...rest
-}: React.ComponentProps<typeof LiquidGlass> & {
-  blurIntensity?: number;
-  accentGlow?: boolean;
-  accentColor?: string;
-}) => (
-  <LiquidGlassSurface
-    style={style}
-    borderRadius={borderRadius as number}
-    blurIntensity={blurIntensity}
-    glowColor={accentColor || COLORS.primary}
-    glowOpacity={accentGlow ? Math.max(0.12, accentOpacity) : accentOpacity}
-    showLeftGlow={accentGlow}
-  >
-    {children}
-  </LiquidGlassSurface>
-);
-
-const Materialise = ({
-  delay = 0,
-  children,
-}: {
-  delay?: number;
-  children: React.ReactNode;
-}) => <>{children}</>;
-
-// ─── MAIN ROUTER SCREEN SWITCHER ──────────────────────────────────────────────
 export default function PlaylistScreen() {
-  const router = useRouter();
   const { id, provider } = useLocalSearchParams<{ id?: string; provider?: string }>();
   const playlistId =
     typeof id === "string" ? id : Array.isArray(id) ? id[0] : "";
@@ -512,350 +78,30 @@ export default function PlaylistScreen() {
 
   if (connectedPlaylist) {
     return (
-      <ConnectedPlaylistView
-        playlist={connectedPlaylist}
-        onBack={() => {
-          if (router.canGoBack()) {
-            router.back();
-          } else {
-            router.replace('/(tabs)/library');
-          }
-        }}
-      />
+      <ConnectedPlaylistView playlist={connectedPlaylist} />
     );
   }
 
   return <LocalPlaylistView playlistId={playlistId} />;
 }
 
-// ─── STABLE SUB-COMPONENTS ──────────────────────────────────────────────────
-
-const ListHeader = React.memo(
-  ({
-    playlist,
-    resolvedTracks,
-    isCurrentPlaylistPlaying,
-    scrollY,
-    downloadStatus,
-    downloadSpin,
-    isShuffle,
-    gradientColors,
-    handleDownload,
-    handlePlayAll,
-    shufflePress,
-    playPress,
-    downloadPress,
-    sharePress,
-    onAddSongsPress,
-    isLikedPlaylist,
-  }: any) => {
-    const [isExplanationExpanded, setIsExplanationExpanded] = React.useState(playlist?._isExpanded || false);
-    const reduceMotion = useReducedMotionPreference();
-    const artParallaxStyle = useAnimatedStyle(() => ({
-      transform: [{ translateY: reduceMotion ? 0 : interpolate(scrollY.value, [0, 300], [0, -28], Extrapolation.CLAMP) }],
-    }));
-
-    const downloadSpinStyle = useAnimatedStyle(() => {
-      const rotate = interpolate(downloadSpin.value, [0, 1], [0, 360], Extrapolation.CLAMP);
-      return { transform: [{ rotate: `${rotate}deg` }] };
-    });
-
-    const heroFadeStyle = useAnimatedStyle(() => ({
-      opacity: interpolate(scrollY.value, [0, 200], [1, 0], Extrapolation.CLAMP),
-    }));
-
-    return (
-      <View style={styles.heroSection}>
-        <AnimatedReanimated.View
-          style={[
-            styles.artWrapper,
-            artParallaxStyle,
-          ]}
-        >
-          <View style={styles.artGlassFrame}>
-            <BlurView intensity={22} tint="dark" style={StyleSheet.absoluteFill} />
-            <PlaylistArtwork
-              playlist={playlist}
-              tracks={resolvedTracks}
-              isLikedCollection={isLikedPlaylist}
-              size={width * 0.76 - 16}
-              style={styles.heroArt}
-              cachePolicy="memory-disk"
-            />
-          </View>
-        </AnimatedReanimated.View>
-
-        <AnimatedReanimated.View
-          style={[styles.heroTextContainer, heroFadeStyle]}
-        >
-          <Text style={styles.heroTitle}>{playlist?.name}</Text>
-          {playlist?.isSeed && playlist?.seedArtists && playlist.seedArtists.length > 0 ? (
-            <Text style={styles.seedArtistsText}>
-              Generated from: {playlist.seedArtists.join(', ')}
-            </Text>
-          ) : null}
-          {playlist?.description ? (
-            <Text style={styles.heroDescription}>{playlist.description}</Text>
-          ) : null}
-          <Text style={styles.heroStats}>
-            {resolvedTracks.length} song{resolvedTracks.length !== 1 ? "s" : ""}{" "}
-            • {playlist?.isSeed ? `${(() => {
-              const totalSec = resolvedTracks.reduce((acc: number, t: any) => acc + (t.duration || 0), 0);
-              const hours = Math.floor(totalSec / 3600);
-              const minutes = Math.floor((totalSec % 3600) / 60);
-              return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
-            })()} • Updated ${playlist.generatedAt || 'today'}` : isLikedPlaylist ? "Your Favorites" : "Local Playlist"}
-          </Text>
-
-          {playlist?.isSeed && playlist?.reason ? (
-            <View style={styles.explanationContainer}>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => {
-                  const expanded = !playlist._isExpanded;
-                  playlist._isExpanded = expanded;
-                  setIsExplanationExpanded(expanded);
-                }}
-                style={styles.explanationHeader}
-              >
-                <Ionicons
-                  name="information-circle-outline"
-                  size={16}
-                  color={gradientColors[0]}
-                />
-                <Text style={styles.explanationHeaderTitle}>Why you're seeing this</Text>
-                <Ionicons
-                  name={isExplanationExpanded ? "chevron-up" : "chevron-down"}
-                  size={14}
-                  color="rgba(255,255,255,0.4)"
-                />
-              </TouchableOpacity>
-              {isExplanationExpanded && (
-                <View style={styles.explanationBody}>
-                  <Text style={styles.explanationBodyText}>{playlist.reason}</Text>
-                </View>
-              )}
-            </View>
-          ) : null}
-
-        </AnimatedReanimated.View>
-
-        {resolvedTracks.length > 0 && (
-          <View style={[styles.controlSection, { paddingHorizontal: 0, marginTop: 24, marginBottom: 0 }]}>
-            <AnimatedReanimated.View style={[styles.mainPlay, playPress.style]}>
-              <TouchableOpacity
-                onPress={() => handlePlayAll(false)}
-                onPressIn={playPress.onIn}
-                onPressOut={playPress.onOut}
-                activeOpacity={0.82}
-                accessibilityRole="button"
-                style={styles.playBtnShell}
-              >
-                <Ionicons name={isCurrentPlaylistPlaying ? "pause" : "play"} size={20} color="#211B27" />
-                <Text style={styles.playLabel}>{isCurrentPlaylistPlaying ? "Pause" : "Play"}</Text>
-              </TouchableOpacity>
-            </AnimatedReanimated.View>
-            <AnimatedReanimated.View style={shufflePress.style}>
-              <TouchableOpacity
-                onPress={() => handlePlayAll(true)}
-                onPressIn={shufflePress.onIn}
-                onPressOut={shufflePress.onOut}
-                accessibilityRole="button"
-                accessibilityLabel="Shuffle"
-                accessibilityState={{ selected: isShuffle }}
-                style={[styles.actionBtn, isShuffle && styles.selectedAction]}
-              >
-                <Ionicons name="shuffle" size={23} color="#F0E9F4" />
-              </TouchableOpacity>
-            </AnimatedReanimated.View>
-            {!!resolvedTracks.some((track: PlayerTrack) => !isDeviceLocalTrack(track)) && <AnimatedReanimated.View style={downloadPress.style}>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel="Download playlist"
-                onPressIn={downloadPress.onIn}
-                onPressOut={downloadPress.onOut}
-                onPress={handleDownload}
-                style={styles.actionBtn}
-              >
-                {downloadStatus === "downloading" ? (
-                  <AnimatedReanimated.View style={downloadSpinStyle}>
-                    <Ionicons name="sync" size={21} color="#F0E9F4" />
-                  </AnimatedReanimated.View>
-                ) : (
-                  <Ionicons name={downloadStatus === "updated" ? "cloud-done" : "download-outline"} size={21} color="#F0E9F4" />
-                )}
-              </TouchableOpacity>
-            </AnimatedReanimated.View>}
-          </View>
-        )}
-
-        {!isLikedPlaylist && !playlist?.isSeed && (
-          <View style={{ marginTop: 24, width: "100%", marginBottom: 10 }}>
-            <TouchableOpacity style={styles.addSongsBtn} activeOpacity={0.85} onPress={onAddSongsPress}>
-              <LiquidGlassSurface style={{ paddingVertical: 14, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 8 }} borderRadius={16} enableRipple>
-                <Ionicons name="add" size={20} color="#FFF" />
-                <Text style={{ color: "#FFF", fontSize: 16, fontWeight: "700" }}>Add Songs</Text>
-              </LiquidGlassSurface>
-            </TouchableOpacity>
-          </View>
-        )}
-
-      </View>
-    );
-  },
-);
-
-const TrackRowItem = React.memo(
-  ({
-    item,
-    drag,
-    isActive,
-    handlePlayTrack,
-    index,
-    handleDeleteTrack,
-    playlistId,
-  }: any) => {
-    const isTrackActive = usePlayerStore((s) => 
-       s.currentTrack?.id === item.id && 
-       s.activeContext?.type === 'playlist' && 
-       s.activeContext?.id === playlistId
-    );
-
-    const rowHighlight = useSharedValue(isTrackActive ? 1 : 0);
-    useEffect(() => {
-      rowHighlight.value = withSpring(isTrackActive ? 1 : 0, { damping: 20, stiffness: 150 });
-    }, [isTrackActive]);
-
-    const activeBgStyle = useAnimatedStyle(() => ({ opacity: rowHighlight.value }));
-    const activeAccentBarStyle = useAnimatedStyle(() => ({
-      opacity: rowHighlight.value,
-      transform: [{ scaleY: interpolate(rowHighlight.value, [0, 1], [0.3, 1], Extrapolation.CLAMP) }],
-    }));
-
-    const isLiked = useLikesStore((s) => !!s.likedTrackIds[item.id]);
-    const toggleLike = useLikesStore((s) => s.toggleLike);
-
-    const rowContent = (
-      <TouchableOpacity
-        style={[styles.trackRow, isTrackActive && styles.activeTrackRow, isActive && { backgroundColor: "rgba(255,255,255,0.06)" }]}
-        onPress={() => handlePlayTrack(item)}
-        onLongPress={drag}
-        delayLongPress={220}
-        activeOpacity={0.7}
-      >
-        <AnimatedReanimated.View style={[StyleSheet.absoluteFill, { borderRadius: 16 }, activeBgStyle]} pointerEvents="none">
-          <BlurView intensity={25} tint="dark" style={StyleSheet.absoluteFill} />
-          <LinearGradient colors={[hexToRgba(COLORS.primary, 0.22), hexToRgba(COLORS.primary, 0.08), "transparent"]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={StyleSheet.absoluteFill} />
-        </AnimatedReanimated.View>
-
-        <AnimatedReanimated.View style={[styles.activeAccentBar, activeAccentBarStyle]} pointerEvents="none" />
-
-        <View style={styles.trackIndexContainer}>
-          {isTrackActive ? <Ionicons name="stats-chart" size={18} color={COLORS.primary} /> : <Ionicons name="menu" size={20} color="rgba(255,255,255,0.25)" />}
-        </View>
-
-        <View style={styles.trackArtWrapper}>
-          <AuraArtwork 
-            source={resolveArtwork(item, 'card')} 
-            entityName={item.title}
-            entityType="song"
-            style={styles.trackArt} 
-            cachePolicy="memory-disk" 
-          />
-          {isTrackActive && (
-            <View style={styles.trackArtPlayOverlay}>
-              <BlurView intensity={30} tint="dark" style={StyleSheet.absoluteFill} />
-              <Ionicons name="volume-medium" size={14} color={COLORS.primary} />
-            </View>
-          )}
-        </View>
-
-        <View style={styles.trackInfo}>
-          <Text style={[styles.trackName, isTrackActive && { color: COLORS.primary }]} numberOfLines={1}>{item.title}</Text>
-          <Text style={styles.trackArtist} numberOfLines={1}>{item.artist}</Text>
-        </View>
-
-        <TouchableOpacity style={styles.trackLikeBtn} activeOpacity={0.7} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); toggleLike(item); }}>
-          <Ionicons name={isLiked ? "heart" : "heart-outline"} size={18} color={isLiked ? COLORS.primary : "rgba(255,255,255,0.25)"} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.trackDeleteBtn}
-          activeOpacity={0.6}
-          hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
-          onPress={(e) => {
-            e.stopPropagation();
-            handleDeleteTrack(item);
-          }}
-        >
-          <Ionicons name="trash-outline" size={18} color="rgba(255,100,100,0.65)" />
-        </TouchableOpacity>
-      </TouchableOpacity>
-    );
-
-    if (drag) {
-      return <ScaleDecorator>{rowContent}</ScaleDecorator>;
-    }
-
-    return rowContent;
-  },
-);
-
-const AddSongsModal = React.memo(({ isVisible, onClose, playlistId }: any) => {
+const AddSongsModal = React.memo(({ isVisible, onClose, playlistId }: { isVisible: boolean; onClose: () => void; playlistId: string }) => {
   const insets = useSafeAreaInsets();
-  const reduceMotion = useReducedMotionPreference();
   const [query, setQuery] = useState("");
   const [isSearching, setIsSearching] = useState(false);
   const [onlineResults, setOnlineResults] = useState<PlayerTrack[]>([]);
-  const [searchFocused, setSearchFocused] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const inputRef = useRef<TextInput>(null);
-
-  const searchGlowAnim = useSharedValue(0);
-  const searchScaleAnim = useSharedValue(1);
-  const modalSlideAnim = useSharedValue(reduceMotion ? 0 : 50);
-  const modalOpacityAnim = useSharedValue(0);
 
   const playlist = usePlaylistStore((s) => s.playlists[playlistId]);
   const addTrack = usePlaylistStore((s) => s.addTrack);
   const removeTrack = usePlaylistStore((s) => s.removeTrack);
 
   useEffect(() => {
-    if (isVisible) {
-      if (reduceMotion) {
-        modalSlideAnim.value = 0;
-        modalOpacityAnim.value = withTiming(1, { duration: MotionTiming.REDUCED });
-      } else {
-        modalSlideAnim.value = withSpring(0, MotionSpring.MODAL);
-        modalOpacityAnim.value = withTiming(1, { duration: MotionTiming.NAV_SLIDE });
-      }
-      setTimeout(() => inputRef.current?.focus(), 150);
-    } else {
-      if (reduceMotion) {
-        modalSlideAnim.value = 0;
-        modalOpacityAnim.value = withTiming(0, { duration: MotionTiming.FAST });
-      } else {
-        modalSlideAnim.value = withTiming(50, { duration: MotionTiming.FAST });
-        modalOpacityAnim.value = withTiming(0, { duration: MotionTiming.FAST });
-      }
-    }
-  }, [isVisible, reduceMotion]);
-
-  const handleSearchFocus = useCallback(() => {
-    setSearchFocused(true);
-    Haptics.selectionAsync();
-    searchGlowAnim.value = reduceMotion ? 1 : withSpring(1, MotionSpring.SUBTLE);
-    searchScaleAnim.value = reduceMotion ? 1 : withSpring(1.015, MotionSpring.SUBTLE);
-  }, [reduceMotion]);
-
-  const handleSearchBlur = useCallback(() => {
-    setSearchFocused(false);
-    searchGlowAnim.value = reduceMotion ? 0 : withSpring(0, MotionSpring.SUBTLE);
-    searchScaleAnim.value = reduceMotion ? 1 : withSpring(1, MotionSpring.SUBTLE);
-  }, [reduceMotion]);
-
-  const modalStyle = useAnimatedStyle(() => ({ transform: [{ translateY: modalSlideAnim.value }], opacity: modalOpacityAnim.value }));
-  const searchContainerStyle = useAnimatedStyle(() => ({ transform: [{ scale: searchScaleAnim.value }], shadowOpacity: interpolate(searchGlowAnim.value, [0, 1], [0, 0.5]) }));
+    if (!isVisible) return;
+    const timer = setTimeout(() => inputRef.current?.focus(), 350);
+    return () => clearTimeout(timer);
+  }, [isVisible]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -885,12 +131,7 @@ const AddSongsModal = React.memo(({ isVisible, onClose, playlistId }: any) => {
             art: r.art || '',
             artworkUrl: r.art || '',
             url: '',
-            duration: typeof r.duration === 'string' && r.duration.includes(':')
-              ? r.duration.split(':').reduce((acc, time) => {
-                  const parsed = parseInt(time, 10);
-                  return isNaN(parsed) ? acc : (60 * acc) + parsed;
-                }, 0) * 1000
-              : 0,
+            duration: parseDuration(r.duration),
             isLocal: false,
             source: r.source || 'ytmusic'
           } as PlayerTrack)));
@@ -910,97 +151,43 @@ const AddSongsModal = React.memo(({ isVisible, onClose, playlistId }: any) => {
   }, [query]);
 
   return (
-    <Modal visible={isVisible} animationType="none" transparent onRequestClose={onClose} statusBarTranslucent>
-      <View style={{ flex: 1 }}>
-        {Platform.OS === 'ios' ? (
-          <BlurView intensity={90} tint="dark" style={StyleSheet.absoluteFill} />
-        ) : (
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(10, 10, 16, 0.94)" }]} />
-        )}
-        <AnimatedReanimated.View style={[{ flex: 1, marginTop: insets.top + 12 }, modalStyle]}>
-          <View style={{ flexDirection: "row", paddingHorizontal: 20, paddingBottom: 14 }}>
-            <Text style={{ flex: 1, fontSize: 26, fontWeight: "800", color: "#FFF" }}>Add Songs</Text>
-            <TouchableOpacity onPress={onClose}><Ionicons name="close" size={28} color="#FFF" /></TouchableOpacity>
-          </View>
-          <View style={{ paddingHorizontal: 20, marginBottom: 16 }}>
-            <AnimatedReanimated.View style={searchContainerStyle}>
-              <LiquidGlassSurface style={{ height: 52, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 10 }} borderRadius={26} showLeftGlow glowOpacity={searchFocused ? 0.1 : 0}>
-                <Ionicons name="search" size={20} color={searchFocused ? COLORS.primary : "rgba(255,255,255,0.5)"} />
-                <TextInput ref={inputRef} placeholder="Search online..." placeholderTextColor="rgba(255,255,255,0.3)" style={{ flex: 1, color: "#FFF", fontSize: 16 }} value={query} onChangeText={setQuery} onFocus={handleSearchFocus} onBlur={handleSearchBlur} />
-                {isSearching && <ActivityIndicator size="small" color={COLORS.primary} />}
-              </LiquidGlassSurface>
-            </AnimatedReanimated.View>
-          </View>
-          <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 20 }}>
-            {onlineResults.map((t, idx) => (
-              <SearchResultRow
-                key={`online-${t.id}-${idx}`}
-                track={t}
-                added={!!playlist?.trackIds.includes(t.id)}
-                onToggle={(tr: any) => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  playlist?.trackIds.includes(tr.id) ? removeTrack(playlistId, tr.id) : addTrack(playlistId, tr);
-                }}
-                index={idx}
-                reduceMotion={reduceMotion}
+    <LiquidSheet visible={isVisible} onClose={onClose} title="Add Songs" closeButton tall>
+      <SearchField ref={inputRef} placeholder="Search for a song" value={query} onChangeText={setQuery} containerStyle={styles.sheetSearch} />
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: PAD, paddingBottom: insets.bottom + 20 }}>
+        {isSearching && onlineResults.length === 0 && <ActivityIndicator style={styles.sheetBusy} color={palette.inkMuted} />}
+        {onlineResults.map((track, index) => {
+          const added = !!playlist?.trackIds.includes(track.id);
+          return (
+            <MediaRow key={`${track.id}-${index}`} title={track.title} subtitle={track.artist} artwork={resolveArtwork(track, "card")}>
+              <IconButton
+                icon={added ? "checkmark-circle" : "add-circle-outline"}
+                size={26}
+                color={added ? palette.primary : palette.ink}
+                selected={added}
+                label={added ? `Remove ${track.title}` : `Add ${track.title}`}
+                onPress={() => (added ? removeTrack(playlistId, track.id) : addTrack(playlistId, track))}
               />
-            ))}
-            {query.trim().length >= 2 && !isSearching && onlineResults.length === 0 && (
-              <View style={{ paddingVertical: 40, alignItems: 'center' }}>
-                <Ionicons name="search-outline" size={36} color="rgba(255,255,255,0.3)" />
-                <Text style={{ color: "rgba(255,255,255,0.5)", marginTop: 10, fontSize: 15, fontWeight: "600" }}>No songs found</Text>
-              </View>
-            )}
-          </ScrollView>
-        </AnimatedReanimated.View>
-      </View>
-    </Modal>
+            </MediaRow>
+          );
+        })}
+        {query.trim().length >= 2 && !isSearching && onlineResults.length === 0 && (
+          <EmptyState icon="search" title="No Songs Found" text="Check the spelling or try another search." />
+        )}
+      </ScrollView>
+    </LiquidSheet>
   );
 });
-
-const SearchResultRow = ({ track, added, onToggle, index, reduceMotion }: any) => {
-  const enterAnim = useSharedValue(reduceMotion ? 1 : 0);
-  useEffect(() => {
-    if (reduceMotion) {
-      enterAnim.value = 1;
-    } else {
-      enterAnim.value = withDelay(index * 30, withSpring(1, MotionSpring.SUBTLE));
-    }
-  }, [index, reduceMotion]);
-  const enterStyle = useAnimatedStyle(() => ({
-    opacity: enterAnim.value,
-    transform: [{ translateY: reduceMotion ? 0 : interpolate(enterAnim.value, [0, 1], [10, 0]) }],
-  }));
-  return (
-    <AnimatedReanimated.View style={[{ flexDirection: "row", alignItems: "center", marginBottom: 12 }, enterStyle]}>
-      <AuraArtwork
-        source={resolveArtwork(track, 'card')}
-        entityName={track.title}
-        entityType="song"
-        style={{ width: 50, height: 50, borderRadius: 10 }}
-        cachePolicy="memory-disk"
-      />
-      <View style={{ flex: 1, marginLeft: 14 }}>
-        <Text style={{ color: "#FFF", fontSize: 15, fontWeight: "600" }} numberOfLines={1}>{track.title}</Text>
-        <Text style={{ color: "rgba(255,255,255,0.5)", fontSize: 13 }} numberOfLines={1}>{track.artist}</Text>
-      </View>
-      <TouchableOpacity onPress={() => onToggle(track)} hitSlop={8}>
-        <Ionicons name={added ? "checkmark-circle" : "add-circle-outline"} size={28} color={added ? COLORS.primary : "#FFF"} />
-      </TouchableOpacity>
-    </AnimatedReanimated.View>
-  );
-};
+AddSongsModal.displayName = "AddSongsModal";
 
 const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) => {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
   const { bottomPadding } = usePlaybackInsets();
-  const { setQueue, toggleShuffle, isShuffle, isPlaying, pause, play, isLoading, isBuffering } = useMusicControls();
+  const { gutter } = useScreenLayout();
+  const coverSize = useCoverSize();
+  const { setQueue, toggleShuffle, isShuffle, isPlaying, pause, play } = useMusicControls();
 
-  const currentTrack = usePlayerStore((s) => s.currentTrack);
-  const activeContext = usePlayerStore((s) => s.activeContext);
-  const activeContextId = activeContext?.id;
-  const activeContextType = activeContext?.type;
+  const activeContextId = usePlayerStore((s) => s.activeContext?.id);
+  const activeContextType = usePlayerStore((s) => s.activeContext?.type);
 
   const isLikedPlaylist = playlistId === "liked-songs";
   const storePlaylist = usePlaylistStore((s) => s.playlists[playlistId]);
@@ -1020,7 +207,6 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
     newReleases,
     hitsAndFormats,
     similarArtistGroups,
-    generatedAtTime,
   } = useRecommendationsStore(
     useShallow((s: any) => ({
       featuredHeroMix: s.featuredHeroMix,
@@ -1035,7 +221,6 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
       newReleases: s.newReleases || [],
       hitsAndFormats: s.hitsAndFormats || [],
       similarArtistGroups: s.similarArtistGroups || [],
-      generatedAtTime: s.generatedAt,
     }))
   );
 
@@ -1088,6 +273,11 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
     const isCurrent = () => sequence === requestNumber.current;
     const selectedSeed = latestSeed.current;
     const seedFallback = selectedSeed ? { tracks: selectedSeed.tracks || [] } : null;
+    if (selectedSeed?.built && selectedSeed.tracks?.length) {
+      setSeedTracks(filterCollectionTracks(selectedSeed.tracks));
+      setIsOnlineLoading(false);
+      return;
+    }
     if (force) setRefreshingCollection(true);
 
     try {
@@ -1128,20 +318,17 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
   }, [isSeedPlaylist, refreshCollection, seed?.id]);
 
   const playlist = useMemo(() => {
-    if (isLikedPlaylist) return { id: "liked-songs", name: "Liked Songs", description: "Your favorite tracks.", trackIds: [], gradientColors: [COLORS.primary, "#6C5879"] as [string, string], mood: "LIKES" };
+    if (isLikedPlaylist) return { id: "liked-songs", name: "Liked Songs", trackIds: [] as string[] };
     if (isSeedPlaylist && seed) {
       const firstArt = seedTracks[0]?.art || (seedTracks[0] as any)?.artwork || (seed.tracks && (seed.tracks[0]?.art || (seed.tracks[0] as any)?.artwork));
       const coverArt = seed.image || firstArt;
       return { 
         id: playlistId, 
         name: seed.title || "Mix", 
-        description: seed.type === 'playlist' ? (seed as any).reason : `Vibe playlist from ${seed.title}.`, 
+        description: (seed as any).reason,
         trackIds: seed.trackIds || seedTracks.map(t => t.id), 
-        gradientColors: ['#897394', '#B8C7BE'] as [string, string],
-        mood: seed.type?.toUpperCase() || "MIX", 
         coverArt, 
         isSeed: true, 
-        reason: (seed as any).reason,
         seedArtists: seed.seedArtists || [],
       };
     }
@@ -1149,10 +336,8 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
       return {
         id: playlistId,
         name: onlinePlaylist.title || "Playlist",
-        description: onlinePlaylist.artist || onlinePlaylist.year || "Curated playlist",
+        byline: onlinePlaylist.artist || onlinePlaylist.year,
         trackIds: (onlinePlaylist.tracks || []).map((t: any) => t.id),
-        gradientColors: ['#897394', '#B8C7BE'] as [string, string],
-        mood: "PLAYLIST",
         coverArt: onlinePlaylist.thumbnail || onlinePlaylist.art || (onlinePlaylist.tracks?.[0]?.art),
         isOnline: true,
       };
@@ -1161,7 +346,6 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
   }, [isLikedPlaylist, isSeedPlaylist, storePlaylist, seed, seedTracks, onlinePlaylist, playlistId]);
 
   const downloadedTracks = useDownloadStore((s) => s.downloadedTracks);
-  const activeTasks = useDownloadStore((s) => s.activeTasks);
   const likedTracks = useLikesStore((s) => s.likedTrackIds);
   const { removeTrack, reorderTracks } = usePlaylistStore(useShallow(s => ({
     removeTrack: s.removeTrack,
@@ -1208,85 +392,23 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
     }
   }, [activeContextId, activeContextType, playlistId, resolvedTracks]);
 
-  const downloadStatus = useMemo(() => {
-    const ids = resolvedTracks.filter(track => !isDeviceLocalTrack(track)).map(track => track.id);
-    if (!ids.length) return "none";
-    const dlCount = ids.filter((id: string) => downloadedTracks[id]).length;
-    if (dlCount === ids.length) return "updated";
-    return ids.some((id: string) => activeTasks[id] && !["failed", "paused"].includes(activeTasks[id].status)) ? "downloading" : "none";
-  }, [resolvedTracks, downloadedTracks, activeTasks]);
-
-  const downloadSpin = useSharedValue(0);
-
-  useEffect(() => {
-    if (downloadStatus === 'downloading') {
-      downloadSpin.value = withRepeat(withTiming(1, { duration: 1000, easing: EasingReanimated.linear }), -1, false);
-    } else {
-      downloadSpin.value = 0;
-    }
-  }, [downloadStatus, downloadSpin]);
-
-  const handleDownload = useCallback(async () => {
-    if (!resolvedTracks || resolvedTracks.length === 0) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const { enqueueDownloads, resumeDownload, downloadedTracks: dlMap, activeTasks: tasks } = useDownloadStore.getState();
-    const unDownloaded = resolvedTracks.filter(t => !dlMap[t.id] && !isDeviceLocalTrack(t));
-    if (unDownloaded.length === 0) return;
-    unDownloaded.forEach(track => {
-      if (tasks[track.id]?.status === "paused") resumeDownload(track.id);
-    });
-    enqueueDownloads(unDownloaded, 'NORMAL');
-  }, [resolvedTracks]);
   const scrollY = useSharedValue(0);
-  const scrollHandler = useAnimatedScrollHandler({ onScroll: (e) => { scrollY.value = e.contentOffset.y; } });
-
-  // Unified single back button transition: Hero back button fades out, Sticky compact header fades in
-  const heroBackButtonStyle = useAnimatedStyle(() => {
-    const opacity = interpolate(scrollY.value, [40, 110], [1, 0], Extrapolation.CLAMP);
-    const translateY = interpolate(scrollY.value, [40, 110], [0, -8], Extrapolation.CLAMP);
-    return {
-      opacity,
-      transform: [{ translateY }],
-    };
+  const onScroll = useAnimatedScrollHandler((event) => {
+    scrollY.value = event.contentOffset.y;
   });
-
-  const headerOpacityStyle = useAnimatedStyle(() => {
-    const opacity = interpolate(scrollY.value, [90, 160], [0, 1], Extrapolation.CLAMP);
-    return {
-      opacity,
-    };
-  });
-
-  const shufflePress = usePressScale();
-  const playPress = usePressScale();
-  const downloadPress = usePressScale();
-  const sharePress = usePressScale();
-
-  useEffect(() => {
-  }, []);
-
-  const handleBack = useCallback(() => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/(tabs)');
-    }
-  }, [router]);
 
   const handlePlayAll = useCallback(async (shuffle = false) => {
     if (isResolving || resolvedTracks.length === 0) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     const store = usePlayerStore.getState();
     store.setActiveContext({ type: "playlist", id: playlistId, name: playlist?.name || "Playlist" });
     if (activeContextId === playlistId) { if (shuffle) await toggleShuffle(); else isPlaying ? await pause() : await play(); return; }
-    if (shuffle && !store.isShuffle) await toggleShuffle();
-    await setQueue(resolvedTracks, 0, { sourceId: playlistId, sourceType: "playlist", generatedAt: Date.now() });
+    const context = { sourceId: playlistId, sourceType: "playlist" as const, generatedAt: Date.now() };
+    if (shuffle) await store.playShuffled(resolvedTracks, context);
+    else await setQueue(resolvedTracks, 0, context);
   }, [isResolving, resolvedTracks, isPlaying, toggleShuffle, pause, play, setQueue, playlistId, playlist?.name, activeContextId]);
 
   const handlePlayTrack = useCallback(async (track: PlayerTrack) => {
     if (isResolving) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const store = usePlayerStore.getState();
     if (store.currentTrack?.id === track.id) { isPlaying ? await pause() : await play(); return; }
     const queueIndex = store.queue.findIndex((item: PlayerTrack) => item.id === track.id);
@@ -1302,7 +424,6 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
   }, [isResolving, isPlaying, pause, play, setQueue, resolvedTracks, playlistId, playlist?.name, activeContextId]);
 
   const handleDeleteTrack = useCallback((track: PlayerTrack) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     const trackId = track.id;
 
     if (isLikedPlaylist) {
@@ -1339,6 +460,12 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
         rediscover: removeTrackFromSeeds(recState.rediscover),
         recentlyLoved: removeTrackFromSeeds(recState.recentlyLoved),
         trendingSeeds: removeTrackFromSeeds(recState.trendingSeeds),
+        songMixes: removeTrackFromSeeds(recState.songMixes),
+        moodAndVibeMixes: removeTrackFromSeeds(recState.moodAndVibeMixes),
+        newReleases: removeTrackFromSeeds(recState.newReleases),
+        hitsAndFormats: removeTrackFromSeeds(recState.hitsAndFormats),
+        similarArtistGroups: recState.similarArtistGroups.map((group) => ({ ...group, items: removeTrackFromSeeds(group.items) })),
+        featuredHeroMix: recState.featuredHeroMix ? removeTrackFromSeeds([recState.featuredHeroMix])[0] : null,
       });
 
       // Synchronize player queue if this playlist is currently active
@@ -1364,210 +491,147 @@ const LocalPlaylistView = React.memo(({ playlistId }: { playlistId: string }) =>
     }
   }, [isLikedPlaylist, isSeedPlaylist, playlistId, removeTrack]);
 
-  const gradientColors = useMemo(() => playlist?.gradientColors || [COLORS.primary, COLORS.primaryDeep] as [string, string], [playlist?.gradientColors]);
+  const isActiveHere = activeContextType === "playlist" && activeContextId === playlistId;
+  const isOwn = !!storePlaylist && !isLikedPlaylist;
+  const isOnline = !!(playlist as any)?.isOnline;
+  const loading = (isOnlineLoading || isResolving) && resolvedTracks.length === 0;
 
-  const renderFlashItem = useCallback(({ item, index }: any) => <TrackRowItem item={item} handlePlayTrack={handlePlayTrack} index={index} handleDeleteTrack={handleDeleteTrack} playlistId={playlistId} />, [handlePlayTrack, handleDeleteTrack, playlistId]);
-  const renderDraggableItem = useCallback(({ item, drag, isActive, getIndex }: RenderItemParams<PlayerTrack>) => { const idx = getIndex?.() ?? -1; return <TrackRowItem item={item} drag={drag} isActive={isActive} handlePlayTrack={handlePlayTrack} index={idx} handleDeleteTrack={handleDeleteTrack} playlistId={playlistId} />; }, [handlePlayTrack, handleDeleteTrack, playlistId]);
-
-  if (isOnlineLoading && !playlist && resolvedTracks.length === 0) {
+  const renderButtons = useCallback((track: PlayerTrack) => {
+    if (isLikedPlaylist) {
+      return (
+        <IconButton
+          icon="heart"
+          color={palette.primary}
+          haptic={Haptics.ImpactFeedbackStyle.Medium}
+          label={`Unlike ${track.title}`}
+          onPress={() => handleDeleteTrack(track)}
+        />
+      );
+    }
+    if (isOnline) return undefined;
     return (
-      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
-        <Text style={{ color: '#fff', fontSize: 16, marginTop: 16, fontWeight: '600', fontFamily: 'Manrope-Bold' }}>Loading playlist...</Text>
-      </View>
+      <>
+        <LikeButton track={track} />
+        <IconButton
+          icon="remove-circle-outline"
+          color={palette.inkMuted}
+          haptic={Haptics.ImpactFeedbackStyle.Medium}
+          label={`Remove ${track.title} from this playlist`}
+          onPress={() => handleDeleteTrack(track)}
+        />
+      </>
     );
-  }
+  }, [handleDeleteTrack, isLikedPlaylist, isOnline]);
 
-  if (!playlist && !isResolving && !isOnlineLoading) {
-    return (
-      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
-        <Ionicons name="albums-outline" size={48} color="#ffffff80" />
-        <Text style={{ color: '#fff', fontSize: 20, marginTop: 16, fontWeight: '600', fontFamily: 'Manrope-Bold' }}>Playlist unavailable</Text>
-        <TouchableOpacity onPress={() => refreshCollection(true)} style={{ marginTop: 24, paddingVertical: 12, paddingHorizontal: 24, backgroundColor: '#ffffff20', borderRadius: 24 }}>
-          <Text style={{ color: '#fff', fontSize: 16, fontFamily: 'Inter-Medium' }}>Retry</Text>
-        </TouchableOpacity>
+  const renderSong = useCallback(({ item, index }: { item: PlayerTrack; index: number }) => (
+    <SongRow track={item} index={index} onPlay={handlePlayTrack}>{renderButtons(item)}</SongRow>
+  ), [handlePlayTrack, renderButtons]);
+
+  const renderDraggable = useCallback(({ item, drag, isActive, getIndex }: RenderItemParams<PlayerTrack>) => (
+    <ScaleDecorator activeScale={1.03}>
+      <View style={isActive && styles.dragging}>
+        <SongRow
+          track={item}
+          index={getIndex?.() ?? 0}
+          onPlay={handlePlayTrack}
+          accessibilityHint="Hold and drag to move it"
+          onLongPress={() => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            drag();
+          }}
+        >
+          {renderButtons(item)}
+        </SongRow>
       </View>
-    );
-  }
+    </ScaleDecorator>
+  ), [handlePlayTrack, renderButtons]);
+
+  const seedArtists: string[] = (playlist as any)?.seedArtists ?? [];
+  const shared = {
+    data: resolvedTracks,
+    keyExtractor: (track: PlayerTrack, index: number) => `${track.id}-${index}`,
+    onScroll,
+    ...ScrollPhysics.STANDARD,
+    showsVerticalScrollIndicator: false,
+    contentContainerStyle: { paddingHorizontal: gutter, paddingTop: insets.top + PAGE_BAR_HEIGHT + 10, paddingBottom: bottomPadding },
+    ListHeaderComponent: loading ? <CollectionSkeleton /> : playlist ? (
+      <CollectionHeader
+        cover={
+          <PlaylistArtwork
+            playlist={playlist as any}
+            tracks={resolvedTracks}
+            isLikedCollection={isLikedPlaylist}
+            size={coverSize}
+            borderRadius={18}
+            cachePolicy="memory-disk"
+          />
+        }
+        title={playlist.name}
+        byline={(playlist as any).byline || (seedArtists.length ? `Based on ${seedArtists.slice(0, 3).join(", ")}` : undefined)}
+        detail={[`${resolvedTracks.length} ${resolvedTracks.length === 1 ? "song" : "songs"}`, listLength(resolvedTracks)].filter(Boolean).join(" · ")}
+        about={(playlist as any).description || undefined}
+        tracks={resolvedTracks}
+        playing={isPlaying && isActiveHere}
+        shuffling={isShuffle && isActiveHere}
+        onPlay={() => void handlePlayAll(false)}
+        onShuffle={() => void handlePlayAll(true)}
+        scrollY={scrollY}
+      >
+        {isOwn && (
+          <View style={styles.add}>
+            <SheetButton label="Add Songs" onPress={() => setIsAddSongsVisible(true)} />
+          </View>
+        )}
+      </CollectionHeader>
+    ) : null,
+    ListEmptyComponent: loading ? null : isLikedPlaylist ? (
+      <EmptyState icon="heart-outline" title="No Liked Songs Yet" text="Tap the heart on a song to keep it here." />
+    ) : isOwn ? null : (
+      <EmptyState
+        icon="cloud-offline-outline"
+        title="Playlist Not Available"
+        text="Check your connection and try again."
+        action={{ label: "Try Again", busy: refreshingCollection, onPress: () => void refreshCollection(true) }}
+      />
+    ),
+  };
 
   return (
-    <View style={styles.container}>
+    <View style={styles.root}>
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: "#08080d" }]} />
-        <View style={[styles.glowBlob, { top: "-5%", left: "-25%", backgroundColor: gradientColors[0] }]} />
-        <View style={[styles.glowBlob, { bottom: "15%", right: "-30%", backgroundColor: gradientColors[1] }]} />
-        <LinearGradient colors={["rgba(8,8,13,0)", "rgba(8,8,13,0.70)", "#08080d"]} style={StyleSheet.absoluteFill} />
-      </View>
-
-      <AnimatedReanimated.View style={[styles.stickyHeader, { paddingTop: insets.top }, headerOpacityStyle]}>
-        <BlurView intensity={80} tint="dark" style={StyleSheet.absoluteFill} />
-        <View style={styles.stickyHeaderInner}>
-          <TouchableOpacity onPress={handleBack} style={styles.headerBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-            <Ionicons name="chevron-back" size={24} color="#FFF" />
-          </TouchableOpacity>
-          <Text style={styles.stickyTitle} numberOfLines={1}>{playlist?.name}</Text>
-          <TouchableOpacity onPress={() => handlePlayAll(false)} style={styles.headerBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-            <Ionicons name={isPlaying && activeContextId === playlistId ? "pause" : "play"} size={22} color="#FFF" />
-          </TouchableOpacity>
-        </View>
-      </AnimatedReanimated.View>
-
-      {isLikedPlaylist ? (
-        <AnimatedFlashList
-          data={resolvedTracks}
-          keyExtractor={(t: any, i: number) => `${t.id}-${i}`}
-          renderItem={renderFlashItem}
-          estimatedItemSize={72}
-          extraData={currentTrack?.id}
-          onScroll={scrollHandler}
-          {...ScrollPhysics.STANDARD}
-          contentContainerStyle={{ paddingTop: insets.top + 16, paddingBottom: bottomPadding, paddingHorizontal: 20 }}
-          ListHeaderComponent={
-            <ListHeader
-              playlist={playlist}
-              resolvedTracks={resolvedTracks}
-              isCurrentPlaylistPlaying={isPlaying && activeContextId === playlistId}
-              scrollY={scrollY}
-              downloadStatus={downloadStatus}
-              downloadSpin={downloadSpin}
-              isShuffle={isShuffle && activeContextId === playlistId}
-              gradientColors={gradientColors}
-              handleDownload={handleDownload}
-              handlePlayAll={handlePlayAll}
-              shufflePress={shufflePress}
-              playPress={playPress}
-              downloadPress={downloadPress}
-              sharePress={sharePress}
-              onAddSongsPress={() => setIsAddSongsVisible(true)}
-              isLikedPlaylist={isLikedPlaylist}
-            />
-          }
-          ListEmptyComponent={
-            isOnlineLoading ? (
-              <View style={{ paddingVertical: 48, alignItems: 'center', justifyContent: 'center' }}>
-                <ActivityIndicator size="large" color={gradientColors[0]} />
-                <Text style={{ color: 'rgba(255,255,255,0.7)', marginTop: 14, fontSize: 14, fontWeight: '600' }}>
-                  Curating tracks for your mix...
-                </Text>
-              </View>
-            ) : null
-          }
-        />
-      ) : (
+      <PageBackground />
+      {isOwn ? (
         <AnimatedDraggableFlatList
-          data={resolvedTracks}
-          refreshing={refreshingCollection}
-          onRefresh={isSeedPlaylist ? () => refreshCollection(true) : undefined}
+          {...shared}
+          onScroll={onScroll as any}
+          renderItem={renderDraggable}
           onDragEnd={({ from, to }) => {
+            if (from === to) return;
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             reorderTracks(playlistId, from, to);
             if (activeContextId === playlistId) usePlayerStore.getState().reorderQueue(from, to);
           }}
-          keyExtractor={(t, i) => `${t.id}-${i}`}
-          renderItem={renderDraggableItem}
-          extraData={currentTrack?.id}
-          onScroll={scrollHandler}
-          {...ScrollPhysics.STANDARD}
-          contentContainerStyle={{ paddingTop: insets.top + 16, paddingBottom: bottomPadding, paddingHorizontal: 20 }}
-          ListHeaderComponent={
-            <ListHeader
-              playlist={playlist}
-              resolvedTracks={resolvedTracks}
-              isCurrentPlaylistPlaying={isPlaying && activeContextId === playlistId}
-              scrollY={scrollY}
-              downloadStatus={downloadStatus}
-              downloadSpin={downloadSpin}
-              isShuffle={isShuffle && activeContextId === playlistId}
-              gradientColors={gradientColors}
-              handleDownload={handleDownload}
-              handlePlayAll={handlePlayAll}
-              shufflePress={shufflePress}
-              playPress={playPress}
-              downloadPress={downloadPress}
-              sharePress={sharePress}
-              onAddSongsPress={() => setIsAddSongsVisible(true)}
-              isLikedPlaylist={isLikedPlaylist}
-            />
-          }
-          ListEmptyComponent={
-            isOnlineLoading ? (
-              <View style={{ paddingVertical: 48, alignItems: 'center', justifyContent: 'center' }}>
-                <ActivityIndicator size="large" color={gradientColors[0]} />
-                <Text style={{ color: 'rgba(255,255,255,0.7)', marginTop: 14, fontSize: 14, fontWeight: '600' }}>
-                  Curating tracks for your mix...
-                </Text>
-              </View>
-            ) : isSeedPlaylist ? (
-              <TouchableOpacity onPress={() => refreshCollection(true)} style={{ padding: 24, alignItems: "center" }}>
-                <Text style={{ color: "#FFF" }}>No playable tracks available. Tap to retry.</Text>
-              </TouchableOpacity>
-            ) : null
-          }
+        />
+      ) : (
+        <AnimatedFlashList
+          {...shared}
+          renderItem={renderSong}
+          refreshing={refreshingCollection}
+          onRefresh={isSeedPlaylist && !loading && !seed?.built ? () => refreshCollection(true) : undefined}
+          progressViewOffset={insets.top + PAGE_BAR_HEIGHT}
         />
       )}
-
-      {/* Hero Initial Back Button (Fades out when scrolling past threshold) */}
-      <AnimatedReanimated.View style={[styles.floatingHeader, { top: insets.top + 16 }, heroBackButtonStyle]} pointerEvents="box-none">
-        <TouchableOpacity onPress={handleBack} style={styles.backBtnCircle} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-          <BlurView intensity={50} tint="dark" style={StyleSheet.absoluteFill} />
-          <Ionicons name="chevron-back" size={22} color="#FFF" />
-        </TouchableOpacity>
-      </AnimatedReanimated.View>
-
-      <AddSongsModal isVisible={isAddSongsVisible} onClose={() => setIsAddSongsVisible(false)} playlistId={playlistId} />
+      <PageBar title={playlist?.name ?? ""} scrollY={scrollY} titleAt={coverSize + 20} />
+      {isOwn && <AddSongsModal isVisible={isAddSongsVisible} onClose={() => setIsAddSongsVisible(false)} playlistId={playlistId} />}
     </View>
   );
 });
+LocalPlaylistView.displayName = "LocalPlaylistView";
 
-// ── Styles ─────────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#08080d" },
-  glowBlob: { position: "absolute", width: width * 0.85, height: width * 0.85, borderRadius: width * 0.425, opacity: 0.14 },
-  stickyHeader: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 100, overflow: "hidden" },
-  stickyHeaderInner: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, height: 56 },
-  headerBtn: { width: 44, height: 44, justifyContent: "center", alignItems: "center" },
-  stickyTitle: { color: "#FFF", fontSize: 16, fontWeight: "800" },
-  navHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 20, marginBottom: 28 },
-  backBtnCircle: { width: 44, height: 44, borderRadius: 22, justifyContent: "center", alignItems: "center", overflow: "hidden" },
-  heroSection: { flexDirection: "column", alignItems: "center", paddingHorizontal: 20, marginBottom: 32 },
-  artWrapper: { width: width * 0.76, aspectRatio: 1, borderRadius: 24, marginBottom: 28, position: "relative" },
-  artGlassFrame: { flex: 1, padding: 7, borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, borderColor: "#504853", overflow: "hidden", backgroundColor: "#29252E" },
-  heroArt: { flex: 1, borderRadius: 17, overflow: "hidden" },
-  heroTextContainer: { width: "100%" },
-  heroTitle: { color: "#FFF", fontSize: 44, fontWeight: "900", letterSpacing: -1.5, lineHeight: 46, marginBottom: 8 },
-  heroDescription: { color: "rgba(170,170,185,0.55)", fontSize: 14, marginBottom: 6, lineHeight: 20 },
-  heroStats: { color: "rgba(170,170,185,0.65)", fontSize: 13, fontWeight: "500", marginBottom: 22 },
-  seedArtistsText: { color: "rgba(255, 255, 255, 0.65)", fontSize: 14, fontWeight: "600", marginBottom: 8 },
-  explanationContainer: { marginTop: 6, marginBottom: 16, borderRadius: 16, borderWidth: 1, borderColor: GLASS.borderSubtle, backgroundColor: "rgba(255,255,255,0.035)", overflow: "hidden" },
-  explanationHeader: { flexDirection: "row", alignItems: "center", paddingVertical: 12, paddingHorizontal: 14, gap: 8 },
-  explanationHeaderTitle: { flex: 1, color: "rgba(255,255,255,0.75)", fontSize: 13, fontWeight: "600" },
-  explanationBody: { paddingHorizontal: 14, paddingBottom: 14, borderTopWidth: 1, borderTopColor: GLASS.borderSubtle, paddingTop: 10 },
-  explanationBodyText: { color: "rgba(170,170,185,0.7)", fontSize: 13, lineHeight: 18 },
-  actionBtn: { width: 48, height: 48, borderRadius: 14, backgroundColor: "#2F2937", justifyContent: "center", alignItems: "center" },
-  selectedAction: { backgroundColor: "#514459" },
-  controlSection: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 20, marginBottom: 28 },
-  mainPlay: { flex: 1 },
-  playBtnShell: { height: 48, borderRadius: 14, backgroundColor: "#C9B7D8", flexDirection: "row", gap: 8, justifyContent: "center", alignItems: "center" },
-  playLabel: { color: "#211B27", fontSize: 15, fontWeight: "700" },
-  floatingHeader: { position: "absolute", left: 20, right: 20, flexDirection: "row", alignItems: "center", zIndex: 120 },
-  trackListSection: { gap: 2, marginBottom: 36, paddingHorizontal: 12 },
-  trackRow: { flexDirection: "row", alignItems: "center", paddingVertical: 11, paddingHorizontal: 14, borderRadius: 16, backgroundColor: "rgba(50,45,55,0.68)", marginHorizontal: 16, marginBottom: 4, borderWidth: StyleSheet.hairlineWidth, borderColor: "#3B3541", overflow: "hidden", position: "relative" },
-  activeTrackRow: { borderRadius: 16, borderColor: "rgba(191,90,242,0.18)" },
-  activeAccentBar: { position: "absolute", left: 0, top: 8, bottom: 8, width: 3, borderRadius: 2, backgroundColor: COLORS.primary },
-  trackIndexContainer: { width: 28, justifyContent: "center", alignItems: "center" },
-  trackIndex: { color: "rgba(170,170,185,0.65)", fontSize: 12, fontWeight: "700" },
-  trackArtWrapper: { width: 48, height: 48, borderRadius: 10, marginRight: 14, position: "relative", overflow: "hidden" },
-  trackArt: { width: 48, height: 48, borderRadius: 10 },
-  trackArtPlayOverlay: { ...StyleSheet.absoluteFillObject, borderRadius: 10, justifyContent: "center", alignItems: "center", overflow: "hidden" },
-  trackInfo: { flex: 1 },
-  trackName: { color: "#FFF", fontSize: 15, fontWeight: "700" },
-  trackArtist: { color: "rgba(170,170,185,0.65)", fontSize: 13, marginTop: 2 },
-  trackMeta: { flexDirection: "row", alignItems: "center", gap: 10 },
-  trackDuration: { color: "rgba(170,170,185,0.65)", fontSize: 12, fontWeight: "600", width: 38, textAlign: "right" },
-  trackDeleteBtn: { paddingHorizontal: 8, paddingVertical: 12, marginLeft: 2 },
-  trackLikeBtn: { paddingHorizontal: 8, paddingVertical: 12, marginLeft: 2 },
-  addSongsBtn: { borderRadius: 20, overflow: "hidden" },
-  emptyContainer: { alignItems: "center", justifyContent: "center", paddingVertical: 64, paddingHorizontal: 28 },
-  emptyTitle: { fontSize: 22, fontWeight: "800", color: "#FFF", marginTop: 4, marginBottom: 8 },
-  emptySubtitle: { fontSize: 14, color: "rgba(170,170,185,0.65)", textAlign: "center", lineHeight: 20, marginBottom: 28 },
+  root: { flex: 1, backgroundColor: palette.background },
+  add: { alignSelf: "stretch", marginTop: 12 },
+  dragging: { borderRadius: 16, backgroundColor: "#26242E" },
+  sheetSearch: { marginHorizontal: PAD, marginBottom: 10 },
+  sheetBusy: { marginTop: 40 },
 });

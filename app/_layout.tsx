@@ -5,26 +5,16 @@ import { ThemeProvider as NavigationThemeProvider, DarkTheme } from '@react-navi
 import { ThemeProvider, useTheme } from '../src/context/ThemeContext';
 import { MusicProvider, useNowPlayingTrack } from '../src/context/MusicContext';
 import { palette } from '../src/design/tokens';
-import {
-  StyleSheet,
-  View,
-  Text,
-  Platform,
-  TouchableOpacity,
-  InteractionManager,
-  PermissionsAndroid,
-  Dimensions,
-} from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
-const SW = Dimensions.get('window').width;
-import Animated, { useSharedValue, useAnimatedStyle, interpolate, Extrapolate, withSpring, withTiming, runOnJS, useFrameCallback } from 'react-native-reanimated';
+import Animated, { useSharedValue, useAnimatedStyle, interpolate, Extrapolate, useFrameCallback } from 'react-native-reanimated';
 import { RenderDiagnostics } from '../src/utils/render-diagnostics';
 
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useFonts, Inter_400Regular, Inter_500Medium } from '@expo-google-fonts/inter';
+import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
 import { Manrope_700Bold } from '@expo-google-fonts/manrope';
-import { GestureHandlerRootView, Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { enableFreeze } from 'react-native-screens';
 
 
@@ -39,14 +29,12 @@ SplashScreen.preventAutoHideAsync().catch(() => undefined);
 import PlayerOverlay from '../src/components/PlayerOverlay';
 import { RestoreBanner } from '../src/components/RestoreBanner';
 import { ReleasePrompts } from '../src/features/update/components/ReleasePrompts';
+import * as NavigationBar from 'expo-navigation-bar';
+import { GlassProvider, GlassTarget, LiquidAlertHost } from '../src/components/ui/glass';
 import { AnimatedSplashReveal } from '../src/components/ui/AnimatedSplashReveal';
 
 
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { requestIdleTask } from '../src/utils/idle-task';
-import * as Haptics from '@/src/utils/haptics';
 import { useReducedMotionPreference } from '../src/hooks/use-accessibility-preferences';
 import { MotionTiming } from '../src/design/motion';
 
@@ -159,6 +147,7 @@ export default function RootLayout() {
   const [fontsLoaded, error] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
+    Inter_600SemiBold,
     Manrope_700Bold,
   });
 
@@ -241,6 +230,14 @@ export default function RootLayout() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isGateReady) return;
+    // Bring back the last queue, paused. A new install has nothing of its own to restore.
+    import('../src/features/player/services/session-persistence.service').then(({ SessionPersistence }) => {
+      void SessionPersistence.initialize({ restore: initialRoute === '(tabs)' });
+    });
+  }, [isGateReady, initialRoute]);
+
   const [showSplashReveal, setShowSplashReveal] = React.useState(true);
   const nativeSplashHiddenRef = React.useRef(false);
 
@@ -271,6 +268,11 @@ export default function RootLayout() {
     }),
     []
   );
+
+  // The app is always dark, so Android's back/home buttons need light icons
+  useEffect(() => {
+    if (Platform.OS === 'android') NavigationBar.setStyle('dark');
+  }, []);
 
   const reduceMotion = useReducedMotionPreference();
   const expandProgress = useSharedValue(0);
@@ -310,10 +312,13 @@ export default function RootLayout() {
         <MusicProvider>
           <GestureHandlerRootView style={styles.root}>
             <BackPriorityProvider>
+            <GlassProvider>
             <StartupOnboardingGate initialRoute={initialRoute} isGateReady={isGateReady} />
             <RootNavigationBack />
             <DynamicTrackTheme />
             <StatusBar style="light" translucent backgroundColor="transparent" />
+            <GlassTarget layer="window" style={styles.root}>
+            <GlassTarget layer="content" style={styles.root}>
             <Animated.View style={stackStyle}>
               <Stack
                 initialRouteName={initialRoute}
@@ -357,9 +362,13 @@ export default function RootLayout() {
                 <Stack.Screen name="software_update" />
               </Stack>
             </Animated.View>
+            </GlassTarget>
             <PlayerOverlay expandProgress={expandProgress} />
             <RestoreBanner />
+            </GlassTarget>
             {!showSplashReveal && <ReleasePrompts />}
+            <LiquidAlertHost />
+            </GlassProvider>
             </BackPriorityProvider>
             {showSplashReveal && (
               <AnimatedSplashReveal

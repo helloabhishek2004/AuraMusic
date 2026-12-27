@@ -887,8 +887,12 @@ class AuraYouTubeEngine(private val context: Context) {
                         result.put("art", artwork)
                         result.put("description", desc)
                         
+                        result.put("listeners", header?.optJSONObject("monthlyListenerCount")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text") ?: "")
+
                         val songsArray = JSONArray()
                         val albumsArray = JSONArray()
+                        val singlesArray = JSONArray()
+                        val relatedArray = JSONArray()
 
                         val tabs = root.optJSONObject("contents")?.optJSONObject("singleColumnBrowseResultsRenderer")?.optJSONArray("tabs")
                             ?: root.optJSONObject("contents")?.optJSONObject("twoColumnBrowseResultsRenderer")?.optJSONObject("secondaryContents")?.optJSONObject("sectionListRenderer")?.optJSONArray("contents")
@@ -900,6 +904,10 @@ class AuraYouTubeEngine(private val context: Context) {
                                 val s = sections.optJSONObject(i) ?: continue
                                 val shelf = s.optJSONObject("musicShelfRenderer") ?: s.optJSONObject("musicCarouselShelfRenderer") ?: continue
                                 val items = shelf.optJSONArray("contents") ?: continue
+
+                                // The short song shelf links to the artist's full song list
+                                val fullList = shelf.optJSONObject("bottomEndpoint")?.optJSONObject("browseEndpoint")?.optString("browseId") ?: ""
+                                if (fullList.startsWith("VL") && !result.has("songsListId")) result.put("songsListId", fullList)
                                 
                                 for (j in 0 until items.length()) {
                                     val item = items.optJSONObject(j) ?: continue
@@ -917,7 +925,17 @@ class AuraYouTubeEngine(private val context: Context) {
                                             alb.put("id", albumId)
                                             alb.put("title", albumTitle)
                                             alb.put("art", albumArt)
-                                            albumsArray.put(alb)
+                                            // Albums say only their year; singles and EPs say what they are first
+                                            val details = twoRow.optJSONObject("subtitle")?.optJSONArray("runs")
+                                            val detailCount = details?.length() ?: 0
+                                            when {
+                                                albumId.startsWith("UC") -> relatedArray.put(alb)
+                                                albumId.startsWith("MPRE") -> {
+                                                    alb.put("year", details?.optJSONObject(detailCount - 1)?.optString("text")?.takeIf { it.matches(Regex("\\d{4}")) } ?: "")
+                                                    if (detailCount > 1) singlesArray.put(alb) else albumsArray.put(alb)
+                                                }
+                                                // Playlists that only feature the artist are not their releases
+                                            }
                                         }
                                     }
                                     
@@ -943,6 +961,8 @@ class AuraYouTubeEngine(private val context: Context) {
 
                         result.put("songs", songsArray)
                         result.put("albums", albumsArray)
+                        result.put("singles", singlesArray)
+                        result.put("related", relatedArray)
                         
                         continuation.resume(result)
                     } catch (e: Exception) {

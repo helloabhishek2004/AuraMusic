@@ -53,7 +53,7 @@ export const MUSIC_GENRES: GenreItem[] = [
   {
     id: 'indie',
     name: 'Indie & Alt',
-    icon: 'sparkles',
+    icon: 'disc',
     gradient: ['#30D158', '#34C759'],
     searchQuery: 'Indie Rock Alternative Hits',
     description: 'Heartfelt songwriting and alternative discoveries',

@@ -2,7 +2,6 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { useDownloadStore } from '../store/download.store';
 import { CacheManager } from '../../cache/services/cache-manager.service';
 import { AuraDownload } from '../../../services/native-core';
-import { Alert } from 'react-native';
 
 class DownloadCleanupService {
   /**

@@ -34,6 +34,10 @@ class MainActivity : ReactActivity() {
     SplashScreenManager.registerOnActivity(this)
     // @generated end expo-splashscreen
     super.onCreate(null)
+    // Phones stay upright. Tablets and unfolded phones may turn.
+    if (resources.configuration.smallestScreenWidthDp >= 600) {
+      requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+    }
     onBackPressedDispatcher.addCallback(this, backPressedCallback)
     enableOptimalRefreshRate()
   }

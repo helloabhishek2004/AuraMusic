@@ -10,7 +10,7 @@ assignees: ''
 A clear and concise description of the bug.
 
 ## Environment
-- **AuraMusic Version**: [e.g., 5.0.0]
+- **AuraMusic Version**: [e.g., 5.0.1]
 - **Device Model**: [e.g., Google Pixel 7, Samsung Galaxy S23, iQOO Neo6, Vivo I2202]
 - **Android Version**: [e.g., Android 14, Android 13]
 - **Connection Type**: [e.g., Wi-Fi, 5G/LTE, Offline]

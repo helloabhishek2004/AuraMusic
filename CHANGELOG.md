@@ -8,6 +8,58 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [5.0.1] - 2026-12-27
+
+- Added a prominent Update now button and a smaller Maybe later option.
+
+- Home now builds its mixes from what you play, finish, like and skip. Your Supermix, up to five Daily Mixes that each keep to one style, and a weekly Discover mix made only of songs you haven't played.
+- Autoplay follows the last few songs instead of only the current one, and steers away from artists you skip.
+- Shuffle no longer drops songs from the queue, and a new album or playlist is shuffled when shuffle is on.
+- Songs you add to the queue now play before the ones autoplay picked. Adding a song when nothing is queued starts it.
+- Likes, playlists and history now update everywhere at once, including the heart in the notification.
+- Playlist changes are saved in the order you make them, and playlists that never reached the database are saved on the next start.
+- Backups now keep an older copy next to the newest one, and restore uses it when the newest is damaged.
+- Restoring now adds to your library. Newer likes, songs added to playlists, play counts and downloads stay.
+- Restored history and Home appear straight away, without restarting the app.
+- Corrected Help and the Privacy Policy. They now cover the backup file in Documents, where downloads are stored, every lyrics service, and the audio qualities in Settings.
+- Animated the onboarding pages, ending with the artists you chose.
+- Added tablet layouts. Pages keep a readable width, grids show more, and the player puts the artwork beside the controls when the tablet is on its side. Tablets can now rotate.
+- Large covers now load a sharp picture instead of a stretched thumbnail.
+- The player no longer shows "Playing Track" when a chosen song cannot load and the previous one keeps playing.
+- The queue no longer opens with a blank space at the top when only a few songs are left.
+- Redesigned every screen in one calm style. Glass is used for floating bars, sheets and the player, and purple marks only what is playing, liked or chosen. Neon colours, glows and sparkle icons are gone.
+- Album, playlist and connected playlist pages now share one layout with Play, Shuffle and Download. Shuffle on an album now plays it, and the artist's name opens their page.
+- Home starts with a few shelves and gains more as you listen. It no longer repeats a song, mix or cover, and artists and covers come from live music, with built-in ones only as a fallback.
+- What plays next follows the current song, and leaves out repeats and songs you usually skip.
+- Rebuilt the lyrics page, queue and onboarding, and redesigned artist pages around the artist's photo.
+- Swiping the artwork follows your finger, and the background no longer blinks when the song changes.
+- Long song and artist names scroll by themselves every few seconds.
+- The mini player no longer covers buttons at the end of a page, such as Buy Me a Coffee.
+- Playback updates the app once a second instead of five times while it is off screen, and downloads are no longer rescanned in the background.
+- Tapping a downloaded song's tick now asks before removing it.
+- Added screen reader labels, larger text support and calmer motion when Android's animations are off.
+- Fixed songs added from a playlist's search showing a wrong length.
+- Fixed playback looping when a track appeared more than once in the queue. Play next and Add to queue now move a track that is already queued.
+- Menus, pickers and confirmations now open as Liquid Glass bottom sheets that follow your finger, close with a flick or Back, and sit above the keyboard. This covers song, queue and player menus, sleep timer, add to playlist, audio quality, connected services, cleanup, permissions and every alert.
+- The navigation bar, mini player and sheets now truly blur what is behind them on Android 12 and later. Older versions use a solid tint.
+- Fixed the white strip behind Android's back and home buttons.
+- Fixed the keyboard covering Continue on the welcome name page, and the loading message overlapping artists.
+- Stopped drawing an animated background that was hidden behind every tab.
+- Removed the player's device picker, which listed Bluetooth and Cast options that did nothing.
+- Fixed repeat release builds keeping an old update date, which let a published update replace a newer APK.
+- Fixed Local Library stopping after one song. The next song on the device was being looked up online.
+- Fixed albums made from your own downloads failing to open offline.
+- Fixed the keyboard covering the name field in Create Playlist.
+- Fixed the queue collapsing to one track after removing the playing track from its playlist.
+- Fixed the delete button in Downloads. It waited about seven seconds for its animation before deleting anything.
+- YouTube likes now load in full, up to 3,000, instead of stopping early. Songs that YouTube files outside its Music category are included, and a failed request no longer shortens the list.
+- Reopening the app now brings back the last queue, song and position, paused. Press play to continue.
+- Songs that finish and lead straight into the next one are now saved in the native listening history.
+- Removed unused packages and retained all three CPU architectures supported by 4.1.
+- Updated build tools with known security warnings.
+- Removed unused screens, styles, helpers, packages and the old proof-of-concept native module.
+- Split the Home, Search and Artist screens into smaller files and added automatic checks for pull requests.
+
 ## [4.1.0] - 2026-12-06
 
 - Registered the Android Media3 session with its service at playback startup.

@@ -33,11 +33,10 @@ export interface ArtistDetails {
   thumbnail: string;
   subscribers?: string;
   songs: MusicTrack[];
-  songs_params?: string;
+  /** The artist's full song list, when there is one */
+  songsListId?: string;
   albums: AlbumDetails[];
-  albums_params?: string;
   singles: AlbumDetails[];
-  singles_params?: string;
   related: ArtistBasicInfo[];
 }
 

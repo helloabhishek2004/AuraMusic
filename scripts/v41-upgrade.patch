@@ -1,0 +1,113 @@
+diff --git a/app/software_update.tsx b/app/software_update.tsx
+index cfdf489..3cad24b 100644
+--- a/app/software_update.tsx
++++ b/app/software_update.tsx
+@@ -1,7 +1,7 @@
+ import { Ionicons } from '@expo/vector-icons';
+ import { useRouter } from 'expo-router';
+ import * as Updates from 'expo-updates';
+-import { useEffect } from 'react';
++import { useEffect, useRef } from 'react';
+ import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+ import { SafeAreaView } from 'react-native-safe-area-context';
+ 
+@@ -21,6 +21,23 @@ export default function SoftwareUpdateScreen() {
+     return () => subscription.remove();
+   }, [checkForUpdates, revertToReady]);
+ 
++  const lastPhase = useRef(state.phase);
++  const awaitingPermission = useRef(false);
++  useEffect(() => {
++    const completed = lastPhase.current === 'DOWNLOADING' && state.phase === 'READY_TO_INSTALL';
++    lastPhase.current = state.phase;
++    if (completed && AppState.currentState === 'active') void useUpdateStore.getState().installUpdate();
++  }, [state.phase]);
++  useEffect(() => {
++    const listener = AppState.addEventListener('change', status => {
++      if (status !== 'active' || !awaitingPermission.current) return;
++      awaitingPermission.current = false;
++      const store = useUpdateStore.getState();
++      if (store.phase === 'READY_TO_INSTALL') void store.installUpdate();
++    });
++    return () => listener.remove();
++  }, []);
++
+   const downloading = state.phase === 'DOWNLOADING';
+   const ready = state.phase === 'READY_TO_INSTALL' || state.phase === 'INSTALLING';
+   const release = state.hasUpdate ? state.releaseInfo : null;
+@@ -85,6 +102,7 @@ export default function SoftwareUpdateScreen() {
+                 <Text style={styles.body}>Android needs permission to install the update from AuraMusic.</Text>
+                 <Button title="Open Android settings" onPress={() => {
+                   state.setPermissionModalVisible(false);
++                  awaitingPermission.current = true;
+                   void state.requestInstallPermission();
+                 }} />
+               </View>
+diff --git a/src/features/update/components/ReleasePrompts.tsx b/src/features/update/components/ReleasePrompts.tsx
+index 1545c56..f8c4a88 100644
+--- a/src/features/update/components/ReleasePrompts.tsx
++++ b/src/features/update/components/ReleasePrompts.tsx
+@@ -76,21 +76,21 @@ export function ReleasePrompts() {
+       <Modal visible={showRelease} transparent animationType="none" onRequestClose={dismissRelease}>
+         <View style={styles.scrim}>
+           <Animated.View accessibilityViewIsModal entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)} style={styles.dialog}>
+-            <Text accessibilityRole="header" style={styles.title}>AuraMusic {release?.version}</Text>
++            <Text accessibilityRole="header" style={styles.title}>{release?.tag === 'v5.0.1' ? 'Introducing AuraMusic 5' : 'AuraMusic ' + release?.version}</Text>
+             <Text style={styles.text}>A new version is available.</Text>
+             <ScrollView style={styles.notes} contentContainerStyle={styles.noteSpacing}>
+-              {highlights.slice(0, 6).map((item, index) => <Text key={index} style={styles.text}>• {item}</Text>)}
++              {highlights.slice(0, 4).map((item, index) => <Text key={index} style={styles.text}>• {item}</Text>)}
+             </ScrollView>
+             <View style={styles.actions}>
+-              <Pressable accessibilityRole="button" style={styles.tap} onPress={dismissRelease}>
+-                <Text style={styles.text}>Cancel</Text>
+-              </Pressable>
+               <Pressable accessibilityRole="button" style={[styles.tap, styles.primary]} onPress={() => {
+                 dismissRelease();
+                 router.push('/software_update');
+                 void useUpdateStore.getState().startDownload();
+               }}>
+-                <Text style={styles.primaryText}>Update</Text>
++                <Text style={styles.primaryText}>Update now</Text>
++              </Pressable>
++              <Pressable accessibilityRole="button" style={styles.tap} onPress={dismissRelease}>
++                <Text style={styles.later}>Maybe later</Text>
+               </Pressable>
+             </View>
+           </Animated.View>
+@@ -102,16 +102,17 @@ export function ReleasePrompts() {
+ 
+ const styles = StyleSheet.create({
+   scrim: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: 'rgba(9,8,12,0.7)' },
+-  dialog: { width: '100%', maxWidth: 420, backgroundColor: '#24202B', borderColor: '#413949', borderWidth: 1, borderRadius: 24, padding: 22, gap: 10 },
++  dialog: { width: '100%', maxWidth: 420, maxHeight: '95%', backgroundColor: '#24202B', borderColor: '#413949', borderWidth: 1, borderRadius: 24, padding: 22, gap: 10 },
+   title: { color: '#F4F0F6', fontSize: 25, fontWeight: '700', letterSpacing: -0.6 },
+   text: { color: '#E4DCE8', fontSize: 15, lineHeight: 21 },
+-  notes: { maxHeight: 250 },
++  notes: { maxHeight: 250, flexShrink: 1 },
+   noteSpacing: { gap: 8, paddingVertical: 6 },
+-  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 12, marginTop: 8 },
++  later: { fontSize: 14, color: '#C8BFD1' },
++  actions: { gap: 2, marginTop: 8 },
+   tap: { minHeight: 46, minWidth: 48, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
+   action: { color: '#DECCE9', fontWeight: '700' },
+-  primary: { backgroundColor: '#C9B7D8', paddingHorizontal: 20, borderRadius: 12 },
+-  primaryText: { color: '#231C2B', fontWeight: '700' },
++  primary: { minHeight: 56, backgroundColor: '#CCAAFF', paddingHorizontal: 20, borderRadius: 12 },
++  primaryText: { fontSize: 18, color: '#231C2B', fontWeight: '700' },
+   snackbar: { position: 'absolute', left: 16, right: 16, zIndex: 200, elevation: 10, flexDirection: 'row', alignItems: 'center', backgroundColor: '#24202B', borderColor: '#413949', borderWidth: 1, borderRadius: 16, paddingLeft: 14 },
+   snackText: { flex: 1 },
+ });
+diff --git a/src/features/update/services/update.service.ts b/src/features/update/services/update.service.ts
+index 7d1adb7..17b3722 100644
+--- a/src/features/update/services/update.service.ts
++++ b/src/features/update/services/update.service.ts
+@@ -179,7 +179,7 @@ class UpdateServiceClass {
+     const result = await this.activeDownload.downloadAsync();
+     this.activeDownload = null;
+ 
+-    if (!result || !result.uri) {
++    if (!result || !result.uri || result.status !== 200) {
+       throw new Error('Download failed or was cancelled');
+     }
+ 

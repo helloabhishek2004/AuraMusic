@@ -1,7 +1,6 @@
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
-import * as Linking from 'expo-linking';
-import { SecureTokenStorage, SpotifyAuthTokens } from './secure-token-storage';
+import { SecureTokenStorage } from './secure-token-storage';
 
 export const SPOTIFY_REDIRECT_URI = 'auramusic://auth/spotify';
 export const SPOTIFY_AUTH_ENDPOINT = 'https://accounts.spotify.com/authorize';

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
+import { StyleSheet, View, Text } from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -7,10 +7,11 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import { RestoreValidatorService, RestoreNotice } from '../services/restore-validator.service';
 import { useTasteProfileStore } from '../features/taste-profile/store/taste-profile.store';
-import { LiquidGlass } from './ui/liquid-glass';
+import { SheetButton } from './ui/glass';
+import { MotionSpring } from '../design/motion';
+import { palette } from '../design/tokens';
 
 export function RestoreBanner() {
   const insets = useSafeAreaInsets();
@@ -28,7 +29,7 @@ export function RestoreBanner() {
     const unsubscribe = RestoreValidatorService.subscribe((n) => {
       setNotice(n);
       if (n.message) {
-        translateY.value = withSpring(0, { damping: 16, stiffness: 150 });
+        translateY.value = withSpring(0, MotionSpring.SHEET);
         opacity.value = withTiming(1, { duration: 250 });
       } else {
         translateY.value = withTiming(-100, { duration: 200 });
@@ -55,82 +56,32 @@ export function RestoreBanner() {
       ]}
       pointerEvents="box-none"
     >
-      <LiquidGlass style={styles.glass} intensity={30}>
-        <View style={styles.content}>
-          <View style={styles.iconContainer}>
-            <Ionicons name="cloud-done-outline" size={20} color="#0A84FF" />
-          </View>
-          <View style={styles.textContainer}>
-            <Text style={styles.title}>Library Restored</Text>
-            <Text style={styles.message}>{notice.message}</Text>
-          </View>
-          <TouchableOpacity
-            style={styles.dismissButton}
-            onPress={() => RestoreValidatorService.dismissNotice()}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.dismissText}>OK</Text>
-          </TouchableOpacity>
+      <View style={styles.banner} accessibilityLiveRegion="polite">
+        <View style={styles.text}>
+          <Text style={styles.title}>Library Restored</Text>
+          <Text style={styles.message}>{notice.message}</Text>
         </View>
-      </LiquidGlass>
+        <SheetButton label="OK" onPress={() => RestoreValidatorService.dismissNotice()} style={styles.button} />
+      </View>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    zIndex: 9999,
-  },
-  glass: {
-    borderRadius: 16,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
-    backgroundColor: 'rgba(20, 20, 25, 0.85)',
-  },
-  content: {
+  container: { position: 'absolute', left: 16, right: 16, zIndex: 9999 },
+  banner: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
     gap: 12,
+    padding: 12,
+    paddingLeft: 18,
+    borderRadius: 26,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: '#26242E',
   },
-  iconContainer: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(10, 132, 255, 0.15)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  textContainer: {
-    flex: 1,
-  },
-  title: {
-    color: '#FFF',
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: -0.2,
-  },
-  message: {
-    color: 'rgba(255, 255, 255, 0.7)',
-    fontSize: 11,
-    fontWeight: '400',
-    marginTop: 2,
-    lineHeight: 15,
-  },
-  dismissButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-  },
-  dismissText: {
-    color: '#FFF',
-    fontSize: 12,
-    fontWeight: '600',
-  },
+  text: { flex: 1 },
+  title: { fontFamily: 'Inter_600SemiBold', fontSize: 16, color: palette.ink },
+  message: { fontFamily: 'Inter_400Regular', fontSize: 14, lineHeight: 19, color: palette.inkMuted, marginTop: 2 },
+  button: { minWidth: 72 },
 });

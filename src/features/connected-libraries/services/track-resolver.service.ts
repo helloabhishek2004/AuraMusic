@@ -2,6 +2,7 @@ import { ExternalTrack } from '../types/provider';
 import { PlayerTrack } from '@/src/features/player/types/player';
 import { musicService } from '@/src/services/api/music';
 import { SearchEntity } from '@/src/utils/search-utils';
+import { toImportedYouTubeTrack } from './youtube-api.service';
 
 /**
  * Deterministic Candidate-Scoring Track Resolver
@@ -14,8 +15,6 @@ import { SearchEntity } from '@/src/utils/search-utils';
  * 5. Minimum confidence threshold: 0.65
  * 6. Returns canonical PlayerTrack OR null (NEVER silently selects weak candidates).
  */
-
-const CONFIDENCE_THRESHOLD = 0.65;
 
 const VERSION_MODIFIERS = ['live', 'acoustic', 'karaoke', 'instrumental', 'remix', 'extended'] as const;
 
@@ -151,21 +150,8 @@ class TrackResolverService {
     }
 
     // Verified YouTube API entries already carry a canonical YouTube videoId and duration.
-    if (
-      external.providerId === 'ytmusic' &&
-      /^[a-zA-Z0-9_-]{6,}$/.test(external.externalId) &&
-      typeof external.durationMs === 'number'
-    ) {
-      const directTrack: PlayerTrack = {
-        id: external.externalId,
-        title: external.title || 'Unknown Title',
-        artist: external.artist || 'Unknown Artist',
-        art: external.artworkUrl || '',
-        url: '', // Resolved on demand by AuraPlayer stream resolver
-        duration: external.durationMs,
-        album: external.album,
-        source: 'ytmusic_imported',
-      };
+    const directTrack = external.providerId === 'ytmusic' ? toImportedYouTubeTrack(external) : null;
+    if (directTrack) {
       this.resolutionCache.set(cacheKey, directTrack);
       return directTrack;
     }

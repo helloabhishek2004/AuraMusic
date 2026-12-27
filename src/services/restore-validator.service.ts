@@ -125,7 +125,7 @@ export class RestoreValidatorService {
     // 6. Analytics & Recommendation Signal Regeneration (Only on restored install; normal launches defer this to idle)
     if (isRestored) {
       try {
-        await useAnalyticsStore.getState().initialize();
+        await useAnalyticsStore.getState().initialize({ force: true });
         console.info('[AuraRestore] Analytics affinities rebuilt from Room history.');
       } catch (e) {
         console.warn('[AuraRestore] Analytics affinity rebuild error:', e);
@@ -216,7 +216,7 @@ export class RestoreValidatorService {
 
     // 5. Rebuild Analytics affinities and regenerate fresh recommendations
     try {
-      await useAnalyticsStore.getState().initialize();
+      await useAnalyticsStore.getState().initialize({ force: true });
       console.info('[AuraRestore] Analytics affinities refreshed.');
     } catch (e) {
       console.warn('[AuraRestore] Analytics refresh error during manual restore:', e);

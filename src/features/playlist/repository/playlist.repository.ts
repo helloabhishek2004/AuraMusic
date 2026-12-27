@@ -16,6 +16,22 @@ const MIGRATION_FLAG_KEY = 'aura-playlists-migrated-v4';
 
 export class PlaylistRepository {
   private static isInitialized = false;
+  private static lastWrite: Promise<unknown> = Promise.resolve();
+
+  /** Edits are saved in the order they were made, so a song never reaches a playlist that isn't saved yet. */
+  private static inOrder<T>(write: () => Promise<T>): Promise<T> {
+    const result = this.lastWrite.then(write);
+    this.lastWrite = result.catch(() => undefined);
+    return result;
+  }
+
+  /** Saves playlists that exist in the app but never reached the database. */
+  static async saveMissing(playlists: Record<string, Playlist>): Promise<void> {
+    if (!isNativeCoreAvailable() || !AuraPlaylist) return;
+    const module = AuraPlaylist;
+    await this.inOrder(() => module.syncPlaylistsFromJs(JSON.stringify(playlists)))
+      .catch((e) => console.error('[PlaylistRepository] Error saving missing playlists:', e));
+  }
 
   /**
    * Initializes playlist persistence.
@@ -131,7 +147,8 @@ export class PlaylistRepository {
   ): Promise<boolean> {
     if (!isNativeCoreAvailable() || !AuraPlaylist) return true;
     try {
-      return await AuraPlaylist.createPlaylist(
+      const module = AuraPlaylist;
+      return await this.inOrder(() => module.createPlaylist(
         id,
         name,
         description || null,
@@ -139,7 +156,7 @@ export class PlaylistRepository {
         coverArt || null,
         gradientColors[0] || null,
         gradientColors[1] || null
-      );
+      ));
     } catch (e) {
       console.error('[PlaylistRepository] Error creating playlist:', e);
       return false;
@@ -152,7 +169,8 @@ export class PlaylistRepository {
   static async renamePlaylist(id: string, newName: string): Promise<boolean> {
     if (!isNativeCoreAvailable() || !AuraPlaylist) return true;
     try {
-      return await AuraPlaylist.renamePlaylist(id, newName);
+      const module = AuraPlaylist;
+      return await this.inOrder(() => module.renamePlaylist(id, newName));
     } catch (e) {
       console.error(`[PlaylistRepository] Error renaming playlist ${id}:`, e);
       return false;
@@ -165,7 +183,8 @@ export class PlaylistRepository {
   static async deletePlaylist(id: string): Promise<boolean> {
     if (!isNativeCoreAvailable() || !AuraPlaylist) return true;
     try {
-      return await AuraPlaylist.deletePlaylist(id);
+      const module = AuraPlaylist;
+      return await this.inOrder(() => module.deletePlaylist(id));
     } catch (e) {
       console.error(`[PlaylistRepository] Error deleting playlist ${id}:`, e);
       return false;
@@ -188,7 +207,8 @@ export class PlaylistRepository {
         art: track.art || track.artworkUrl || track.thumbnail || '',
         artworkUrl: track.artworkUrl || track.art || track.thumbnail || '',
       };
-      return await AuraPlaylist.addTrack(playlistId, normalized);
+      const module = AuraPlaylist;
+      return await this.inOrder(() => module.addTrack(playlistId, normalized));
     } catch (e) {
       console.error(`[PlaylistRepository] Error adding track to playlist ${playlistId}:`, e);
       return false;
@@ -211,7 +231,8 @@ export class PlaylistRepository {
         art: track.art || track.artworkUrl || track.thumbnail || '',
         artworkUrl: track.artworkUrl || track.art || track.thumbnail || '',
       }));
-      return await AuraPlaylist.addTracks(playlistId, normalizedList);
+      const module = AuraPlaylist;
+      return await this.inOrder(() => module.addTracks(playlistId, normalizedList));
     } catch (e) {
       console.error(`[PlaylistRepository] Error adding multiple tracks to playlist ${playlistId}:`, e);
       return 0;
@@ -224,7 +245,8 @@ export class PlaylistRepository {
   static async removeTrack(playlistId: string, trackId: string): Promise<boolean> {
     if (!isNativeCoreAvailable() || !AuraPlaylist) return true;
     try {
-      return await AuraPlaylist.removeTrack(playlistId, trackId);
+      const module = AuraPlaylist;
+      return await this.inOrder(() => module.removeTrack(playlistId, trackId));
     } catch (e) {
       console.error(`[PlaylistRepository] Error removing track ${trackId} from playlist ${playlistId}:`, e);
       return false;
@@ -237,7 +259,8 @@ export class PlaylistRepository {
   static async reorderTracks(playlistId: string, orderedTrackIds: string[]): Promise<boolean> {
     if (!isNativeCoreAvailable() || !AuraPlaylist) return true;
     try {
-      return await AuraPlaylist.reorderTracks(playlistId, orderedTrackIds);
+      const module = AuraPlaylist;
+      return await this.inOrder(() => module.reorderTracks(playlistId, orderedTrackIds));
     } catch (e) {
       console.error(`[PlaylistRepository] Error reordering tracks in playlist ${playlistId}:`, e);
       return false;
@@ -250,7 +273,8 @@ export class PlaylistRepository {
   static async clearPlaylist(playlistId: string): Promise<boolean> {
     if (!isNativeCoreAvailable() || !AuraPlaylist) return true;
     try {
-      return await AuraPlaylist.clearPlaylist(playlistId);
+      const module = AuraPlaylist;
+      return await this.inOrder(() => module.clearPlaylist(playlistId));
     } catch (e) {
       console.error(`[PlaylistRepository] Error clearing playlist ${playlistId}:`, e);
       return false;

@@ -17,6 +17,7 @@
   "exclude": [
     "node_modules",
     "website",
+    "dist",
     "website_vite_backup",
     "website_nextjs_backup"
   ]

@@ -47,20 +47,6 @@ export function normalizePlaybackUri(uri?: string): string {
   return trimmed;
 }
 
-export function getPlaybackSourceType(track: PlayerTrack): PlaybackSourceType {
-  const uri = normalizePlaybackUri(track.url);
-  const scheme = getUriScheme(uri);
-
-  if (track.isLocal && scheme === "content") return "local";
-  if (track.isLocal && scheme === "file") {
-    if (uri.includes("/aura/audio/")) return "download";
-    if (uri.includes("/aura_tracks/")) return "cache";
-    return "local";
-  }
-  if (scheme === "http" || scheme === "https") return "stream";
-  return "unknown";
-}
-
 export async function resolveTrack(t: PlayerTrack, preloadedTrack?: PlayerTrack | null): Promise<PlayerTrack> {
   const directUrl = normalizePlaybackUri(t.url);
   const directScheme = getUriScheme(directUrl);

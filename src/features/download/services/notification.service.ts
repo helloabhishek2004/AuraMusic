@@ -1,6 +1,5 @@
 import { useDownloadStore } from "../store/download.store";
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
 
 // Configure notification category and listener once
 let isListenerSet = false;

@@ -842,6 +842,135 @@ test('YouTubeApiService.fetchLikedCollection falls back to videos?myRating=like 
   }
 });
 
+// Serves `likes` as the account's paged likes playlist. `fail(url)` may return a status to fail with.
+function serveLikes(likes, fail = () => 0) {
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+  return async (url) => {
+    const { pathname, searchParams } = new URL(String(url));
+    const status = fail(String(url));
+    if (status) return json({}, status);
+    if (pathname.endsWith('/channels')) {
+      return json({ items: [{ contentDetails: { relatedPlaylists: { likes: 'LL_BIG' } } }] });
+    }
+    if (pathname.endsWith('/playlistItems')) {
+      const start = Number(searchParams.get('pageToken') || 0);
+      return json({
+        items: likes.slice(start, start + 50).map((like) => ({
+          snippet: { title: like.title, videoOwnerChannelTitle: like.channel, resourceId: { videoId: like.id } },
+        })),
+        nextPageToken: start + 50 < likes.length ? String(start + 50) : undefined,
+      });
+    }
+    const ids = searchParams.get('id').split(',');
+    return json({
+      items: likes.filter((like) => ids.includes(like.id)).map((like) => ({
+        id: like.id,
+        snippet: { categoryId: like.category || '10' },
+        contentDetails: { duration: like.duration || 'PT3M' },
+        status: { privacyStatus: 'public' },
+      })),
+    });
+  };
+}
+const manyLikes = (count) => Array.from({ length: count }, (_, i) => ({
+  id: `like_${String(i).padStart(5, '0')}`, title: `Song ${i}`, channel: `Artist ${i} - Topic`,
+}));
+
+test('YouTube likes load every page and keep songs filed outside the Music category', async () => {
+  const originalFetch = globalThis.fetch;
+  googleSigninMock.GoogleSignin.getTokens = async () => ({ accessToken: 'likes-token' });
+  try {
+    globalThis.fetch = serveLikes(manyLikes(1234));
+    const big = (await YouTubeApiService.fetchLikedCollection()).playlist;
+    assert.equal(big.trackCount, 1234);
+    assert.equal(big.tracks.at(-1).title, 'Song 1233');
+    assert.equal(big.otherVideoCount, 0);
+
+    const other = (id, title, channel, duration) => ({ id: `mixed_${id}`, title, channel, category: '24', duration });
+    globalThis.fetch = serveLikes([
+      other('a', 'Blue Sky', 'Some Artist - Topic'),
+      other('b', 'Blue Sky (Official Music Video)', 'Film House'),
+      other('c', 'Blue Sky | Lyrical | New Film', 'Film House'),
+      other('d', 'Blue Sky', 'Sunrise Music'),
+      other('e', 'Blue Sky ft. Someone', 'Film House'),
+      other('f', 'Weekend Vlog', 'Someone'),
+      other('g', 'Blue Sky Official Trailer', 'Film House'),
+      other('h', 'Music Podcast 12', 'Sunrise Music'),
+      other('i', 'Lyrics marathon', 'Someone', 'PT2H'),
+      other('j', 'Cooking rice', 'Someone'),
+    ]);
+    const mixed = (await YouTubeApiService.fetchLikedCollection()).playlist;
+    assert.deepEqual(mixed.tracks.map((track) => track.externalId.slice(-1)), ['a', 'b', 'c', 'd', 'e']);
+    assert.equal(mixed.otherVideoCount, 5);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('A brief YouTube failure is retried, and a lasting one never returns a shortened list', async () => {
+  const originalFetch = globalThis.fetch;
+  googleSigninMock.GoogleSignin.getTokens = async () => ({ accessToken: 'likes-token' });
+  try {
+    let failures = 0;
+    globalThis.fetch = serveLikes(manyLikes(120), (url) => url.includes('pageToken=50') && failures++ === 0 ? 503 : 0);
+    assert.equal((await YouTubeApiService.fetchLikedCollection()).playlist.trackCount, 120);
+
+    for (const broken of ['pageToken=50', 'id=like_00050']) {
+      globalThis.fetch = serveLikes(manyLikes(120), (url) => url.includes(broken) || url.includes('myRating') ? 403 : 0);
+      const result = await YouTubeApiService.fetchLikedCollection();
+      assert.equal(result.playlist, null);
+      assert.ok(result.error);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Thousands of likes are saved in a small row and restored in full', () => {
+  const { partialize, merge } = useConnectedLibrariesStore.persist.getOptions();
+  const current = useConnectedLibrariesStore.getState();
+  const tracks = Array.from({ length: 3000 }, (_, i) => ({
+    externalId: `like_${String(i).padStart(6, '0')}`,
+    title: `A fairly ordinary song title number ${i}`,
+    artist: 'A Typical Artist',
+    artworkUrl: 'https://i.ytimg.com/vi/abcdefghijk/maxresdefault.jpg',
+    providerId: 'ytmusic',
+    durationMs: 180000 + i,
+    externalUrl: `https://www.youtube.com/watch?v=like_${String(i).padStart(6, '0')}`,
+    likedAt: '2026-12-05T10:00:00Z',
+    categoryId: '10',
+    isAvailable: true,
+  }));
+  const resolvedTracks = tracks.map((track) => ({
+    id: track.externalId, title: track.title, artist: track.artist, art: track.artworkUrl, url: '',
+    duration: track.durationMs, album: undefined, source: 'ytmusic_imported',
+  }));
+  const key = 'ytmusic:LL_BIG';
+  const playlist = { providerId: 'ytmusic', externalTracks: tracks.slice(0, 2), resolvedTracks: resolvedTracks.slice(0, 2) };
+  const state = {
+    ...current,
+    devScenario: 'REAL',
+    services: {
+      ...current.services,
+      ytmusic: { ...current.services.ytmusic, likedCollection: { externalId: 'LL_BIG', trackCount: 3000, tracks } },
+    },
+    playlistCache: { [key]: { providerId: 'ytmusic', externalTracks: tracks, resolvedTracks }, 'ytmusic:PL': playlist },
+  };
+
+  const saved = JSON.stringify(partialize(state));
+  assert.ok(saved.length < 1_000_000, `saved ${saved.length} bytes`);
+  const restored = merge(JSON.parse(saved), current);
+  assert.deepEqual(restored.services.ytmusic.likedCollection.tracks, tracks);
+  assert.deepEqual(restored.playlistCache[key].externalTracks, tracks);
+  assert.deepEqual(restored.playlistCache[key].resolvedTracks, resolvedTracks);
+  assert.equal(restored.playlistCache['ytmusic:PL'].resolvedTracks.length, 2);
+
+  // Data saved by earlier versions still holds the full lists and passes through unchanged
+  const old = { services: state.services, playlistCache: state.playlistCache };
+  assert.equal(merge(old, current).playlistCache[key].resolvedTracks.length, 3000);
+  assert.equal(merge(undefined, current), current);
+});
+
 test('YouTube playlist requests invalidate a stale token and retry with a fresh token', async () => {
   const originalFetch = globalThis.fetch;
   const { getTokens, clearCachedAccessToken } = googleSigninMock.GoogleSignin;
@@ -872,4 +1001,16 @@ test('YouTube playlist requests invalidate a stale token and retry with a fresh 
     googleSigninMock.GoogleSignin.getTokens = getTokens;
     googleSigninMock.GoogleSignin.clearCachedAccessToken = clearCachedAccessToken;
   }
+});
+
+test('Restoring likes keeps the ones made since the backup', () => {
+  const likes = useLikesStore.getState();
+  likes.clearLikes();
+  likes.likeTrack({ id: 'new', title: 'New', artist: 'A', art: '', url: '', album: 'Album', albumId: 'MPREb_1' });
+  likes.restoreLikes({ old: true, gone: false }, { old: 5 }, { old: { id: 'old', title: 'Old', artist: 'B' } });
+  const state = useLikesStore.getState();
+  assert.deepEqual(state.getLikedIds(), ['new', 'old']);
+  assert.equal(state.latestLikedTrackId, 'new');
+  assert.equal(state.trackMetadata.new.albumId, 'MPREb_1');
+  assert.equal(state.trackMetadata.old.title, 'Old');
 });

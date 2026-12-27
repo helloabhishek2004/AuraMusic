@@ -1,4 +1,4 @@
-import { AnalyticsState, HistoryEntry, AffinityMetric } from '../../analytics/store/analytics.store';
+import { AnalyticsState, HistoryEntry } from '../../analytics/store/analytics.store';
 
 export interface RecommendationReadinessResult {
   isReady: boolean;

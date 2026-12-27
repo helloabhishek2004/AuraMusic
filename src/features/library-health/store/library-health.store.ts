@@ -1,6 +1,4 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LibraryHealthStore, LibraryHealthReport, DuplicateGroup, PendingDeletion, HealthHistoryEntry, ScanStage } from '../types/library-health';
 
 export const useLibraryHealthStore = create<LibraryHealthStore>()(

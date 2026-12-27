@@ -2,10 +2,12 @@ import { AppState } from "react-native";
 import { usePlayerStore } from "../store/player.store";
 import { useSleepTimerStore } from "../store/sleep-timer.store";
 import { playbackProgress } from "./playback-progress";
+import { pendingSession } from "./pending-session";
 import { onPlaybackStateChanged, onTrackChanged, onNotificationLikeToggled, onSleepTimerChanged, AuraPlayer } from "../../../services/native-core";
 import type { NativePlaybackState } from "../../../services/native-core";
 import { PlaybackService } from "./playback.service";
 import { useLikesStore } from "../../likes/store/likes.store";
+import { TrackMemory } from "./track-memory";
 
 let _controllerInitialized = false;
 
@@ -16,6 +18,8 @@ export class PlaybackController {
   private static sessionStartedAt: number = 0;
   private static sessionStartPositionMs: number = 0;
   private static maxPositionMs: number = 0;
+  /** Songs queued lately. If a chosen song can't load, the one before it plays on and still needs its name. */
+  private static queuedTracks = new TrackMemory<any>(400);
   private static continuation: {
     trackId: string;
     queue: ReturnType<typeof usePlayerStore.getState>['queue'];
@@ -39,15 +43,14 @@ export class PlaybackController {
 
     // Subscribe to in-app like state changes to update lock screen / notification heart icon
     useLikesStore.subscribe((state, prevState) => {
+      if (state.likedTrackIds === prevState.likedTrackIds) return;
       const currentTrackId = usePlayerStore.getState().currentTrack?.id;
-      if (!currentTrackId) return;
-
-      const isLikedNow = !!state.likedTrackIds[currentTrackId];
-      const wasLiked = !!prevState.likedTrackIds[currentTrackId];
-
-      if (isLikedNow !== wasLiked) {
-        AuraPlayer?.setTrackLiked(currentTrackId, isLikedNow);
+      if (currentTrackId && !!state.likedTrackIds[currentTrackId] !== !!prevState.likedTrackIds[currentTrackId]) {
+        AuraPlayer?.setTrackLiked(currentTrackId, !!state.likedTrackIds[currentTrackId]);
+        return;
       }
+      // Songs that play later need the right heart too, as does every song once saved likes have loaded.
+      AuraPlayer?.syncLikedTrackIds?.(state.getLikedIds());
     });
 
     // Listen to lock-screen / notification heart button taps
@@ -86,6 +89,11 @@ export class PlaybackController {
           }
         }).catch(() => {});
       }
+    });
+
+    this.queuedTracks.remember(usePlayerStore.getState().queue);
+    usePlayerStore.subscribe((state, previous) => {
+      if (state.queue !== previous.queue) this.queuedTracks.remember(state.queue);
     });
 
     // Listen to our custom Native module
@@ -133,6 +141,11 @@ export class PlaybackController {
   }
 
   static handleNativePlaybackState(state: NativePlaybackState) {
+    if (pendingSession.get()) {
+      // An idle native player must not blank a restored queue. A playing one replaces it.
+      if (!state.currentTrackId) return;
+      pendingSession.clear();
+    }
     this.lastState = state;
     const store = usePlayerStore.getState();
 
@@ -262,7 +275,10 @@ export class PlaybackController {
           break;
         }
 
-        this.startSession(data.trackId, playbackProgress.positionMs.value);
+        const resumePositionMs = pendingSession.takeResumePosition(data.trackId);
+        if (resumePositionMs > 0) void PlaybackService.seek(resumePositionMs);
+
+        this.startSession(data.trackId, resumePositionMs || playbackProgress.positionMs.value);
 
         const latestStore = usePlayerStore.getState();
         const { track: nextTrack, index: resolvedIdx, recovered } = this.resolveTrackFromQueue(
@@ -427,6 +443,9 @@ export class PlaybackController {
   }
 
   private static recoverTrack(trackId: string): any {
+    const queued = this.queuedTracks.find(trackId);
+    if (queued) return queued;
+
     try {
       const { useDownloadStore } = require("../../download/store/download.store");
       const downloaded = useDownloadStore.getState().downloadedTracks[trackId];
@@ -439,6 +458,21 @@ export class PlaybackController {
       if (snapshot && snapshot.title) return snapshot;
       const liked = useLikesStore.getState().likedTracks?.find((t: any) => t.id === trackId);
       if (liked) return liked;
+    } catch (_) {}
+
+    try {
+      const { useAnalyticsStore } = require("../../analytics/store/analytics.store");
+      const played = useAnalyticsStore.getState().history?.find((h: any) => h.id === trackId);
+      if (played?.title) {
+        return played.trackSnapshot ?? {
+          id: trackId,
+          title: played.title,
+          artist: played.artist,
+          album: played.album ?? undefined,
+          artwork: played.artwork ?? played.art ?? undefined,
+          duration: played.duration ?? 0,
+        };
+      }
     } catch (_) {}
 
     return {

@@ -1,7 +1,9 @@
 import React, { memo, useCallback, useEffect, useRef } from 'react';
-import { StyleSheet, TouchableOpacity, View, ViewStyle } from 'react-native';
+import { StyleSheet, View, ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from '@/src/utils/haptics';
+import { Alert } from '@/src/components/ui/glass';
+import { PressScale } from '@/src/components/ui/press-scale';
 import Svg, { Circle } from 'react-native-svg';
 import Animated, {
   cancelAnimation,
@@ -46,7 +48,6 @@ export const DownloadButton = memo(({ track, size = 24, color = palette.ink, sty
   const progressSV = useSharedValue(isIndeterminate ? 0.22 : progressRatio);
   const ringRotateDeg = useSharedValue(-90);
   const completionScale = useSharedValue(1);
-  const pressScale = useSharedValue(1);
 
   const prevTrackIdRef = useRef(trackId);
   const prevDownloadedRef = useRef(downloaded);
@@ -119,33 +120,19 @@ export const DownloadButton = memo(({ track, size = 24, color = palette.ink, sty
   }, [downloaded, downloading, completionScale]);
 
   const handlePress = useCallback(() => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-
-    pressScale.value = withSpring(0.88, { damping: 14, stiffness: 320 }, (finished) => {
-      if (finished) {
-        pressScale.value = withSpring(1, { damping: 14, stiffness: 240 });
-      }
-    });
-
     if (downloaded) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      DownloadManager.removeDownload(track.id);
+      Alert.alert('Remove Download?', `“${track.title}” will no longer play without a connection.`, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove', style: 'destructive', onPress: () => void DownloadManager.removeDownload(track.id) },
+      ]);
     } else if (taskStatus === 'paused') {
       resumeDownload(track.id);
     } else if (downloading) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       DownloadManager.cancelDownload(track.id);
     } else {
       addDownload(track);
     }
-  }, [downloaded, downloading, taskStatus, track, addDownload, resumeDownload, pressScale]);
-
-  const handleLongPress = useCallback(() => {
-    if (downloaded) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      DownloadManager.removeDownload(track.id);
-    }
-  }, [downloaded, track.id]);
+  }, [downloaded, downloading, taskStatus, track, addDownload, resumeDownload]);
 
   // SVG circular geometry
   const strokeWidth = Math.max(2, Math.round(size * 0.09));
@@ -167,10 +154,6 @@ export const DownloadButton = memo(({ track, size = 24, color = palette.ink, sty
 
   const completionAnimatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: completionScale.value }],
-  }));
-
-  const containerAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pressScale.value }],
   }));
 
   const renderContent = () => {
@@ -218,7 +201,7 @@ export const DownloadButton = memo(({ track, size = 24, color = palette.ink, sty
 
     return (
       <View style={[styles.slot, { width: size, height: size }]}>
-        <Ionicons name="cloud-download-outline" size={size} color={color} />
+        <Ionicons name="arrow-down-circle-outline" size={size} color={color} />
       </View>
     );
   };
@@ -226,30 +209,29 @@ export const DownloadButton = memo(({ track, size = 24, color = palette.ink, sty
   if (isDeviceLocalTrack(track)) return null;
 
   return (
-    <TouchableOpacity
+    <PressScale
+      scaleTo={0.86}
+      haptic={Haptics.ImpactFeedbackStyle.Medium}
+      android_ripple={null}
       onPress={handlePress}
-      onLongPress={handleLongPress}
-      hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-      activeOpacity={0.7}
+      hitSlop={8}
       style={style}
       accessibilityRole="button"
       disabled={verifying}
       accessibilityLabel={
         downloaded
-          ? `Downloaded: ${track.title}`
+          ? `Remove the download of ${track.title}`
           : verifying
           ? `Finishing download for ${track.title}`
           : taskStatus === 'paused'
           ? `Resume download for ${track.title}`
           : downloading
-          ? `Downloading ${track.title}: ${Math.round(progressRatio * 100)}%`
+          ? `Stop downloading ${track.title}, ${Math.round(progressRatio * 100)} percent done`
           : `Download ${track.title}`
       }
     >
-      <Animated.View style={[styles.slot, { width: size, height: size }, containerAnimatedStyle]}>
-        {renderContent()}
-      </Animated.View>
-    </TouchableOpacity>
+      {renderContent()}
+    </PressScale>
   );
 });
 

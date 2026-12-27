@@ -27,6 +27,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.auramusic.core.stream.UnifiedStreamResolver
 import com.auramusic.core.db.TrackEntity
+import com.auramusic.core.power.AppVisibility
 import com.anonymous.AuraMusic.R
 import kotlinx.coroutines.*
 import okhttp3.Dns
@@ -814,6 +815,14 @@ class AuraPlayer(
             val trackId = mediaItem?.mediaId ?: currentState.currentTrackId
             Log.i(TAG, "[PlaybackTrace][Lifecycle] onMediaItemTransition trackId=$trackId reason=$reason")
             Log.i(SESSION_TAG, "[MediaSessionTrace] onMediaItemTransition trackId=$trackId reason=$reason")
+            // A gapless handover never reaches STATE_ENDED, so report the finished track here,
+            // before the state moves on to the next one. Skips and seeks use other reasons.
+            val finishedTrackId = currentState.currentTrackId
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                finishedTrackId != null && finishedTrackId != trackId
+            ) {
+                notifyEvent(PlaybackEvent.PLAY_COMPLETED, finishedTrackId)
+            }
             if (sleepMode == "end_of_track" &&
                 (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT || reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
             ) {
@@ -1105,6 +1114,17 @@ class AuraPlayer(
         }
     }
 
+    /** Songs from the device use their file address as their id, so the queue alone is enough to find them. */
+    private fun localUriFromTrackId(trackId: String): String? = when {
+        trackId.startsWith("content://") -> trackId
+        trackId.startsWith("file://") -> {
+            // The id holds a plain path; characters like # or % need encoding before it is a valid address
+            val file = java.io.File(trackId.removePrefix("file://"))
+            if (file.exists()) Uri.fromFile(file).toString() else trackId
+        }
+        else -> null
+    }
+
     private suspend fun resolveMediaItem(videoId: String, localUrl: String? = null): MediaItem {
         val downloadUtil = com.auramusic.core.download.DownloadUtil.getInstance(context)
         val meta = resolveTrackMetadata(videoId)
@@ -1131,7 +1151,7 @@ class AuraPlayer(
         if (explicitLocal != null) {
             localUriCache[videoId] = explicitLocal
         }
-        val candidateLocalUrl = explicitLocal ?: localUriCache[videoId]
+        val candidateLocalUrl = explicitLocal ?: localUriCache[videoId] ?: localUriFromTrackId(videoId)
 
         val uri = if (candidateLocalUrl != null) {
             if (!isLocalUriReadable(candidateLocalUrl)) {
@@ -2055,7 +2075,9 @@ class AuraPlayer(
                     ))
                 }
                 checkSleepTimerProgressTick(currentPos, currentDur)
-                delay(200) // 5 updates per second for silky smooth UI progress & lyrics sync
+                // Lyrics and the progress bar need this rate, and so does the end-of-song sleep fade.
+                // With the screen off nothing draws it, so wake the phone far less often.
+                delay(if (AppVisibility.isVisible || sleepMode == "end_of_track") 200L else 1_000L)
             }
         }
     }

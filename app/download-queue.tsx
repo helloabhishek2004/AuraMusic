@@ -1,48 +1,26 @@
-import { getArtworkUrl } from '@/src/features/player/utils/track-identity';
 import { resolveArtwork } from '@/src/features/player/utils/artwork-resolver';
-import { AuraArtwork } from '@/src/components/ui/aura-artwork';
 import { useDownloadStore } from '@/src/features/download/store/download.store';
 import { DownloadQueueItem } from "@/src/features/download/types/download";
 import { Ionicons } from "@expo/vector-icons";
-import { BlurView } from "expo-blur";
-import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
-import { useRouter } from "expo-router";
-import React, { useCallback, useMemo, useState, useRef, useEffect } from "react";
-import {
-  Dimensions,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-  SectionList,
-  StatusBar,
-  Animated,
-  Easing,
-} from "react-native";
+import React, { useEffect, useMemo, useState } from "react";
+import { StyleSheet, Text, View, SectionList, StatusBar } from "react-native";
+import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { LiquidGlass } from "@/src/components/ui/liquid-glass";
-import { LiquidAtmosphereBackground } from "@/src/components/ui/LiquidAtmosphereBackground";
+import { EmptyState } from "@/src/components/ui/empty-state";
+import { GlassCard, SheetButton } from "@/src/components/ui/glass";
+import { IconButton } from "@/src/components/ui/icon-button";
+import { MediaRow } from "@/src/components/ui/media-row";
+import { PAGE_BAR_HEIGHT, PageBar } from "@/src/components/ui/page-bar";
+import { PageBackground } from "@/src/components/ui/page-background";
+import { PressScale } from "@/src/components/ui/press-scale";
+import { MotionSpring } from "@/src/design/motion";
+import { palette } from "@/src/design/tokens";
+import { usePlaybackInsets } from "@/src/hooks/use-playback-insets";
+import { useScreenLayout } from "@/src/hooks/use-screen-layout";
 import * as Haptics from '@/src/utils/haptics';
 
-const { width: SW } = Dimensions.get("window");
-const isTablet = SW >= 768;
-const PAD = isTablet ? 28 : 20;
-
-// Colors matching downloads screen C palette
-const C = {
-  primary: "#BF5AF2",
-  primaryMid: "#9B38DA",
-  primaryDp: "#7B2FBE",
-  accent: "#46f5e0",
-  bg: "#08080D",
-  surface: "rgba(255,255,255,0.055)",
-  border: "rgba(255,255,255,0.10)",
-  text: "#FFFFFF",
-  muted: "rgba(170,170,185,0.65)",
-  dim: "rgba(170,170,185,0.40)",
-  danger: "#FF453A",
-};
+const PAD = 20;
+const AnimatedSectionList = Animated.createAnimatedComponent(SectionList) as unknown as typeof SectionList;
 
 function formatSpeed(bytesPerSec?: number): string {
   if (!bytesPerSec || bytesPerSec <= 0) return "";
@@ -62,266 +40,116 @@ function formatEta(seconds?: number): string {
   return `${Math.round(seconds)}s left`;
 }
 
-// Ambient Background with pulse animations
-// ── Ambient background ────────────────────────────────────────────────────────
-const AmbientBG = React.memo(() => <LiquidAtmosphereBackground targetRoute="/download-queue" />);
 
-// Section Header with Collapse state and smooth rotation arrow
-interface SectionHeaderProps {
+const SectionHeader = React.memo(({ title, count, isCollapsed, onToggle }: {
   title: string;
   count: number;
   isCollapsed: boolean;
   onToggle: () => void;
-}
-
-const SectionHeader = React.memo(({ title, count, isCollapsed, onToggle }: SectionHeaderProps) => {
-  const rotation = useRef(new Animated.Value(isCollapsed ? 0 : 1)).current;
-
+}) => {
+  const turn = useSharedValue(isCollapsed ? 0 : 1);
   useEffect(() => {
-    const animation = Animated.timing(rotation, {
-      toValue: isCollapsed ? 0 : 1,
-      duration: 250,
-      easing: Easing.bezier(0.25, 1, 0.5, 1),
-      useNativeDriver: true,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [isCollapsed, rotation]);
-
-  const rotateInterpolate = rotation.interpolate({
-    inputRange: [0, 1],
-    outputRange: ["0deg", "90deg"],
-  });
-
-  if (count === 0) return null;
+    turn.value = withSpring(isCollapsed ? 0 : 1, MotionSpring.SHEET);
+  }, [isCollapsed, turn]);
+  const arrow = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 90}deg` }] }));
 
   return (
-    <TouchableOpacity
+    <PressScale
+      haptic={Haptics.ImpactFeedbackStyle.Light}
+      scaleTo={0.985}
       style={styles.sectionHeader}
       onPress={onToggle}
-      activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}, ${count}`}
+      accessibilityState={{ expanded: !isCollapsed }}
     >
-      <Animated.View style={{ transform: [{ rotate: rotateInterpolate }] }}>
-        <Ionicons name="chevron-forward" size={16} color={C.muted} />
-      </Animated.View>
       <Text style={styles.sectionTitle}>{title}</Text>
-      <View style={styles.sectionBadge}>
-        <Text style={styles.sectionBadgeText}>{count}</Text>
-      </View>
-    </TouchableOpacity>
+      <Text style={styles.count}>{count}</Text>
+      <View style={styles.fill} />
+      <Animated.View style={arrow}>
+        <Ionicons name="chevron-forward" size={18} color={palette.inkMuted} />
+      </Animated.View>
+    </PressScale>
   );
 });
+SectionHeader.displayName = "SectionHeader";
 
-// Individual track rows memoized
-interface RowProps {
-  item: DownloadQueueItem;
-}
+const describe = (item: DownloadQueueItem, position: number) => {
+  switch (item.status) {
+    case "queued": return position === 1 ? "Next" : `Number ${position} in line`;
+    case "completed": return item.artist;
+    case "failed": return item.error || "The download didn't finish";
+    case "preparing": return "Preparing";
+    case "verifying": return "Finishing";
+    case "paused": return "Paused";
+  }
+  if (item.waitingReason === "wifi") return "Waiting for Wi-Fi";
+  if (item.waitingReason === "network") return "Waiting for the internet";
+  return [`${item.progress}%`, formatSpeed(item.speedBytesPerSecond), formatEta(item.estimatedTimeRemaining)]
+    .filter(Boolean)
+    .join(" · ");
+};
 
-const DownloadingRow = React.memo(({ item }: RowProps) => {
+const QueueRow = React.memo(({ item, position }: { item: DownloadQueueItem; position: number }) => {
   const cancelDownload = useDownloadStore((s) => s.cancelDownload);
   const pauseDownload = useDownloadStore((s) => s.pauseDownload);
   const resumeDownload = useDownloadStore((s) => s.resumeDownload);
-
-  const speedStr = formatSpeed(item.speedBytesPerSecond);
-  const etaStr = formatEta(item.estimatedTimeRemaining);
-  const isPaused = item.status === "paused";
-
-  const handleCancel = useCallback(() => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    cancelDownload(item.trackId);
-  }, [item.trackId, cancelDownload]);
-
-  const handleTogglePlay = useCallback(() => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (isPaused) {
-      resumeDownload(item.trackId);
-    } else {
-      pauseDownload(item.trackId);
-    }
-  }, [item.trackId, isPaused, pauseDownload, resumeDownload]);
-
-  return (
-    <View style={styles.row}>
-      <AuraArtwork
-        source={resolveArtwork({ art: item.artwork, title: item.title }, 'card')}
-        entityName={item.title}
-        entityType="song"
-        style={styles.artwork}
-        contentFit="cover"
-        transition={200}
-        cachePolicy="memory-disk"
-        borderRadius={10}
-      />
-      <View style={styles.infoCol}>
-        <Text style={styles.title} numberOfLines={1}>
-          {item.title}
-        </Text>
-        <Text style={styles.artist} numberOfLines={1}>
-          {item.artist}
-        </Text>
-        <View style={styles.progressContainer}>
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressBar, { width: `${item.progress}%` }]} />
-          </View>
-          <Text style={styles.progressText}>
-            {item.waitingReason === "wifi"
-              ? "Waiting for Wi-Fi"
-              : item.waitingReason === "network"
-              ? "Waiting for network"
-              : item.status === "preparing"
-              ? "Preparing..."
-              : item.status === "verifying"
-              ? "Verifying..."
-              : isPaused
-              ? "Paused"
-              : `${item.progress}%`}
-            {speedStr && !isPaused && !item.waitingReason && ` · ${speedStr}`}
-            {etaStr && !isPaused && !item.waitingReason && ` · ${etaStr}`}
-          </Text>
-        </View>
-      </View>
-      <View style={styles.actionsCol}>
-        <TouchableOpacity style={styles.actionBtn} onPress={handleTogglePlay}>
-          <Ionicons
-            name={isPaused ? "play-outline" : "pause-outline"}
-            size={18}
-            color={C.text}
-          />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.actionBtn} onPress={handleCancel}>
-          <Ionicons name="close-outline" size={20} color={C.muted} />
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
-});
-
-interface QueuedRowProps extends RowProps {
-  position: number;
-}
-
-const QueuedRow = React.memo(({ item, position }: QueuedRowProps) => {
-  const cancelDownload = useDownloadStore((s) => s.cancelDownload);
-
-  const handleCancel = useCallback(() => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    cancelDownload(item.trackId);
-  }, [item.trackId, cancelDownload]);
-
-  return (
-    <View style={styles.row}>
-      <AuraArtwork
-        source={resolveArtwork({ art: item.artwork, title: item.title }, 'card')}
-        entityName={item.title}
-        entityType="song"
-        style={styles.artwork}
-        contentFit="cover"
-        transition={200}
-        cachePolicy="memory-disk"
-        borderRadius={10}
-      />
-      <View style={styles.infoCol}>
-        <Text style={styles.title} numberOfLines={1}>
-          {item.title}
-        </Text>
-        <Text style={styles.artist} numberOfLines={1}>
-          {item.artist}
-        </Text>
-        <Text style={styles.subtitle}>Queue position: #{position}</Text>
-      </View>
-      <View style={styles.actionsCol}>
-        <TouchableOpacity style={styles.actionBtn} onPress={handleCancel}>
-          <Ionicons name="close-outline" size={20} color={C.muted} />
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
-});
-
-const CompletedRow = React.memo(({ item }: RowProps) => {
-  return (
-    <View style={styles.row}>
-      <AuraArtwork
-        source={resolveArtwork({ art: item.artwork, title: item.title }, 'card')}
-        entityName={item.title}
-        entityType="song"
-        style={styles.artwork}
-        contentFit="cover"
-        transition={200}
-        cachePolicy="memory-disk"
-        borderRadius={10}
-      />
-      <View style={styles.infoCol}>
-        <Text style={styles.title} numberOfLines={1}>
-          {item.title}
-        </Text>
-        <Text style={styles.artist} numberOfLines={1}>
-          {item.artist}
-        </Text>
-        <Text style={[styles.subtitle, { color: "#30D158" }]}>Completed</Text>
-      </View>
-      <View style={styles.actionsCol}>
-        <View style={styles.statusBadge}>
-          <Ionicons name="checkmark-circle" size={20} color="#30D158" />
-        </View>
-      </View>
-    </View>
-  );
-});
-
-const FailedRow = React.memo(({ item }: RowProps) => {
   const retryDownload = useDownloadStore((s) => s.retryDownload);
-  const cancelDownload = useDownloadStore((s) => s.cancelDownload);
-
-  const handleRetry = useCallback(() => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    retryDownload(item.trackId);
-  }, [item.trackId, retryDownload]);
-
-  const handleDelete = useCallback(() => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    cancelDownload(item.trackId);
-  }, [item.trackId, cancelDownload]);
+  const paused = item.status === "paused";
+  const waiting = item.status === "queued";
+  const done = item.status === "completed";
+  const failed = item.status === "failed";
+  const running = !waiting && !done && !failed;
+  const detail = describe(item, position);
 
   return (
-    <View style={styles.row}>
-      <AuraArtwork
-        source={resolveArtwork({ art: item.artwork, title: item.title }, 'card')}
-        entityName={item.title}
-        entityType="song"
-        style={styles.artwork}
-        contentFit="cover"
-        transition={200}
-        cachePolicy="memory-disk"
-        borderRadius={10}
-      />
-      <View style={styles.infoCol}>
-        <Text style={styles.title} numberOfLines={1}>
-          {item.title}
-        </Text>
-        <Text style={styles.artist} numberOfLines={1}>
-          {item.artist}
-        </Text>
-        <Text style={[styles.subtitle, { color: C.danger }]} numberOfLines={1}>
-          Error: {item.error || "Download failed"}
-        </Text>
-      </View>
-      <View style={styles.actionsCol}>
-        <TouchableOpacity style={styles.actionBtn} onPress={handleRetry}>
-          <Ionicons name="refresh-outline" size={18} color={C.accent} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.actionBtn} onPress={handleDelete}>
-          <Ionicons name="trash-outline" size={18} color={C.danger} />
-        </TouchableOpacity>
-      </View>
-    </View>
+    <MediaRow
+      title={item.title}
+      artwork={resolveArtwork({ art: item.artwork, title: item.title }, 'card')}
+      accessibilityLabel={`${item.title} by ${item.artist}, ${done ? "downloaded" : detail}`}
+      subtitle={
+        <View style={styles.detail}>
+          {running && (
+            <View style={styles.bar}>
+              <View style={[styles.barFill, { width: `${item.progress}%` }]} />
+            </View>
+          )}
+          <Text style={[styles.detailText, failed && styles.failed]} numberOfLines={1}>{detail}</Text>
+        </View>
+      }
+    >
+      {running && (
+        <IconButton
+          icon={paused ? "play" : "pause"}
+          label={`${paused ? "Resume" : "Pause"} ${item.title}`}
+          onPress={() => (paused ? resumeDownload(item.trackId) : pauseDownload(item.trackId))}
+        />
+      )}
+      {failed && <IconButton icon="refresh" label={`Try ${item.title} again`} onPress={() => retryDownload(item.trackId)} />}
+      {done ? (
+        <Ionicons name="checkmark-circle" size={21} color={palette.primary} style={styles.done} />
+      ) : (
+        <IconButton
+          icon="close"
+          color={palette.inkMuted}
+          haptic={Haptics.ImpactFeedbackStyle.Medium}
+          label={failed ? `Remove ${item.title} from the queue` : `Cancel ${item.title}`}
+          onPress={() => cancelDownload(item.trackId)}
+        />
+      )}
+    </MediaRow>
   );
 });
+QueueRow.displayName = "QueueRow";
 
-// MAIN DETAILED QUEUE SCREEN
 export default function DownloadQueueScreen() {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { bottomPadding } = usePlaybackInsets();
+  const { gutter } = useScreenLayout();
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((event) => {
+    scrollY.value = event.contentOffset.y;
+  });
 
   const queue = useDownloadStore((s) => s.queue);
   const isQueuePaused = useDownloadStore((s) => s.isQueuePaused);
@@ -359,347 +187,77 @@ export default function DownloadQueueScreen() {
     }));
   }, [queue, downloadingCollapsed, queuedCollapsed, completedCollapsed, failedCollapsed]);
 
-  const hasActiveDownloads = sections[0]?.key === "downloading";
-
-  // Header height logic
-  const headerPaddingTop = insets.top + 12;
+  const has = (key: string) => sections.some((section) => section.key === key);
+  const active = has("downloading") || has("queued");
+  const status = isQueuePaused ? "Paused" : has("downloading") ? "Downloading" : has("queued") ? "Waiting to start" : "All done";
 
   return (
     <View style={styles.root}>
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-      <AmbientBG />
+      <PageBackground />
 
-      <SectionList
+      <AnimatedSectionList
         sections={sections}
         keyExtractor={(item) => item.id || item.trackId}
         stickySectionHeadersEnabled={false}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 120 }}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        contentContainerStyle={{ paddingHorizontal: gutter, paddingTop: insets.top + PAGE_BAR_HEIGHT + 6, paddingBottom: bottomPadding }}
         renderSectionHeader={({ section }) => (
-          <View style={styles.listContent}>
-            <SectionHeader
-              title={section.title}
-              count={section.items.length}
-              isCollapsed={section.collapsed}
-              onToggle={() => section.setCollapsed((collapsed) => !collapsed)}
-            />
-          </View>
+          <SectionHeader
+            title={section.title}
+            count={section.items.length}
+            isCollapsed={section.collapsed}
+            onToggle={() => section.setCollapsed((collapsed) => !collapsed)}
+          />
         )}
-        renderItem={({ item, index, section }) => (
-          <View style={styles.listContent}>
-            {section.key === "downloading" && <DownloadingRow item={item} />}
-            {section.key === "queued" && <QueuedRow item={item} position={index + 1} />}
-            {section.key === "completed" && <CompletedRow item={item} />}
-            {section.key === "failed" && <FailedRow item={item} />}
-          </View>
-        )}
+        renderItem={({ item, index }) => <QueueRow item={item} position={index + 1} />}
         ListEmptyComponent={queue.length === 0 ? (
-          <View style={[styles.listContent, styles.emptyContainer]}>
-            <View style={styles.emptyIconCircle}>
-              <Ionicons name="cloud-download-outline" size={32} color={C.muted} />
-            </View>
-            <Text style={styles.emptyText}>Download queue is empty</Text>
-          </View>
+          <EmptyState icon="arrow-down-circle-outline" title="Nothing Downloading" text="Songs you download line up here." />
         ) : null}
         ListHeaderComponent={
-          <View style={[styles.headerContainer, { paddingTop: headerPaddingTop }]}>
-            {/* Back Button and Screen Title */}
-            <View style={styles.navRow}>
-              <TouchableOpacity
-                style={styles.backBtn}
-                onPress={() => router.back()}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <Ionicons name="chevron-back" size={22} color={C.primary} />
-              </TouchableOpacity>
-              <Text style={styles.headerTitle}>Download Queue</Text>
-              <View style={{ width: 44 }} />
-            </View>
-
-            {/* Main Controls Card */}
-            <LiquidGlass style={styles.controlsCard} borderRadius={24} intensity={40}>
-              <View style={styles.controlsCardInner}>
-                <View style={styles.controlsLeft}>
-                  <Text style={styles.controlsLabel}>Queue Status</Text>
-                  <Text style={styles.controlsStatus}>
-                    {isQueuePaused ? "Paused" : hasActiveDownloads ? "Downloading" : "Idle"}
-                  </Text>
-                </View>
-
-                <View style={styles.controlsRight}>
-                  <TouchableOpacity
-                    style={styles.mainControlBtn}
-                    onPress={() => {
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                      if (isQueuePaused) {
-                        resumeQueue();
-                      } else {
-                        pauseQueue();
-                      }
-                    }}
-                  >
-                    <Ionicons
-                      name={isQueuePaused ? "play" : "pause"}
-                      size={20}
-                      color="#FFF"
+          <View>
+            <Text style={styles.title} accessibilityRole="header">Download Queue</Text>
+            {queue.length > 0 && (
+              <GlassCard style={styles.controls}>
+                <Text style={styles.status} accessibilityLiveRegion="polite">{status}</Text>
+                <View style={styles.buttons}>
+                  {(active || isQueuePaused) && (
+                    <SheetButton
+                      style={styles.fill}
+                      kind={isQueuePaused ? "primary" : "secondary"}
+                      label={isQueuePaused ? "Resume" : "Pause"}
+                      onPress={isQueuePaused ? resumeQueue : pauseQueue}
                     />
-                    <Text style={styles.mainControlBtnText}>
-                      {isQueuePaused ? "Resume" : "Pause"}
-                    </Text>
-                  </TouchableOpacity>
+                  )}
+                  {has("completed") && <SheetButton style={styles.fill} label="Clear Done" onPress={clearCompleted} />}
+                  {has("failed") && <SheetButton style={styles.fill} kind="destructive" label="Clear Failed" onPress={clearFailed} />}
                 </View>
-              </View>
-
-              <View style={styles.divider} />
-
-              <View style={styles.quickActionsRow}>
-                <TouchableOpacity
-                  style={styles.quickActionBtn}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    clearCompleted();
-                  }}
-                >
-                  <Ionicons name="checkmark-done-outline" size={16} color={C.muted} />
-                  <Text style={styles.quickActionBtnText}>Clear Completed</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.quickActionBtn}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    clearFailed();
-                  }}
-                >
-                  <Ionicons name="trash-outline" size={16} color={C.danger} />
-                  <Text style={[styles.quickActionBtnText, { color: C.danger }]}>Clear Failed</Text>
-                </TouchableOpacity>
-              </View>
-            </LiquidGlass>
+              </GlassCard>
+            )}
           </View>
         }
       />
+      <PageBar title="Download Queue" scrollY={scrollY} titleAt={36} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: C.bg,
-  },
-  orb: {
-    position: "absolute",
-    width: 320,
-    height: 320,
-    borderRadius: 160,
-  },
-  headerContainer: {
-    paddingHorizontal: PAD,
-  },
-  navRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 20,
-  },
-  backBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "rgba(255,255,255,0.07)",
-    justifyContent: "center",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.10)",
-  },
-  headerTitle: {
-    fontSize: isTablet ? 32 : 26,
-    fontWeight: "900",
-    color: C.text,
-    letterSpacing: -0.6,
-  },
-  controlsCard: {
-    borderWidth: 1,
-    borderColor: C.border,
-    overflow: "hidden",
-  },
-  controlsCardInner: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: 18,
-  },
-  controlsLeft: {
-    flexDirection: "column",
-  },
-  controlsLabel: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: C.muted,
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-  },
-  controlsStatus: {
-    fontSize: 20,
-    fontWeight: "900",
-    color: C.text,
-    marginTop: 2,
-    letterSpacing: -0.3,
-  },
-  controlsRight: {
-    flexDirection: "row",
-  },
-  mainControlBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: C.primary,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 20,
-    elevation: 4,
-  },
-  mainControlBtnText: {
-    color: "#FFF",
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  divider: {
-    height: 1,
-    backgroundColor: "rgba(255,255,255,0.08)",
-  },
-  quickActionsRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingVertical: 12,
-    paddingHorizontal: 18,
-  },
-  quickActionBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  quickActionBtnText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: C.muted,
-  },
-  listContent: {
-    paddingHorizontal: PAD,
-  },
-  sectionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 12,
-    gap: 8,
-    marginTop: 10,
-  },
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: "800",
-    color: C.text,
-    letterSpacing: -0.3,
-  },
-  sectionBadge: {
-    backgroundColor: "rgba(191,90,242,0.15)",
-    borderWidth: 1,
-    borderColor: "rgba(191,90,242,0.25)",
-    borderRadius: 10,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-  },
-  sectionBadgeText: {
-    color: C.primary,
-    fontSize: 11,
-    fontWeight: "800",
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 10,
-    borderBottomWidth: 0.5,
-    borderBottomColor: "rgba(255,255,255,0.04)",
-    minHeight: 70,
-  },
-  artwork: {
-    width: 48,
-    height: 48,
-    borderRadius: 10,
-    backgroundColor: "rgba(255,255,255,0.05)",
-  },
-  infoCol: {
-    flex: 1,
-    marginLeft: 12,
-    justifyContent: "center",
-  },
-  title: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: C.text,
-    letterSpacing: -0.1,
-  },
-  artist: {
-    fontSize: 12,
-    color: C.muted,
-    marginTop: 2,
-  },
-  subtitle: {
-    fontSize: 11,
-    color: C.dim,
-    marginTop: 3,
-  },
-  progressContainer: {
-    marginTop: 6,
-    flexDirection: "column",
-  },
-  progressTrack: {
-    height: 3,
-    backgroundColor: "rgba(255,255,255,0.06)",
-    borderRadius: 2,
-    overflow: "hidden",
-  },
-  progressBar: {
-    height: "100%",
-    backgroundColor: C.accent,
-    borderRadius: 2,
-  },
-  progressText: {
-    fontSize: 10,
-    color: C.accent,
-    fontWeight: "700",
-    marginTop: 4,
-    letterSpacing: 0.2,
-  },
-  actionsCol: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  actionBtn: {
-    padding: 6,
-  },
-  statusBadge: {
-    padding: 6,
-  },
-  emptyContainer: {
-    paddingVertical: 60,
-    alignItems: "center",
-  },
-  emptyIconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: "rgba(255,255,255,0.03)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.06)",
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 12,
-  },
-  emptyText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: C.muted,
-  },
+  root: { flex: 1, backgroundColor: palette.background },
+  fill: { flex: 1, minWidth: 0 },
+  title: { fontFamily: "Manrope_700Bold", fontSize: 34, letterSpacing: -0.8, color: palette.ink },
+  controls: { padding: 16, gap: 14, marginTop: 16 },
+  status: { fontFamily: "Inter_600SemiBold", fontSize: 17, color: palette.ink },
+  buttons: { flexDirection: "row", gap: 10 },
+  sectionHeader: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8, marginTop: 14 },
+  sectionTitle: { fontFamily: "Manrope_700Bold", fontSize: 20, letterSpacing: -0.4, color: palette.ink },
+  count: { fontFamily: "Inter_400Regular", fontSize: 16, color: palette.inkDim },
+  detail: { marginTop: 5, gap: 6 },
+  detailText: { fontFamily: "Inter_400Regular", fontSize: 13, color: palette.inkMuted, fontVariant: ["tabular-nums"] },
+  failed: { color: palette.coral },
+  bar: { height: 4, borderRadius: 2, overflow: "hidden", backgroundColor: "rgba(255,255,255,0.12)" },
+  barFill: { height: "100%", borderRadius: 2, backgroundColor: palette.primary },
+  done: { marginHorizontal: 12 },
 });

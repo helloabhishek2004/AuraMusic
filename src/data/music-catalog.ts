@@ -38,21 +38,6 @@ export const catalogTracks: CatalogTrack[] = [];
 export const catalogArtists: CatalogArtist[] = [];
 export const catalogAlbums: CatalogAlbum[] = [];
 
-export function getTrackById(id?: string | string[]): CatalogTrack | undefined {
-  const key = Array.isArray(id) ? id[0] : id;
-  return catalogTracks.find((track) => track.id === key);
-}
-
-export function getArtistById(id?: string | string[]): CatalogArtist | undefined {
-  const key = Array.isArray(id) ? id[0] : id;
-  return catalogArtists.find((artist) => artist.id === key);
-}
-
-export function getAlbumById(id?: string | string[]): CatalogAlbum | undefined {
-  const key = Array.isArray(id) ? id[0] : id;
-  return catalogAlbums.find((album) => album.id === key);
-}
-
 export function getArtistIdForName(name?: string): string {
   if (!name) return '';
   const normalized = name.trim().toLowerCase();

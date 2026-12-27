@@ -20,30 +20,16 @@
  *    - Seamless background calculation with immediate cached feed display on startup.
  */
 
-import {
-  HistoryEntry,
-  AffinityMetric,
-  splitArtistNames,
-  useAnalyticsStore,
-} from '../../analytics/store/analytics.store';
+import { AffinityMetric, splitArtistNames, useAnalyticsStore } from '../../analytics/store/analytics.store';
 import { useLikesStore } from '../../likes/store/likes.store';
 import { useTasteProfileStore } from '../../taste-profile/store/taste-profile.store';
 import { MUSIC_LANGUAGES, MUSIC_GENRES } from '../../../data/music-taxonomy';
 import { catalogTracks } from '../../../data/music-catalog';
 import { PlayerTrack } from '../../player/types/player';
-import {
-  RecommendationSeed,
-  TasteCluster,
-  buildTasteClusters,
-  applyConsecutiveSeparation,
-} from './recommendation-engine';
-import { resolveArtwork, hashString } from '../../player/utils/artwork-resolver';
-import { DISCOVERY_CATALOGUE, DiscoveryPoolItem, TrendingSeed } from '../store/recommendations.store';
-import {
-  isMusicOnlyCandidate,
-  isStaticDefaultArtwork,
-  pickDynamicSeedArtwork,
-} from '../utils/music-only-filter';
+import { RecommendationSeed, TasteCluster, applyConsecutiveSeparation } from './recommendation-engine';
+import { hashString } from '../../player/utils/artwork-resolver';
+import { DISCOVERY_CATALOGUE, TrendingSeed } from '../store/recommendations.store';
+import { isMusicOnlyCandidate, pickDynamicSeedArtwork } from '../utils/music-only-filter';
 
 export interface DailyEvolutionContext {
   dateString: string; // "YYYY-MM-DD"

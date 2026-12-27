@@ -1,9 +1,7 @@
 import { create } from "zustand";
-import { persist, createJSONStorage } from 'zustand/middleware';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { persist } from 'zustand/middleware';
 import { PlaybackService } from "../services/playback.service";
 import { transitionManager } from "../services/transition-manager";
-import { musicService } from "../../../services/api/music";
 import type {
     PlaybackStatus,
     PlayerStore,
@@ -13,11 +11,8 @@ import type {
 import type { PlaybackContext } from '@/src/features/playlist/types/playlist';
 import { useMediaCacheStore } from "../../cache/store/media-cache.store";
 import { QueueEngine } from "../utils/queue-engine";
-import { QueueContext } from "../services/queue-intelligence";
-import { ensurePlayableTrack } from '../services/source-authority';
 import { HydrationScheduler } from '../services/hydration.service';
 import { MetadataCache } from '../../cache/services/metadata-cache.service';
-import { isResolvedUrl, resolveAudioOnly } from '../utils/track-resolver';
 import { validateTrackSource } from '../services/source-validator';
 import { isSourceStale } from '../services/source-freshness-policy';
 import { useTelemetryStore } from './telemetry.store';
@@ -199,10 +194,31 @@ export const usePlayerStore = create<any>()(
         const currentTrack = tracks[startIndex];
         if (!currentTrack) return;
 
+        // AuraPlayer.kt finds its queue position by track ID, so a repeated ID loops playback.
+        // Keep the selected copy of the current track and the first copy of every other track.
+        const seenIds = new Set<string>([currentTrack.id]);
+        const uniqueTracks = tracks.filter((track, index) => {
+          if (index === startIndex) return true;
+          if (seenIds.has(track.id)) return false;
+          seenIds.add(track.id);
+          return true;
+        });
+        if (uniqueTracks.length !== tracks.length) {
+          tracks = uniqueTracks;
+          startIndex = uniqueTracks.indexOf(currentTrack);
+        }
+
+        // With shuffle on, a new list plays shuffled too, starting from the chosen song.
+        const inOrder = tracks;
+        if (get().isShuffle && tracks.length > 1) {
+          tracks = QueueEngine.buildShuffledQueue(tracks, currentTrack, startIndex);
+          startIndex = 0;
+        }
+
         const guard = get()._transitionGuard;
         set({
           queue: tracks,
-          originalQueue: tracks,
+          originalQueue: inOrder,
           currentIndex: startIndex,
           currentTrack: currentTrack,
           status: "buffering",
@@ -223,6 +239,12 @@ export const usePlayerStore = create<any>()(
           console.error("[PlayerStore] setQueue native load failed:", error);
           set({ error: "Failed to load queue" });
         }
+      },
+
+      playShuffled: async (tracks: PlayerTrack[], context?: any) => {
+        if (!tracks?.length) return;
+        set({ isShuffle: true });
+        await get().setQueue(tracks, Math.floor(Math.random() * tracks.length), context);
       },
 
       setTrack: async (track: PlayerTrack) => {
@@ -488,25 +510,51 @@ export const usePlayerStore = create<any>()(
       },
 
       addToQueue: (track: PlayerTrack) => {
-        const { queue, originalQueue, currentIndex } = get();
-        const newQueue = [...queue, track];
-        const newOriginal = [...originalQueue, track];
-        set({ queue: newQueue, originalQueue: newOriginal });
-        PlaybackService.syncQueue(newQueue, currentIndex);
+        const { queue, currentIndex } = get();
+        // Songs someone picks play before the ones autoplay picked.
+        let end = queue.length;
+        while (end - 1 > currentIndex && queue[end - 1].autoplay) end -= 1;
+        get().placeInQueue(track, end, false);
       },
 
       playNext: (track: PlayerTrack) => {
-        const { queue, originalQueue, currentIndex } = get();
-        const insertIdx = Math.max(0, currentIndex + 1);
-        const newQueue = [...queue.slice(0, insertIdx), track, ...queue.slice(insertIdx)];
-        const newOriginal = [...originalQueue, track];
-        set({ queue: newQueue, originalQueue: newOriginal });
-        PlaybackService.syncQueue(newQueue, currentIndex);
+        get().placeInQueue(track, get().currentIndex + 1, true);
+      },
+
+      /** Puts a song at `at`, after the current song. One that is already queued moves there. */
+      placeInQueue: (track: PlayerTrack, at: number, next: boolean) => {
+        const { queue, originalQueue, currentIndex, currentTrack, isShuffle } = get();
+        if (!queue.length || !currentTrack) {
+          void get().setQueue([track]);
+          return;
+        }
+        // Queue IDs must stay unique for native playback.
+        const from = queue.findIndex((item: PlayerTrack) => item.id === track.id);
+        if (from === currentIndex) return;
+        const { autoplay: _autoplay, ...placed } = from === -1 ? track : queue[from];
+
+        const newQueue = queue.filter((_: PlayerTrack, index: number) => index !== from);
+        newQueue.splice(from !== -1 && from < at ? at - 1 : at, 0, placed);
+        const newIndex = from !== -1 && from < currentIndex ? currentIndex - 1 : currentIndex;
+
+        let newOriginal = newQueue;
+        if (isShuffle && from !== -1) {
+          newOriginal = originalQueue;
+        } else if (isShuffle) {
+          newOriginal = [...originalQueue];
+          const current = newOriginal.findIndex((item: PlayerTrack) => item.id === currentTrack.id);
+          newOriginal.splice(next && current !== -1 ? current + 1 : newOriginal.length, 0, placed);
+        }
+        set({ queue: newQueue, originalQueue: newOriginal, currentIndex: newIndex });
+        PlaybackService.syncQueue(newQueue, newIndex);
       },
 
       removeFromQueue: (index: number) => {
         const { queue, originalQueue, currentIndex, isShuffle } = get();
         if (index < 0 || index >= queue.length) return;
+        // Native keeps playing the current track, and PlaybackController rebuilds the queue around
+        // a playing track it cannot find. Leave it queued, as QueueSheet does.
+        if (index === currentIndex) return;
         const newQueue = queue.filter((_: PlayerTrack, i: number) => i !== index);
         const removedTrack = queue[index];
         const originalIndex = originalQueue.indexOf(removedTrack);
@@ -515,8 +563,6 @@ export const usePlayerStore = create<any>()(
         let newIdx = currentIndex;
         if (index < currentIndex) {
           newIdx = currentIndex - 1;
-        } else if (index === currentIndex) {
-          newIdx = Math.min(currentIndex, newQueue.length - 1);
         }
         set({
           queue: newQueue,

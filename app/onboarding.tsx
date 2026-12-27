@@ -1,1923 +1,654 @@
-/**
- * AuraMusic — First-Run Onboarding Experience
- *
- * Implements "The Sonic Nebula" Liquid Glass design language.
- * 9-Screen Apple Music-grade flow:
- * SCREEN 01: AuraMusic Entry (Minimalist Reveal)
- * SCREEN 02: What AuraMusic Is
- * SCREEN 03: Welcome / Wish (Constellation Particles + Website Link)
- * SCREEN 04: Get Started / Look for Backups
- * SCREEN 05: Name (Curved Input Adaptation)
- * SCREEN 06: Song Languages
- * SCREEN 07: Genres
- * SCREEN 08: Artists (Curated + Search with Artwork Fallbacks)
- * SCREEN 09: Creating Your Space (Atmospheric Transition to Home)
- */
-
-import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  StyleSheet,
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  ScrollView,
-  Dimensions,
-  Platform,
   ActivityIndicator,
   BackHandler,
+  Keyboard,
   KeyboardAvoidingView,
-  Alert,
-  StatusBar,
   Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from '@/src/utils/haptics';
 import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   FadeIn,
-  FadeInDown,
-  FadeInUp,
   FadeOut,
-  useSharedValue,
+  LinearTransition,
+  ZoomIn,
+  ZoomOut,
   useAnimatedStyle,
+  useSharedValue,
+  withSpring,
   withTiming,
-  withDelay,
-  Easing,
 } from 'react-native-reanimated';
-
-import { palette } from '@/src/design/tokens';
-import { PressScale } from '@/src/components/ui/press-scale';
-import { LiquidGlass } from '@/src/components/ui/liquid-glass';
-import { AuraBlendAtmosphere } from '@/src/components/ui/AuraBlendAtmosphere';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ArtistChoice, ArtistPlaceholder, ChoiceTile } from '@/src/components/onboarding/choices';
+import { ArtistOrbit, LevelBars, RisingText, riseIn } from '@/src/components/onboarding/motion';
+import { OnboardingBackdrop } from '@/src/components/onboarding/OnboardingBackdrop';
+import { AuraArtwork } from '@/src/components/ui/aura-artwork';
 import { AuraLogoSvg } from '@/src/components/ui/AuraLogoSvg';
-import { ConstellationParticles } from '@/src/components/ui/ConstellationParticles';
-import { CurvedNameInput } from '@/src/components/ui/CurvedNameInput';
-import { OnboardingGlassButton } from '@/src/components/ui/OnboardingGlassButton';
-import { ArtistAvatarCard } from '@/src/components/ui/ArtistAvatarCard';
-import { getDeterministicGradient, getInitials } from '@/src/features/player/utils/artwork-resolver';
-import { Image } from 'expo-image';
-
-import {
-  MUSIC_LANGUAGES,
-  MUSIC_GENRES,
-  getCuratedArtistSuggestions,
-} from '@/src/data/music-taxonomy';
-import { useTasteProfileStore } from '@/src/features/taste-profile/store/taste-profile.store';
-import { OnboardingArtist } from '@/src/features/taste-profile/types/taste-profile';
-import { musicService } from '@/src/services/api/music';
-import { RestoreValidatorService } from '@/src/services/restore-validator.service';
-import { LocalBackupService, LocalBackupMetadata } from '@/src/services/local-backup.service';
-import { ArtistDiscoveryLoader } from '@/src/components/ui/ArtistDiscoveryLoader';
+import { Alert } from '@/src/components/ui/glass';
+import { PressScale } from '@/src/components/ui/press-scale';
 import { WelcomeStrokeSvg } from '@/src/components/ui/WelcomeStrokeSvg';
-import { DynamicArtistDiscoveryService } from '@/src/features/taste-profile/services/dynamic-artist-discovery.service';
+import { MUSIC_GENRES, MUSIC_LANGUAGES } from '@/src/data/music-taxonomy';
+import { palette } from '@/src/design/tokens';
+import { useSuggestedArtists } from '@/src/features/taste-profile/hooks/use-suggested-artists';
+import { discoverArtists } from '@/src/features/taste-profile/services/dynamic-artist-discovery.service';
+import { useTasteProfileStore } from '@/src/features/taste-profile/store/taste-profile.store';
+import type { OnboardingArtist } from '@/src/features/taste-profile/types/taste-profile';
+import { deviceLanguage } from '@/src/features/taste-profile/utils/device-language';
+import { useReducedMotionPreference } from '@/src/hooks/use-accessibility-preferences';
+import { useScreenLayout } from '@/src/hooks/use-screen-layout';
+import { musicService } from '@/src/services/api/music';
+import { LocalBackupMetadata, LocalBackupService } from '@/src/services/local-backup.service';
+import * as Haptics from '@/src/utils/haptics';
 
-const { width: SW, height: SH } = Dimensions.get('window');
-const CANONICAL_WEBSITE_URL = 'https://listenwith-auramusic.vercel.app/';
+const WEBSITE = 'https://listenwith-auramusic.vercel.app/';
+const MAX_ARTISTS = 15;
+const EDGE = 24;
 
-type OnboardingStep =
-  | 'ENTRY'       // SCREEN 01
-  | 'ABOUT'       // SCREEN 02
-  | 'WISH'        // SCREEN 03
-  | 'CHOICE'      // SCREEN 04 (Get Started / Backups)
-  | 'NAME'        // SCREEN 05
-  | 'LANGUAGES'   // SCREEN 06
-  | 'GENRES'      // SCREEN 07
-  | 'ARTISTS'     // SCREEN 08
-  | 'WELCOME'     // SCREEN 09 (Welcome Cursive SVG Stroke Animation)
-  | 'CREATING';   // SCREEN 10 (Final Transition to Home)
+const STEPS = ['HELLO', 'ABOUT', 'NAME', 'LANGUAGES', 'GENRES', 'ARTISTS', 'WELCOME', 'OPENING'] as const;
+type Step = (typeof STEPS)[number];
+/** The steps counted by the progress bar. */
+const SETUP: Step[] = ['NAME', 'LANGUAGES', 'GENRES', 'ARTISTS'];
 
-const SPLIT_CHARS = 'AuraMusic'.split('');
+const FEATURES = [
+  { icon: 'musical-notes', title: 'Free, with no ads', text: 'Every song, from start to finish.' },
+  { icon: 'arrow-down-circle', title: 'Yours offline', text: 'Download songs, or play the ones already on your phone.' },
+  { icon: 'heart', title: 'Shaped by your taste', text: 'Home grows with what you listen to.' },
+  { icon: 'lock-closed', title: 'Private', text: 'Your library and history stay on this device.' },
+] as const;
 
-const SplitTextLogo = React.memo(() => {
+const sameArtist = (a: OnboardingArtist, b: OnboardingArtist) =>
+  a.id === b.id || a.name.toLowerCase() === b.name.toLowerCase();
+
+function Heading({ title, text, reduceMotion }: { title: string; text?: string; reduceMotion: boolean }) {
   return (
-    <View style={styles.splitTextRow}>
-      {SPLIT_CHARS.map((char, index) => (
-        <Animated.Text
-          key={index}
-          entering={FadeInDown.delay(280 + index * 45).duration(500).easing(Easing.out(Easing.cubic))}
-          style={styles.entryTitleChar}
-        >
-          {char}
-        </Animated.Text>
-      ))}
+    <View style={styles.heading}>
+      <RisingText text={title} style={styles.title} reduceMotion={reduceMotion} />
+      {!!text && (
+        <Animated.View entering={riseIn(4, reduceMotion, { from: 14 })}>
+          <Text style={styles.subtitle} maxFontSizeMultiplier={1.4}>{text}</Text>
+        </Animated.View>
+      )}
     </View>
   );
-});
+}
 
-SplitTextLogo.displayName = 'SplitTextLogo';
+function Progress({ at, reduceMotion }: { at: number; reduceMotion: boolean }) {
+  const filled = useSharedValue(at);
+  useEffect(() => {
+    filled.value = reduceMotion ? at : withSpring(at, { damping: 30, stiffness: 220 });
+  }, [at, filled, reduceMotion]);
+  const bar = useAnimatedStyle(() => ({ width: `${(filled.value / SETUP.length) * 100}%` }));
+  return (
+    <View
+      style={styles.track}
+      accessibilityRole="progressbar"
+      accessibilityLabel={`Step ${at} of ${SETUP.length}`}
+      accessibilityValue={{ min: 0, max: SETUP.length, now: at }}
+    >
+      <Animated.View style={[styles.trackFill, bar]} />
+    </View>
+  );
+}
 
 export default function OnboardingScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width, height } = useScreenLayout();
+  const reduceMotion = useReducedMotionPreference();
 
-  // Current onboarding step
-  const [step, setStep] = useState<OnboardingStep>('ENTRY');
+  const [step, setStep] = useState<Step>('HELLO');
+  const [name, setName] = useState('');
+  const [languages, setLanguages] = useState<string[]>(() => [deviceLanguage()]);
+  const [genres, setGenres] = useState<string[]>([]);
+  const [artists, setArtists] = useState<OnboardingArtist[]>([]);
+  const [restoring, setRestoring] = useState(false);
 
-  // Form State
-  const [draftName, setDraftName] = useState('');
-  const [selectedLanguages, setSelectedLanguages] = useState<string[]>(['english']);
-  const [selectedGenres, setSelectedGenres] = useState<string[]>(['pop']);
-  const [selectedArtists, setSelectedArtists] = useState<OnboardingArtist[]>([]);
-
-  // Artist Search State
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<OnboardingArtist[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [isSearchingOffline, setIsSearchingOffline] = useState(false);
-  const searchTimeoutRef = useRef<any>(null);
-
-  // Dynamic Artist Discovery State
-  const [dynamicArtists, setDynamicArtists] = useState<OnboardingArtist[]>([]);
-  const [isDiscovering, setIsDiscovering] = useState(false);
-  const [discoveryError, setDiscoveryError] = useState(false);
-  const lastDiscoveryKeyRef = useRef<string>('');
-
-  // Restore State
-  const [isRestoring, setIsRestoring] = useState(false);
-
-  // Hide native splash screen once onboarding has mounted
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => undefined);
   }, []);
 
-  // Hardware Back Button Handling
+  // ── Moving between steps ──────────────────────────────────────────────────
+  // Which way the pages slide: read as each one enters and leaves
+  const direction = useSharedValue(1);
+  const goTo = useCallback((next: Step) => {
+    direction.value = STEPS.indexOf(next) >= STEPS.indexOf(step) ? 1 : -1;
+    Keyboard.dismiss();
+    setStep(next);
+  }, [direction, step]);
+  const index = STEPS.indexOf(step);
+  const canGoBack = index > 0 && step !== 'OPENING';
+  const back = useCallback(() => {
+    if (canGoBack) goTo(STEPS[index - 1]);
+  }, [canGoBack, goTo, index]);
+
   useEffect(() => {
-    const onBackPress = () => {
-      if (step === 'ABOUT') {
-        setStep('ENTRY');
-        return true;
-      }
-      if (step === 'WISH') {
-        setStep('ABOUT');
-        return true;
-      }
-      if (step === 'CHOICE') {
-        setStep('WISH');
-        return true;
-      }
-      if (step === 'NAME') {
-        setStep('CHOICE');
-        return true;
-      }
-      if (step === 'LANGUAGES') {
-        setStep('NAME');
-        return true;
-      }
-      if (step === 'GENRES') {
-        setStep('LANGUAGES');
-        return true;
-      }
-      if (step === 'ARTISTS') {
-        setStep('GENRES');
-        return true;
-      }
-      if (step === 'WELCOME') {
-        setStep('ARTISTS');
-        return true;
-      }
-      return false;
-    };
-
-    const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
-    return () => sub.remove();
-  }, [step]);
-
-  // Debounced Artist Search
-  const handleSearchChange = (text: string) => {
-    setSearchQuery(text);
-
-    if (searchTimeoutRef.current) {
-      clearTimeout(searchTimeoutRef.current);
-    }
-
-    if (!text.trim()) {
-      setSearchResults([]);
-      setIsSearching(false);
-      setIsSearchingOffline(false);
-      return;
-    }
-
-    setIsSearching(true);
-    setIsSearchingOffline(false);
-
-    searchTimeoutRef.current = setTimeout(async () => {
-      try {
-        const results = await musicService.searchArtists(text);
-        if (results && results.length > 0) {
-          const mapped: OnboardingArtist[] = results.map(r => ({
-            id: r.id,
-            name: r.title || r.artist || 'Unknown Artist',
-            artworkUrl: r.art || undefined,
-            source: 'search',
-          }));
-          setSearchResults(mapped);
-          setIsSearchingOffline(false);
-        } else {
-          setSearchResults([]);
-        }
-      } catch (err) {
-        console.warn('[Onboarding] Artist search error:', err);
-        setIsSearchingOffline(true);
-        setSearchResults([]);
-      } finally {
-        setIsSearching(false);
-      }
-    }, 320);
-  };
-
-  // Curated artist suggestions based on active language/genre choices
-  const curatedSuggestions = useMemo(() => {
-    return getCuratedArtistSuggestions(selectedLanguages, selectedGenres);
-  }, [selectedLanguages, selectedGenres]);
-
-  // Dynamic artist discovery effect when reaching the ARTISTS step
-  useEffect(() => {
-    if (step !== 'ARTISTS') return;
-
-    const key = `${[...selectedLanguages].sort().join(',')}_${[...selectedGenres].sort().join(',')}`;
-    if (lastDiscoveryKeyRef.current === key && dynamicArtists.length > 0) {
-      return;
-    }
-
-    let isMounted = true;
-    setIsDiscovering(true);
-    setDiscoveryError(false);
-    const startTime = Date.now();
-
-    (async () => {
-      try {
-        const results = await DynamicArtistDiscoveryService.discoverArtists(
-          selectedLanguages,
-          selectedGenres
-        );
-
-        // Keep the loading animation visible for at least 1600ms so the user sees the rotating personalized sentences
-        const elapsed = Date.now() - startTime;
-        const minWait = 1600;
-        if (elapsed < minWait) {
-          await new Promise(r => setTimeout(r, minWait - elapsed));
-        }
-
-        if (isMounted) {
-          lastDiscoveryKeyRef.current = key;
-          setDynamicArtists(results && results.length > 0 ? results : curatedSuggestions);
-          setIsDiscovering(false);
-        }
-      } catch (err) {
-        console.warn('[Onboarding] Dynamic artist discovery failed, falling back to curated:', err);
-        const elapsed = Date.now() - startTime;
-        if (elapsed < 1200) {
-          await new Promise(r => setTimeout(r, 1200 - elapsed));
-        }
-        if (isMounted) {
-          lastDiscoveryKeyRef.current = key;
-          setDynamicArtists(curatedSuggestions);
-          setDiscoveryError(true);
-          setIsDiscovering(false);
-        }
-      }
-    })();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [step, selectedLanguages, selectedGenres, curatedSuggestions, dynamicArtists.length]);
-
-  // Toggle Language
-  const toggleLanguage = (id: string) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setSelectedLanguages(prev =>
-      prev.includes(id) ? prev.filter(l => l !== id) : [...prev, id]
-    );
-  };
-
-  // Toggle Genre
-  const toggleGenre = (id: string) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setSelectedGenres(prev =>
-      prev.includes(id) ? prev.filter(g => g !== id) : [...prev, id]
-    );
-  };
-
-  // Toggle Artist
-  const toggleArtist = (artist: OnboardingArtist) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setSelectedArtists(prev => {
-      const exists = prev.some(
-        a => a.id === artist.id || a.name.toLowerCase() === artist.name.toLowerCase()
-      );
-      if (exists) {
-        return prev.filter(
-          a => a.id !== artist.id && a.name.toLowerCase() !== artist.name.toLowerCase()
-        );
-      }
-      if (prev.length >= 15) {
-        Alert.alert(
-          'Selection Limit',
-          'You have selected 15 artists! That is plenty for tuning your initial taste.'
-        );
-        return prev;
-      }
-      return [...prev, artist];
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (step === 'HELLO') return false;
+      back();
+      return true;
     });
-  };
+    return () => subscription.remove();
+  }, [back, step]);
 
-  // Cold-Start Local Backup Detection:
-  // On initial cold start, silently scan Documents/AuraMusic/backup.json.
-  // If found, prompt user with library details.
-  useEffect(() => {
-    let isCancelled = false;
-
-    async function checkLocalBackupOnMount() {
-      try {
-        const metadata = await LocalBackupService.checkForBackup();
-        if (isCancelled || !metadata.exists) return;
-
-        const formattedDate = metadata.exportedAt
-          ? new Date(metadata.exportedAt).toLocaleDateString(undefined, {
-              year: 'numeric',
-              month: 'short',
-              day: 'numeric',
-            })
-          : 'earlier';
-
-        const songText = `${metadata.songCount || 0} song${(metadata.songCount || 0) === 1 ? '' : 's'}`;
-        const playlistText = `${metadata.playlistCount || 0} playlist${(metadata.playlistCount || 0) === 1 ? '' : 's'}`;
-
-        Alert.alert(
-          'Previous Library Found',
-          `Found a local backup with ${songText} and ${playlistText} from ${formattedDate}. Would you like to restore it?`,
-          [
-            {
-              text: 'Skip',
-              style: 'cancel',
-              onPress: () => {
-                console.info('[Onboarding] User chose to skip restoring local backup');
-              },
-            },
-            {
-              text: 'Restore',
-              onPress: async () => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                setIsRestoring(true);
-                try {
-                  const restoreResult = await LocalBackupService.restoreBackup();
-                  if (restoreResult.permissionRequired) {
-                    Alert.alert(
-                      'Storage Permission Needed',
-                      'Android requires All Files Access to restore backups from Documents across fresh installs. Would you like to grant access or select the backup file directly?',
-                      [
-                        { text: 'Skip', style: 'cancel' },
-                        {
-                          text: 'Choose File',
-                          onPress: async () => {
-                            setIsRestoring(true);
-                            try {
-                              const pickRes = await LocalBackupService.pickAndRestoreBackup();
-                              if (pickRes.success) {
-                                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                                setStep('CREATING');
-                                setTimeout(() => router.replace('/(tabs)'), 1200);
-                              }
-                            } catch (e: any) {
-                              Alert.alert('Restore Failed', e?.message || 'Could not restore local backup.');
-                            } finally {
-                              setIsRestoring(false);
-                            }
-                          },
-                        },
-                        {
-                          text: 'Grant Access',
-                          onPress: async () => {
-                            await LocalBackupService.requestManageStoragePermission();
-                          },
-                        },
-                      ]
-                    );
-                    return;
-                  }
-                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                  setStep('CREATING');
-                  setTimeout(() => {
-                    router.replace('/(tabs)');
-                  }, 1200);
-                } catch (err: any) {
-                  Alert.alert('Restore Failed', err?.message || 'Could not restore local backup.');
-                } finally {
-                  setIsRestoring(false);
-                }
-              },
-            },
-          ]
-        );
-      } catch (e) {
-        console.warn('[Onboarding] Error during cold start backup detection:', e);
-      }
-    }
-
-    checkLocalBackupOnMount();
-    return () => {
-      isCancelled = true;
+  const enter = () => {
+    'worklet';
+    return {
+      initialValues: { opacity: 0, transform: [{ translateX: reduceMotion ? 0 : 64 * direction.value }] },
+      animations: {
+        opacity: withTiming(1, { duration: 280 }),
+        transform: [{ translateX: withSpring(0, { damping: 32, stiffness: 240 }) }],
+      },
     };
+  };
+  const leave = () => {
+    'worklet';
+    return {
+      initialValues: { opacity: 1, transform: [{ translateX: 0 }] },
+      animations: {
+        opacity: withTiming(0, { duration: 170 }),
+        transform: [{ translateX: withTiming(reduceMotion ? 0 : -44 * direction.value, { duration: 220 }) }],
+      },
+    };
+  };
+  // Only the tiles that start on screen take turns; the rest are ready before they are scrolled to
+  const tileIn = (order: number) => riseIn(Math.min(order, 14), reduceMotion, { from: 34, scale: 0.9, delay: 220, gap: 34 });
+
+  // ── Artists ───────────────────────────────────────────────────────────────
+  const tasteLanguages = useMemo(() => (languages.length ? languages : ['english']), [languages]);
+  const tasteGenres = useMemo(() => (genres.length ? genres : ['pop']), [genres]);
+  const suggested = useSuggestedArtists(tasteLanguages, tasteGenres, step === 'ARTISTS');
+
+  const [query, setQuery] = useState('');
+  const wanted = query.trim();
+  const [found, setFound] = useState<{ query: string; artists: OnboardingArtist[] }>({ query: '', artists: [] });
+  useEffect(() => {
+    if (!wanted) return;
+    let current = true;
+    const timer = setTimeout(async () => {
+      const results = await musicService.searchArtists(wanted).catch(() => []);
+      if (!current) return;
+      setFound({
+        query: wanted,
+        artists: results.map((item) => ({
+          id: item.id,
+          name: item.title || item.artist || 'Unknown Artist',
+          artworkUrl: item.art || undefined,
+          source: 'search',
+        })),
+      });
+    }, 320);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [wanted]);
+  const searching = !!wanted && found.query !== wanted;
+  const shownArtists = wanted ? (searching ? [] : found.artists) : suggested.artists;
+  const waiting = wanted ? searching : suggested.loading && suggested.artists.length === 0;
+
+  // ── Choosing ──────────────────────────────────────────────────────────────
+  const flip = (list: string[], id: string) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
+  const toggleLanguage = useCallback((id: string) => {
+    Haptics.selectionAsync();
+    setLanguages((list) => flip(list, id));
+  }, []);
+  const toggleGenre = useCallback((id: string) => {
+    Haptics.selectionAsync();
+    setGenres((list) => flip(list, id));
+  }, []);
+  const chosen = useRef(artists);
+  useEffect(() => {
+    chosen.current = artists;
+  }, [artists]);
+  const toggleArtist = useCallback((artist: OnboardingArtist) => {
+    const list = chosen.current;
+    if (list.some((item) => sameArtist(item, artist))) {
+      Haptics.selectionAsync();
+      setArtists(list.filter((item) => !sameArtist(item, artist)));
+    } else if (list.length >= MAX_ARTISTS) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      Alert.alert('That’s Plenty', `${MAX_ARTISTS} artists is enough to get started. You can follow more later.`);
+    } else {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setArtists([...list, artist]);
+    }
   }, []);
 
-  // Handle manual "Look for Backups" button in CHOICE step
-  const handleLookForBackups = async () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    setIsRestoring(true);
+  // ── Backups ───────────────────────────────────────────────────────────────
+  const openRestoredLibrary = () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    goTo('OPENING');
+    setTimeout(() => router.replace('/(tabs)'), 1200);
+  };
+  const restoreFailed = (error: any) =>
+    Alert.alert('Couldn’t Restore', error?.message || 'The backup could not be read.');
 
+  const chooseBackupFile = async () => {
+    setRestoring(true);
     try {
-      const metadata = await LocalBackupService.checkForBackup();
-      if (metadata.exists) {
-        const formattedDate = metadata.exportedAt
-          ? new Date(metadata.exportedAt).toLocaleDateString(undefined, {
-              year: 'numeric',
-              month: 'short',
-              day: 'numeric',
-            })
-          : 'earlier';
+      const result = await LocalBackupService.pickAndRestoreBackup();
+      if (result.success) openRestoredLibrary();
+    } catch (error) {
+      restoreFailed(error);
+    } finally {
+      setRestoring(false);
+    }
+  };
 
-        const songText = `${metadata.songCount || 0} song${(metadata.songCount || 0) === 1 ? '' : 's'}`;
-        const playlistText = `${metadata.playlistCount || 0} playlist${(metadata.playlistCount || 0) === 1 ? '' : 's'}`;
-
+  const restore = async () => {
+    setRestoring(true);
+    try {
+      const result = await LocalBackupService.restoreBackup();
+      if (result.permissionRequired) {
         Alert.alert(
-          'Previous Library Found',
-          `Found a local backup with ${songText} and ${playlistText} from ${formattedDate}. Would you like to restore it?`,
+          'Allow Access to Your Backup',
+          'Android needs your permission to read a backup made by an earlier install. You can allow access, or choose the file yourself.',
           [
-            { text: 'Cancel', style: 'cancel' },
-            {
-              text: 'Restore',
-              onPress: async () => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                try {
-                  const res = await LocalBackupService.restoreBackup();
-                  if (res.permissionRequired) {
-                    Alert.alert(
-                      'Storage Permission Needed',
-                      'Android requires All Files Access to restore backups from Documents across fresh installs. Would you like to grant access or select the backup file directly?',
-                      [
-                        { text: 'Cancel', style: 'cancel' },
-                        {
-                          text: 'Choose File',
-                          onPress: async () => {
-                            try {
-                              const pickRes = await LocalBackupService.pickAndRestoreBackup();
-                              if (pickRes.success) {
-                                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                                setStep('CREATING');
-                                setTimeout(() => router.replace('/(tabs)'), 1200);
-                              }
-                            } catch (e: any) {
-                              Alert.alert('Restore Failed', e?.message || 'Could not restore local backup.');
-                            }
-                          },
-                        },
-                        {
-                          text: 'Grant Access',
-                          onPress: async () => {
-                            await LocalBackupService.requestManageStoragePermission();
-                          },
-                        },
-                      ]
-                    );
-                    return;
-                  }
-                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                  setStep('CREATING');
-                  setTimeout(() => {
-                    router.replace('/(tabs)');
-                  }, 1200);
-                } catch (e: any) {
-                  Alert.alert('Restore Failed', e?.message || 'Could not restore local backup.');
-                }
-              },
-            },
+            { text: 'Not Now', style: 'cancel' },
+            { text: 'Choose File', onPress: () => void chooseBackupFile() },
+            { text: 'Allow Access', onPress: () => void LocalBackupService.requestManageStoragePermission() },
           ]
         );
+        return;
+      }
+      openRestoredLibrary();
+    } catch (error) {
+      restoreFailed(error);
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  const offerRestore = (backup: LocalBackupMetadata) => {
+    const count = (total: number | undefined, thing: string) => `${total || 0} ${thing}${total === 1 ? '' : 's'}`;
+    const date = backup.exportedAt
+      ? ` from ${new Date(backup.exportedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`
+      : '';
+    Alert.alert(
+      'Restore Your Library?',
+      `Found a backup${date} with ${count(backup.songCount, 'song')} and ${count(backup.playlistCount, 'playlist')}.`,
+      [
+        { text: 'Not Now', style: 'cancel' },
+        { text: 'Restore', onPress: () => void restore() },
+      ]
+    );
+  };
+
+  const lookForBackup = async () => {
+    setRestoring(true);
+    try {
+      const backup = await LocalBackupService.checkForBackup();
+      if (backup.exists) {
+        offerRestore(backup);
       } else {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-        Alert.alert(
-          'No Backup Found',
-          'No previous local backup was found in your Documents/AuraMusic directory. Would you like to get started fresh?',
-          [
-            { text: 'Start Fresh', onPress: () => setStep('NAME') },
-            { text: 'Cancel', style: 'cancel' },
-          ]
-        );
+        Alert.alert('No Backup Found', 'There’s no backup in Documents/AuraMusic. You can choose a file, or start fresh.', [
+          { text: 'Start Fresh', style: 'cancel', onPress: () => goTo('ABOUT') },
+          { text: 'Choose File', onPress: () => void chooseBackupFile() },
+        ]);
       }
-    } catch (e: any) {
-      console.warn('[Onboarding] Restore error:', e);
-      Alert.alert(
-        'Restore Notice',
-        e?.message || 'Unable to scan for local backup in Documents/AuraMusic.'
-      );
+    } catch (error) {
+      restoreFailed(error);
     } finally {
-      setIsRestoring(false);
+      setRestoring(false);
     }
   };
 
-  // Final Commit & Transition to Home
-  const handleFinalCommit = async () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    setStep('CREATING');
+  // A backup left by an earlier install is offered straight away
+  const offer = useRef(offerRestore);
+  useEffect(() => {
+    let current = true;
+    LocalBackupService.checkForBackup()
+      .then((backup) => {
+        if (current && backup.exists) offer.current(backup);
+      })
+      .catch((error) => console.warn('[Onboarding] Could not look for a backup:', error));
+    return () => { current = false; };
+  }, []);
 
+  // ── Finishing ─────────────────────────────────────────────────────────────
+  const finish = async () => {
+    goTo('OPENING');
     try {
       await useTasteProfileStore.getState().commitProfile({
-        name: draftName.trim() || 'Music Lover',
-        songLanguages: selectedLanguages.length > 0 ? selectedLanguages : ['english'],
-        genres: selectedGenres.length > 0 ? selectedGenres : ['pop'],
-        favoriteArtists: selectedArtists,
+        name: name.trim() || 'Music Lover',
+        songLanguages: tasteLanguages,
+        genres: tasteGenres,
+        favoriteArtists: artists,
       });
+    } catch (error) {
+      console.error('[Onboarding] Could not save the profile:', error);
+    }
+    setTimeout(() => router.replace('/(tabs)'), 700);
+  };
 
-      // Atmospheric transition pause (800-1200ms)
-      setTimeout(() => {
-        router.replace('/(tabs)');
-      }, 1100);
-    } catch (e) {
-      console.error('[Onboarding] Commit error:', e);
-      router.replace('/(tabs)');
+  // ── The button under every step ───────────────────────────────────────────
+  const action = ((): { label: string; run: () => void } | null => {
+    switch (step) {
+      case 'HELLO': return { label: 'Get Started', run: () => goTo('ABOUT') };
+      case 'ABOUT': return { label: 'Continue', run: () => goTo('NAME') };
+      case 'NAME': return { label: name.trim() ? 'Continue' : 'Skip', run: () => goTo('LANGUAGES') };
+      case 'LANGUAGES': return { label: languages.length ? 'Continue' : 'Skip', run: () => goTo('GENRES') };
+      case 'GENRES': return {
+        label: genres.length ? 'Continue' : 'Skip',
+        run: () => {
+          void discoverArtists(tasteLanguages, tasteGenres);
+          goTo('ARTISTS');
+        },
+      };
+      case 'ARTISTS': return { label: artists.length ? 'Continue' : 'Skip', run: () => goTo('WELCOME') };
+      case 'WELCOME': return { label: 'Start Listening', run: () => void finish() };
+      default: return null;
+    }
+  })();
+
+  // A tablet keeps the steps in a column, with more choices to a row
+  const content = Math.min(width - EDGE * 2, 640);
+  const edge = (width - content) / 2;
+  const tiles = content >= 520 ? 3 : 2;
+  const tileWidth = Math.floor((content - 10 * (tiles - 1)) / tiles);
+  const artistWidth = Math.floor(content / (content >= 520 ? 5 : 3));
+  const listPadding = { paddingBottom: 24 };
+
+  const body = () => {
+    switch (step) {
+      case 'HELLO':
+        return (
+          <View style={styles.centre}>
+            <Animated.View entering={reduceMotion ? FadeIn : ZoomIn.springify().damping(26).stiffness(150).withInitialValues({ opacity: 0, transform: [{ scale: 0.86 }] })}>
+              <AuraLogoSvg size={108} />
+            </Animated.View>
+            <View style={styles.wordmarkBox}>
+              <RisingText text="AuraMusic" by="letter" delay={340} gap={38} style={styles.wordmark} reduceMotion={reduceMotion} />
+            </View>
+            <Animated.Text entering={riseIn(0, reduceMotion, { from: 14, delay: 820 })} style={styles.tagline}>All your music. Nothing in the way.</Animated.Text>
+          </View>
+        );
+      case 'ABOUT':
+        return (
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.about, listPadding]}>
+            <Heading title={'Music without\nthe noise'} reduceMotion={reduceMotion} />
+            {FEATURES.map((feature, order) => (
+              <Animated.View key={feature.title} entering={riseIn(order, reduceMotion, { from: 30, delay: 260, gap: 110 })} style={styles.feature}>
+                <Animated.View entering={riseIn(order, reduceMotion, { from: 0, scale: 0.3, delay: 380, gap: 110 })}>
+                  <Ionicons name={feature.icon} size={28} color={palette.ink} style={styles.featureIcon} />
+                </Animated.View>
+                <View style={styles.fill}>
+                  <Text style={styles.featureTitle}>{feature.title}</Text>
+                  <Text style={styles.featureText}>{feature.text}</Text>
+                </View>
+              </Animated.View>
+            ))}
+            <Pressable
+              onPress={() => void Linking.openURL(WEBSITE).catch(() => Alert.alert('Couldn’t Open the Website', `Visit ${WEBSITE}`))}
+              hitSlop={10}
+              style={styles.website}
+              accessibilityRole="link"
+            >
+              <Text style={styles.websiteText}>Visit the website</Text>
+              <Ionicons name="arrow-forward" size={15} color={palette.inkMuted} style={styles.websiteArrow} />
+            </Pressable>
+          </ScrollView>
+        );
+      case 'NAME':
+        return (
+          <View style={styles.fill}>
+            <Heading title="What should we call you?" text="Used for your greeting on Home. It never leaves this device." reduceMotion={reduceMotion} />
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              onSubmitEditing={() => goTo('LANGUAGES')}
+              autoFocus
+              autoCapitalize="words"
+              autoCorrect={false}
+              placeholder="Your name"
+              placeholderTextColor={palette.inkDim}
+              selectionColor={palette.primary}
+              returnKeyType="next"
+              maxLength={32}
+              style={styles.nameInput}
+              accessibilityLabel="Your name"
+            />
+          </View>
+        );
+      case 'LANGUAGES':
+        return (
+          <View style={styles.fill}>
+            <Heading title="What do you listen in?" text="Pick every language you enjoy songs in." reduceMotion={reduceMotion} />
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.grid, listPadding]}>
+              {MUSIC_LANGUAGES.map((item, order) => (
+                <Animated.View key={item.id} entering={tileIn(order)}>
+                  <ChoiceTile id={item.id} title={item.nativeName} subtitle={item.name} width={tileWidth} selected={languages.includes(item.id)} onToggle={toggleLanguage} />
+                </Animated.View>
+              ))}
+            </ScrollView>
+          </View>
+        );
+      case 'GENRES':
+        return (
+          <View style={styles.fill}>
+            <Heading title="What moves you?" text="Choose a few. You can change them whenever you like." reduceMotion={reduceMotion} />
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.grid, listPadding]}>
+              {MUSIC_GENRES.map((item, order) => (
+                <Animated.View key={item.id} entering={tileIn(order)}>
+                  <ChoiceTile id={item.id} title={item.name} icon={item.icon} width={tileWidth} selected={genres.includes(item.id)} onToggle={toggleGenre} />
+                </Animated.View>
+              ))}
+            </ScrollView>
+          </View>
+        );
+      case 'ARTISTS':
+        return (
+          <View style={styles.fill}>
+            <Heading title="Who do you love?" text="Three or more gives you a better first mix." reduceMotion={reduceMotion} />
+            <View style={styles.search}>
+              <Ionicons name="search" size={18} color={palette.inkMuted} />
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search any artist"
+                placeholderTextColor={palette.inkDim}
+                selectionColor={palette.primary}
+                autoCorrect={false}
+                returnKeyType="search"
+                style={styles.searchInput}
+                accessibilityLabel="Search for an artist"
+              />
+              {query.length > 0 && (
+                <Pressable onPress={() => setQuery('')} hitSlop={12} accessibilityRole="button" accessibilityLabel="Clear search">
+                  <Ionicons name="close-circle" size={18} color={palette.inkMuted} />
+                </Pressable>
+              )}
+            </View>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              contentContainerStyle={[styles.artistGrid, listPadding]}
+            >
+              {waiting
+                ? Array.from({ length: 9 }, (_, at) => <ArtistPlaceholder key={at} width={artistWidth} />)
+                : shownArtists.map((artist, order) => (
+                    <Animated.View key={artist.id || artist.name} entering={riseIn(Math.min(order, 14), reduceMotion, { from: 16, scale: 0.6, delay: 40, gap: 36 })}>
+                      <ArtistChoice artist={artist} width={artistWidth} selected={artists.some((item) => sameArtist(item, artist))} onToggle={toggleArtist} />
+                    </Animated.View>
+                  ))}
+              {!waiting && shownArtists.length === 0 && (
+                <Text style={styles.nothing}>
+                  {wanted ? `No artists found for “${wanted}”. Check the spelling or your connection.` : 'Search for the artists you love.'}
+                </Text>
+              )}
+            </ScrollView>
+          </View>
+        );
+      case 'WELCOME':
+        return (
+          <View style={styles.centre}>
+            <ArtistOrbit artists={artists} width={content} height={Math.min(height * 0.66, 620)} reduceMotion={reduceMotion} />
+            <WelcomeStrokeSvg still={reduceMotion} />
+            <Animated.Text entering={FadeIn.duration(600).delay(reduceMotion ? 0 : 1900)} style={styles.welcomeText}>
+              {name.trim() ? `${name.trim()}, your music is ready.` : 'Your music is ready.'}
+            </Animated.Text>
+          </View>
+        );
+      default:
+        return (
+          <View style={styles.centre} accessibilityLiveRegion="polite">
+            <LevelBars still={reduceMotion} />
+            <Text style={styles.opening}>Setting up your library</Text>
+          </View>
+        );
     }
   };
 
-  // Safe Website Opener
-  const handleOpenWebsite = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    Linking.openURL(CANONICAL_WEBSITE_URL).catch(() => {
-      Alert.alert('Notice', `Visit our website at: ${CANONICAL_WEBSITE_URL}`);
-    });
-  };
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // RENDER: SCREEN 01 — AURAMUSIC ENTRY (SplitText Reveal)
-  // ─────────────────────────────────────────────────────────────────────────────
-  if (step === 'ENTRY') {
-    return (
-      <AuraBlendAtmosphere blurLevel="none" dimLevel={0}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <Animated.View
-          entering={FadeIn.duration(400)}
-          exiting={FadeOut.duration(200)}
-          style={[styles.screenContainer, { paddingTop: insets.top, paddingBottom: insets.bottom + 24 }]}
-        >
-          {/* Center Logo & Title Reveal */}
-          <View style={styles.centerRevealBox}>
-            <Animated.View
-              entering={FadeIn.duration(800).easing(Easing.out(Easing.quad))}
-              exiting={FadeOut.duration(200)}
-              style={styles.logoBox}
-            >
-              <AuraLogoSvg size={92} color="#FFFFFF" />
+  return (
+    <View style={styles.page}>
+      <StatusBar style="light" />
+      <OnboardingBackdrop vivid={step === 'HELLO' || step === 'WELCOME' || step === 'OPENING'} reduceMotion={reduceMotion} />
+      <KeyboardAvoidingView behavior="padding" style={[styles.fill, { paddingTop: insets.top }]}>
+        <View style={styles.header}>
+          {canGoBack && (
+            <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(140)}>
+              <PressScale scaleTo={0.9} hitSlop={8} onPress={back} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
+                <Ionicons name="chevron-back" size={22} color={palette.ink} style={styles.backGlyph} />
+              </PressScale>
             </Animated.View>
-
-            <View style={{ alignItems: 'center' }}>
-              <SplitTextLogo />
-              <Animated.Text
-                entering={FadeInDown.delay(720).duration(550).easing(Easing.out(Easing.quad))}
-                style={styles.entryTagline}
-              >
-                Cinematic listening space
-              </Animated.Text>
-            </View>
-          </View>
-
-          {/* Bottom Floating Glass Action */}
-          <Animated.View
-            entering={FadeInUp.delay(650).duration(500)}
-            exiting={FadeOut.duration(200)}
-            style={styles.bottomActionBox}
-          >
-            <OnboardingGlassButton
-              variant="circleArrow"
-              onPress={() => setStep('ABOUT')}
-              accessibilityLabel="Continue to about AuraMusic"
-            />
-          </Animated.View>
-        </Animated.View>
-      </AuraBlendAtmosphere>
-    );
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // RENDER: SCREEN 02 — WHAT IS AURAMUSIC?
-  // ─────────────────────────────────────────────────────────────────────────────
-  if (step === 'ABOUT') {
-    const features = [
-      { icon: 'musical-notes', text: 'Free & completely ad-free' },
-      { icon: 'download-outline', text: 'Offline background downloads' },
-      { icon: 'folder-open-outline', text: 'Local audio library playback' },
-      { icon: 'sparkles-outline', text: 'Personalized recommendation engine' },
-      { icon: 'shield-checkmark-outline', text: 'Privacy-first, local-first design' },
-    ];
-
-    return (
-      <AuraBlendAtmosphere blurLevel="subtle" dimLevel={0.08}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <Animated.View
-          entering={FadeIn.duration(350)}
-          exiting={FadeOut.duration(200)}
-          style={[styles.screenContainer, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 24 }]}
-        >
-          {/* Header */}
-          <View style={styles.headerBlock}>
-            <Text style={styles.eyebrowText}>YOUR MUSIC. YOUR WAY.</Text>
-            <Text style={styles.headingTitle}>Music without the noise.</Text>
-            <Text style={styles.headingSub}>
-              AuraMusic is a modern, serverless music player built around your music, your library, and your listening habits.
-            </Text>
-          </View>
-
-          {/* Progressive Staggered Asymmetric Feature List with 50% More Opaque Frosted Glass */}
-          <View style={styles.featuresList}>
-            {features.map((item, idx) => {
-              const isEven = idx % 2 === 0;
-              return (
-                <Animated.View
-                  key={item.text}
-                  entering={FadeInDown.delay(180 + idx * 80).duration(420)}
-                  exiting={FadeOut.duration(180)}
-                  style={[
-                    styles.featureItemRow,
-                    isEven ? styles.featureRowLeft : styles.featureRowRight,
-                  ]}
-                >
-                  <LinearGradient
-                    colors={['rgba(34, 25, 52, 0.82)', 'rgba(18, 14, 30, 0.92)']}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={StyleSheet.absoluteFill}
-                  />
-                  <View style={styles.featureItemBorder} />
-                  <View style={styles.featureIconBadge}>
-                    <Ionicons name={item.icon as any} size={18} color="#DAB9FF" />
-                  </View>
-                  <Text style={styles.featureText}>{item.text}</Text>
-                </Animated.View>
-              );
-            })}
-          </View>
-
-          {/* Bottom Floating Continue Control */}
-          <View style={styles.bottomActionBox}>
-            <OnboardingGlassButton
-              variant="circleArrow"
-              onPress={() => setStep('WISH')}
-              accessibilityLabel="Continue to welcome message"
-            />
-          </View>
-        </Animated.View>
-      </AuraBlendAtmosphere>
-    );
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // RENDER: SCREEN 03 — WISH / WELCOME (Constellation + Website Link)
-  // ─────────────────────────────────────────────────────────────────────────────
-  if (step === 'WISH') {
-    return (
-      <AuraBlendAtmosphere blurLevel="medium" dimLevel={0.16}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <Animated.View
-          entering={FadeIn.duration(350)}
-          exiting={FadeOut.duration(200)}
-          style={[styles.screenContainer, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 24 }]}
-        >
-          {/* Header */}
-          <View style={styles.headerBlock}>
-            <Text style={styles.eyebrowText}>THE SONIC NEBULA</Text>
-            <Text style={styles.headingTitle}>Here's to better listening.</Text>
-            <Text style={styles.headingSub}>
-              Tell us a little about what you love, and we'll shape AuraMusic around your personal taste.
-            </Text>
-          </View>
-
-          {/* Constellation Particle Visual */}
-          <View style={styles.constellationCenterBox}>
-            <ConstellationParticles />
-            <Text style={styles.constellationCaption}>
-              Explore the app, discover something new, and make it yours.
-            </Text>
-          </View>
-
-          {/* Subtle Secondary Website Link */}
-          <TouchableOpacity
-            onPress={handleOpenWebsite}
-            activeOpacity={0.7}
-            style={styles.websiteActionRow}
-          >
-            <Ionicons name="globe-outline" size={15} color="rgba(255, 255, 255, 0.45)" style={{ marginRight: 6 }} />
-            <Text style={styles.websiteActionText}>Visit the website to explore releases & news</Text>
-            <Ionicons name="open-outline" size={13} color="rgba(255, 255, 255, 0.35)" style={{ marginLeft: 4 }} />
-          </TouchableOpacity>
-
-          {/* Bottom Floating Continue Control */}
-          <View style={styles.bottomActionBox}>
-            <OnboardingGlassButton
-              variant="circleArrow"
-              onPress={() => setStep('CHOICE')}
-              accessibilityLabel="Continue to options"
-            />
-          </View>
-        </Animated.View>
-      </AuraBlendAtmosphere>
-    );
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // RENDER: SCREEN 04 — GET STARTED / LOOK FOR BACKUPS
-  // ─────────────────────────────────────────────────────────────────────────────
-  if (step === 'CHOICE') {
-    return (
-      <AuraBlendAtmosphere blurLevel="strong" dimLevel={0.35}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <Animated.View
-          entering={FadeIn.duration(350)}
-          exiting={FadeOut.duration(200)}
-          style={[styles.screenContainer, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 24 }]}
-        >
-          {/* Header */}
-          <View style={styles.headerBlock}>
-            <Text style={styles.eyebrowText}>YOUR JOURNEY</Text>
-            <Text style={styles.headingTitle}>Begin your experience.</Text>
-            <Text style={styles.headingSub}>
-              Start with a clean slate or restore your previous library, playlists, and preferences from your device backup.
-            </Text>
-          </View>
-
-          {/* Dual Action Banners with iOS Hierarchy */}
-          <View style={styles.choiceCardsContainer}>
-            {/* Primary Hero Banner: Get Started */}
-            <Animated.View entering={FadeInDown.delay(120).duration(450)}>
-              <TouchableOpacity
-                activeOpacity={0.86}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                  setStep('NAME');
-                }}
-                style={styles.heroCardWrapper}
-              >
-                <LinearGradient
-                  colors={['rgba(191, 90, 242, 0.35)', 'rgba(123, 66, 246, 0.18)', 'rgba(26, 18, 42, 0.90)']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.heroCardGradient}
-                >
-                  {/* Top Specular Edge Highlight */}
-                  <View style={styles.heroCardTopHighlight} />
-
-                  {/* Left Vivid Squircle Icon */}
-                  <View style={styles.heroIconSquircle}>
-                    <LinearGradient
-                      colors={['#BF5AF2', '#7B42F6']}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={StyleSheet.absoluteFill}
-                    />
-                    <Ionicons name="sparkles" size={24} color="#FFFFFF" />
-                  </View>
-
-                  {/* Center Text Block */}
-                  <View style={styles.heroTextCol}>
-                    <Text style={styles.heroTitle}>Get Started</Text>
-                    <Text style={styles.heroSubtitle}>
-                      Start fresh and build your personal taste profile
-                    </Text>
-                  </View>
-
-                  {/* Right Action Button */}
-                  <View style={styles.heroArrowBtn}>
-                    <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
-                  </View>
-                </LinearGradient>
-              </TouchableOpacity>
-            </Animated.View>
-
-            {/* Subtle Divider */}
-            <View style={styles.choiceDividerBox}>
-              <View style={styles.choiceDividerLine} />
-              <Text style={styles.choiceDividerText}>OR</Text>
-              <View style={styles.choiceDividerLine} />
-            </View>
-
-            {/* Secondary Low-Importance Banner: Restore Backup */}
-            <Animated.View entering={FadeInDown.delay(220).duration(450)}>
-              <TouchableOpacity
-                activeOpacity={0.72}
-                disabled={isRestoring}
-                onPress={handleLookForBackups}
-                style={styles.secondaryBackupCard}
-              >
-                <View style={styles.secondaryBackupContent}>
-                  <View style={styles.secondaryBackupIconBox}>
-                    <Ionicons
-                      name="folder-open-outline"
-                      size={16}
-                      color="rgba(255, 255, 255, 0.65)"
-                    />
-                  </View>
-                  <View style={styles.secondaryBackupTextCol}>
-                    <Text style={styles.secondaryBackupTitle}>
-                      {isRestoring ? 'Scanning for local backup...' : 'Restore Local Backup'}
-                    </Text>
-                    <Text style={styles.secondaryBackupSubtitle}>
-                      {isRestoring ? 'Please wait a moment' : 'Have a previous library in Documents? Bring back playlists & history'}
-                    </Text>
-                  </View>
-                  {isRestoring ? (
-                    <ActivityIndicator size="small" color="#BF5AF2" />
-                  ) : (
-                    <Ionicons
-                      name="chevron-forward"
-                      size={14}
-                      color="rgba(255, 255, 255, 0.35)"
-                    />
-                  )}
-                </View>
-              </TouchableOpacity>
-            </Animated.View>
-          </View>
-
-          {/* Subtle back navigation */}
-          <TouchableOpacity
-            onPress={() => setStep('WISH')}
-            activeOpacity={0.7}
-            style={styles.quietBackLink}
-          >
-            <Ionicons name="arrow-back" size={15} color="rgba(255,255,255,0.4)" style={{ marginRight: 6 }} />
-            <Text style={styles.quietBackText}>Back</Text>
-          </TouchableOpacity>
-        </Animated.View>
-      </AuraBlendAtmosphere>
-    );
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // RENDER: SCREEN 05 — NAME (Curved Input Adaptation)
-  // ─────────────────────────────────────────────────────────────────────────────
-  if (step === 'NAME') {
-    return (
-      <AuraBlendAtmosphere blurLevel="strong" dimLevel={0.42}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={{ flex: 1 }}
-        >
-          <Animated.View
-            entering={FadeIn.duration(350)}
-            exiting={FadeOut.duration(200)}
-            style={[styles.screenContainer, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 24 }]}
-          >
-            {/* Header with Back Chevron */}
-            <View style={styles.headerBlock}>
-              <TouchableOpacity
-                onPress={() => setStep('CHOICE')}
-                style={styles.topBackChevron}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
-              </TouchableOpacity>
-              <Text style={styles.eyebrowText}>WELCOME TO AURA</Text>
-              <Text style={styles.headingTitle}>What should we call you?</Text>
-              <Text style={styles.headingSub}>
-                We'll use this for your personalized greetings and home listening space.
-              </Text>
-            </View>
-
-            {/* Curved Name Input */}
-            <View style={styles.curvedInputWrapper}>
-              <CurvedNameInput
-                value={draftName}
-                onChangeText={setDraftName}
-                onSubmit={() => setStep('LANGUAGES')}
-              />
-            </View>
-
-            {/* Optional Skip Note */}
-            <TouchableOpacity
-              onPress={() => setStep('LANGUAGES')}
-              activeOpacity={0.7}
-              style={styles.quietBackLink}
-            >
-              <Text style={styles.quietBackText}>You can skip this and continue as Music Lover</Text>
-            </TouchableOpacity>
-          </Animated.View>
-        </KeyboardAvoidingView>
-      </AuraBlendAtmosphere>
-    );
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // RENDER: SCREEN 06 — SONG LANGUAGES
-  // ─────────────────────────────────────────────────────────────────────────────
-  if (step === 'LANGUAGES') {
-    return (
-      <AuraBlendAtmosphere blurLevel="strong" dimLevel={0.48}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <Animated.View
-          entering={FadeIn.duration(350)}
-          exiting={FadeOut.duration(200)}
-          style={[styles.screenContainer, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 20 }]}
-        >
-          {/* Header */}
-          <View style={styles.headerBlock}>
-            <TouchableOpacity
-              onPress={() => setStep('NAME')}
-              style={styles.topBackChevron}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
-            </TouchableOpacity>
-            <Text style={styles.eyebrowText}>MUSIC PREFERENCES</Text>
-            <Text style={styles.headingTitle}>What languages do you listen to?</Text>
-            <Text style={styles.headingSub}>
-              Select the languages you love songs in. We'll tune your discovery mixes.
-            </Text>
-          </View>
-
-          {/* Languages Chips Grid */}
-          <ScrollView
-            style={{ flex: 1 }}
-            contentContainerStyle={styles.chipsScrollContent}
-            showsVerticalScrollIndicator={false}
-          >
-            <View style={styles.chipsWrap}>
-              {MUSIC_LANGUAGES.map(lang => {
-                const isSelected = selectedLanguages.includes(lang.id);
-                return (
-                  <TouchableOpacity
-                    key={lang.id}
-                    onPress={() => toggleLanguage(lang.id)}
-                    activeOpacity={0.7}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: isSelected }}
-                    style={[
-                      styles.langChip,
-                      isSelected && styles.langChipSelected,
-                    ]}
-                  >
-                    <View style={styles.langTextCol}>
-                      <Text style={[styles.langNative, isSelected && styles.langTextSelected]}>
-                        {lang.nativeName}
-                      </Text>
-                      <Text style={[styles.langName, isSelected && styles.langSubSelected]}>
-                        {lang.name}
-                      </Text>
-                    </View>
-                    {isSelected && (
-                      <Ionicons name="checkmark-circle" size={17} color="#BF5AF2" style={{ marginLeft: 6 }} />
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </ScrollView>
-
-          {/* Bottom Floating Continue */}
-          <View style={styles.bottomPillContainer}>
-            <OnboardingGlassButton
-              variant="pill"
-              title="Continue"
-              onPress={() => setStep('GENRES')}
-            />
-          </View>
-        </Animated.View>
-      </AuraBlendAtmosphere>
-    );
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // RENDER: SCREEN 07 — GENRES
-  // ─────────────────────────────────────────────────────────────────────────────
-  if (step === 'GENRES') {
-    return (
-      <AuraBlendAtmosphere blurLevel="strong" dimLevel={0.50}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <Animated.View
-          entering={FadeIn.duration(350)}
-          exiting={FadeOut.duration(200)}
-          style={[styles.screenContainer, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 20 }]}
-        >
-          {/* Header */}
-          <View style={styles.headerBlock}>
-            <TouchableOpacity
-              onPress={() => setStep('LANGUAGES')}
-              style={styles.topBackChevron}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
-            </TouchableOpacity>
-            <Text style={styles.eyebrowText}>GENRES & VIBES</Text>
-            <Text style={styles.headingTitle}>What genres move you?</Text>
-            <Text style={styles.headingSub}>
-              Select a few styles you enjoy (2+ recommended).
-            </Text>
-          </View>
-
-          {/* Genres Grid */}
-          <ScrollView
-            style={{ flex: 1 }}
-            contentContainerStyle={styles.genresScrollContent}
-            showsVerticalScrollIndicator={false}
-          >
-            <View style={styles.genresGrid}>
-              {MUSIC_GENRES.map(genre => {
-                const isSelected = selectedGenres.includes(genre.id);
-                return (
-                  <TouchableOpacity
-                    key={genre.id}
-                    onPress={() => toggleGenre(genre.id)}
-                    activeOpacity={0.75}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: isSelected }}
-                    style={[
-                      styles.genreCard,
-                      isSelected && styles.genreCardSelected,
-                    ]}
-                  >
-                    {/* Ambient Gradient Rim when Selected */}
-                    {isSelected && (
-                      <LinearGradient
-                        colors={[genre.gradient[0], genre.gradient[1]]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={StyleSheet.absoluteFill}
-                      />
-                    )}
-                    <View style={[styles.genreCardInner, isSelected && styles.genreCardInnerSelected]}>
-                      <Ionicons
-                        name={genre.icon as any}
-                        size={22}
-                        color={isSelected ? '#FFFFFF' : '#DAB9FF'}
-                        style={{ marginBottom: 6 }}
-                      />
-                      <Text style={[styles.genreName, isSelected && styles.genreNameSelected]}>
-                        {genre.name}
-                      </Text>
-                      {isSelected && (
-                        <View style={styles.genreCheckBadge}>
-                          <Ionicons name="checkmark" size={11} color="#FFFFFF" />
-                        </View>
-                      )}
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </ScrollView>
-
-          {/* Bottom Floating Continue */}
-          <View style={styles.bottomPillContainer}>
-            <OnboardingGlassButton
-              variant="pill"
-              title="Continue"
-              onPress={() => {
-                DynamicArtistDiscoveryService.discoverArtists(selectedLanguages, selectedGenres).catch(() => {});
-                setStep('ARTISTS');
-              }}
-            />
-          </View>
-        </Animated.View>
-      </AuraBlendAtmosphere>
-    );
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // RENDER: SCREEN 08 — ARTISTS (Dynamic Discovery + Curated + Live Search)
-  // ─────────────────────────────────────────────────────────────────────────────
-  if (step === 'ARTISTS') {
-    const isSearchActive = searchQuery.trim().length > 0;
-    const baseArtists = dynamicArtists.length > 0 ? dynamicArtists : curatedSuggestions;
-    const displayedArtists = isSearchActive ? searchResults : baseArtists;
-
-    return (
-      <AuraBlendAtmosphere blurLevel="strong" dimLevel={0.54}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <Animated.View
-          entering={FadeIn.duration(350)}
-          exiting={FadeOut.duration(200)}
-          style={[styles.screenContainer, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]}
-        >
-          {/* Header */}
-          <View style={styles.headerBlock}>
-            <TouchableOpacity
-              onPress={() => setStep('GENRES')}
-              style={styles.topBackChevron}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
-            </TouchableOpacity>
-            <Text style={styles.eyebrowText}>FAVORITE ARTISTS</Text>
-            <Text style={styles.headingTitle}>Pick your favorite artists</Text>
-            <Text style={styles.headingSub}>
-              Browse suggestions or search worldwide (3+ recommended).
-            </Text>
-          </View>
-
-          {/* Glass Search Bar */}
-          <View style={styles.searchBarGlass}>
-            <Ionicons name="search" size={17} color="rgba(255,255,255,0.4)" style={{ marginRight: 8 }} />
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search artists..."
-              placeholderTextColor="rgba(255,255,255,0.35)"
-              value={searchQuery}
-              onChangeText={handleSearchChange}
-              returnKeyType="search"
-            />
-            {isSearching && (
-              <ActivityIndicator size="small" color="#BF5AF2" style={{ marginRight: 6 }} />
-            )}
-            {searchQuery.length > 0 && !isSearching && (
-              <TouchableOpacity onPress={() => handleSearchChange('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                <Ionicons name="close-circle" size={17} color="rgba(255,255,255,0.4)" />
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {isSearchingOffline && (
-            <Text style={styles.offlineNotice}>
-              You're offline. Browse suggestions below or continue.
-            </Text>
           )}
-
-          {/* Main Content: Dynamic Discovery Loader Pill + Artist Grid */}
-          {isDiscovering && !isSearchActive && (
-            <ArtistDiscoveryLoader
-              selectedLanguages={selectedLanguages}
-              selectedGenres={selectedGenres}
-            />
+          {SETUP.includes(step) && (
+            <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(140)} style={styles.progress}>
+              <Progress at={SETUP.indexOf(step) + 1} reduceMotion={reduceMotion} />
+            </Animated.View>
           )}
+        </View>
 
-          <ScrollView
-            style={{ flex: 1, marginVertical: 6 }}
-            contentContainerStyle={styles.artistsScrollContent}
-            showsVerticalScrollIndicator={false}
-          >
-            <Text style={styles.sectionHeading}>
-              {isSearchActive
-                ? `Search Results (${displayedArtists.length})`
-                : discoveryError
-                ? 'Suggested for You'
-                : 'Curated for Your Taste'}
-            </Text>
+        <View style={styles.fill}>
+          <Animated.View key={step} entering={enter} exiting={leave} style={[StyleSheet.absoluteFill, { paddingHorizontal: edge }]}>
+            {body()}
+          </Animated.View>
+        </View>
 
-            <View style={styles.artistsGrid}>
-              {displayedArtists.map(artist => {
-                const isSelected = selectedArtists.some(
-                  a => a.id === artist.id || a.name.toLowerCase() === artist.name.toLowerCase()
-                );
-                return (
-                  <ArtistAvatarCard
-                    key={artist.id || artist.name}
-                    artist={artist}
-                    isSelected={isSelected}
-                    onToggle={toggleArtist}
-                  />
-                );
-              })}
-            </View>
-
-            {isSearchActive && displayedArtists.length === 0 && !isSearching && (
-              <View style={styles.emptySearchBox}>
-                <Ionicons name="musical-notes-outline" size={28} color="rgba(255,255,255,0.25)" />
-                <Text style={styles.emptySearchText}>No artists found for "{searchQuery}"</Text>
-              </View>
-            )}
-          </ScrollView>
-
-          {/* Floating Selected Tray (if any selected) */}
-          {selectedArtists.length > 0 && (
-            <Animated.View entering={FadeInDown.duration(200)} style={styles.selectedTray}>
-              <View style={styles.selectedTrayInner}>
-                <View style={styles.trayHeaderRow}>
-                  <Text style={styles.trayCount}>
-                    {selectedArtists.length} {selectedArtists.length === 1 ? 'artist' : 'artists'} selected
-                  </Text>
-                  <Text style={styles.trayHint}>Tap an artist to remove</Text>
-                </View>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.trayScroll}>
-                  {selectedArtists.map(artist => (
-                    <TouchableOpacity
+        {action && (
+          <Animated.View exiting={FadeOut.duration(160)} style={[styles.footer, { paddingHorizontal: edge, paddingBottom: insets.bottom + 16 }]}>
+            {step === 'ARTISTS' && artists.length > 0 && (
+              <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(140)}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.picked}>
+                  {artists.map((artist) => (
+                    <Animated.View
                       key={artist.id || artist.name}
-                      onPress={() => toggleArtist(artist)}
-                      activeOpacity={0.7}
-                      style={styles.trayItem}
+                      entering={reduceMotion ? FadeIn : ZoomIn.duration(220)}
+                      exiting={reduceMotion ? FadeOut : ZoomOut.duration(150)}
+                      layout={reduceMotion ? undefined : LinearTransition.duration(220)}
                     >
-                      {artist.artworkUrl ? (
-                        <Image
-                          source={{ uri: artist.artworkUrl }}
-                          style={styles.trayAvatar}
-                          contentFit="cover"
-                        />
-                      ) : (
-                        <LinearGradient
-                          colors={getDeterministicGradient(artist.name)}
-                          style={[styles.trayAvatar, styles.trayFallback]}
-                        >
-                          <Text style={styles.trayInitials}>{getInitials(artist.name)}</Text>
-                        </LinearGradient>
-                      )}
-                      <View style={styles.trayRemoveBadge}>
-                        <Ionicons name="close" size={10} color="#FFF" />
-                      </View>
-                    </TouchableOpacity>
+                      <Pressable onPress={() => toggleArtist(artist)} accessibilityRole="button" accessibilityLabel={`Remove ${artist.name}`}>
+                        <AuraArtwork source={artist.artworkUrl} entityName={artist.name} entityType="artist" borderRadius={22} style={styles.pickedArt} />
+                      </Pressable>
+                    </Animated.View>
                   ))}
                 </ScrollView>
-              </View>
-            </Animated.View>
-          )}
-
-          {/* Bottom Floating Commit Button */}
-          {(!isDiscovering || isSearchActive || selectedArtists.length > 0) && (
-            <Animated.View entering={FadeInDown.duration(250)} style={styles.bottomPillContainer}>
-              <OnboardingGlassButton
-                variant="pill"
-                title={selectedArtists.length > 0 ? 'Create Your Space' : 'Continue'}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                  setStep('WELCOME');
-                }}
-              />
-            </Animated.View>
-          )}
-        </Animated.View>
-      </AuraBlendAtmosphere>
-    );
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // RENDER: SCREEN 09 — WELCOME (Handwriting Cursive Stroke Animation)
-  // ─────────────────────────────────────────────────────────────────────────────
-  if (step === 'WELCOME') {
-    return (
-      <AuraBlendAtmosphere blurLevel="medium" dimLevel={0.22}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <Animated.View
-          entering={FadeIn.duration(400)}
-          exiting={FadeOut.duration(200)}
-          style={[styles.screenContainer, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 28 }]}
-        >
-          {/* Header */}
-          <View style={styles.headerBlock}>
-            <Text style={styles.eyebrowText}>THE SONIC NEBULA</Text>
-            <Text style={styles.headingTitle}>Your universe is ready.</Text>
-            <Text style={styles.headingSub}>
-              Curated for {draftName.trim() || 'you'}, tuned to your frequency.
-            </Text>
-          </View>
-
-          {/* Central Handwriting "Welcome" SVG Stroke Animation */}
-          <View style={styles.welcomeSvgWrapper}>
-            <WelcomeStrokeSvg duration={3200} />
-            <Animated.Text
-              entering={FadeInDown.delay(1000).duration(600)}
-              style={styles.welcomeSubtitle}
+              </Animated.View>
+            )}
+            <PressScale
+              scaleTo={0.97}
+              haptic={Haptics.ImpactFeedbackStyle.Medium}
+              disabled={restoring}
+              onPress={action.run}
+              style={[styles.primary, restoring && styles.busy]}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: restoring, busy: restoring }}
             >
-              Step into cinematic sound
-            </Animated.Text>
-          </View>
-
-          {/* Bottom Floating Commit Button */}
-          <Animated.View
-            entering={FadeInUp.delay(1200).duration(500)}
-            style={styles.bottomPillContainer}
-          >
-            <OnboardingGlassButton
-              variant="pill"
-              title="Enter AuraMusic"
-              onPress={handleFinalCommit}
-            />
+              <Text style={styles.primaryText} maxFontSizeMultiplier={1.3}>{action.label}</Text>
+            </PressScale>
+            {step === 'HELLO' && (
+              <Pressable
+                onPress={() => void lookForBackup()}
+                disabled={restoring}
+                style={({ pressed }) => [styles.secondary, pressed && styles.pressed]}
+                accessibilityRole="button"
+              >
+                {restoring && <ActivityIndicator size="small" color={palette.inkMuted} />}
+                <Text style={styles.secondaryText}>{restoring ? 'Looking for a backup' : 'Restore from a backup'}</Text>
+              </Pressable>
+            )}
           </Animated.View>
-        </Animated.View>
-      </AuraBlendAtmosphere>
-    );
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // RENDER: SCREEN 10 — CREATING YOUR SPACE (Atmospheric Transition to Home)
-  // ─────────────────────────────────────────────────────────────────────────────
-  return (
-    <AuraBlendAtmosphere blurLevel="medium" dimmed={true} dimLevel={0.65}>
-      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-      <Animated.View
-        entering={FadeIn.duration(600)}
-        style={[styles.screenContainer, styles.creatingContainer]}
-      >
-        <View style={styles.creatingContent}>
-          {/* Animated Logo Breathing */}
-          <View style={styles.creatingLogoBox}>
-            <AuraLogoSvg size={84} color="#FFFFFF" />
-          </View>
-
-          <Text style={styles.creatingHeading}>Your taste</Text>
-          <Text style={styles.creatingSub}>is becoming your Aura...</Text>
-
-          {/* Dynamic Ambient Ring */}
-          <ActivityIndicator size="small" color="#BF5AF2" style={{ marginTop: 24 }} />
-        </View>
-      </Animated.View>
-    </AuraBlendAtmosphere>
+        )}
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screenContainer: {
-    flex: 1,
-    paddingHorizontal: 24,
-    justifyContent: 'space-between',
-  },
+  page: { flex: 1, backgroundColor: palette.background },
+  fill: { flex: 1 },
+  header: { height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: EDGE - 8 },
+  back: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.13)' },
+  backGlyph: { marginLeft: -2 },
+  progress: { flex: 1, alignItems: 'center', paddingRight: 40 },
+  track: { width: 132, height: 4, borderRadius: 2, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.20)' },
+  trackFill: { height: 4, borderRadius: 2, backgroundColor: palette.ink },
+  centre: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 
-  // ── Screen 01: Entry ──
-  centerRevealBox: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  logoBox: {
-    width: 120,
-    height: 120,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
-    shadowColor: '#BF5AF2',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.35,
-    shadowRadius: 24,
-    elevation: 8,
-  },
-  splitTextRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  entryTitleChar: {
-    fontSize: 38,
-    fontWeight: '800',
-    color: '#FFFFFF',
+  wordmarkBox: { marginTop: 18 },
+  wordmark: { fontFamily: 'Manrope_700Bold', fontSize: 42, lineHeight: 52, letterSpacing: -1.4, color: palette.ink },
+  tagline: { marginTop: 4, fontFamily: 'Inter_400Regular', fontSize: 17, lineHeight: 24, color: 'rgba(255,255,255,0.78)', textAlign: 'center' },
+
+  heading: { paddingTop: 12, paddingBottom: 20, gap: 8 },
+  title: { fontFamily: 'Manrope_700Bold', fontSize: 32, lineHeight: 39, letterSpacing: -0.9, color: palette.ink },
+  subtitle: { fontFamily: 'Inter_400Regular', fontSize: 16, lineHeight: 23, color: palette.inkMuted },
+
+  about: { flexGrow: 1 },
+  feature: { flexDirection: 'row', alignItems: 'center', gap: 18, paddingVertical: 13 },
+  featureIcon: { width: 32, textAlign: 'center' },
+  featureTitle: { fontFamily: 'Inter_600SemiBold', fontSize: 17, lineHeight: 23, color: palette.ink },
+  featureText: { fontFamily: 'Inter_400Regular', fontSize: 15, lineHeight: 21, color: palette.inkMuted },
+  website: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', marginTop: 18, paddingVertical: 8 },
+  websiteText: { fontFamily: 'Inter_500Medium', fontSize: 15, lineHeight: 20, color: palette.inkMuted },
+  websiteArrow: { transform: [{ rotate: '-45deg' }] },
+
+  nameInput: {
+    marginTop: 12,
+    paddingVertical: 12,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 30,
     letterSpacing: -0.6,
-  },
-  entryTagline: {
-    fontSize: 15,
-    fontWeight: '400',
-    color: 'rgba(255, 255, 255, 0.6)',
-    letterSpacing: -0.2,
-    textAlign: 'center',
-    marginTop: 6,
-  },
-  bottomActionBox: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingBottom: 12,
+    color: palette.ink,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.28)',
   },
 
-  // ── Screen 02 & 03: Common Headers ──
-  headerBlock: {
-    marginTop: 8,
-    marginBottom: 16,
-  },
-  topBackChevron: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    marginBottom: 14,
-  },
-  eyebrowText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#DAB9FF',
-    letterSpacing: 2,
-    textTransform: 'uppercase',
-    marginBottom: 8,
-  },
-  headingTitle: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: -0.8,
-    lineHeight: 34,
-  },
-  headingSub: {
-    fontSize: 14,
-    fontWeight: '400',
-    color: 'rgba(255, 255, 255, 0.65)',
-    letterSpacing: -0.2,
-    lineHeight: 20,
-    marginTop: 8,
-  },
-
-  // ── Screen 02: Features List ──
-  featuresList: {
-    flex: 1,
-    justifyContent: 'center',
-    gap: 14,
-  },
-  featureItemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: 20,
-    overflow: 'hidden',
-    position: 'relative',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
-    elevation: 4,
-  },
-  featureRowLeft: {
-    marginRight: 16,
-    alignSelf: 'flex-start',
-    width: '94%',
-  },
-  featureRowRight: {
-    marginLeft: 16,
-    alignSelf: 'flex-end',
-    width: '94%',
-  },
-  featureItemBorder: {
-    ...StyleSheet.absoluteFillObject,
-    borderRadius: 20,
-    borderWidth: 1.2,
-    borderColor: 'rgba(191, 90, 242, 0.28)',
-    pointerEvents: 'none',
-  },
-  featureIconBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(191, 90, 242, 0.18)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(191, 90, 242, 0.35)',
-  },
-  featureText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#FFFFFF',
-    letterSpacing: -0.2,
-  },
-
-  // ── Screen 03: Constellation ──
-  constellationCenterBox: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  constellationCaption: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: 'rgba(255, 255, 255, 0.7)',
-    textAlign: 'center',
-    marginTop: 8,
-    paddingHorizontal: 20,
-  },
-  websiteActionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-    marginBottom: 10,
-  },
-  websiteActionText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: 'rgba(255, 255, 255, 0.55)',
-    textDecorationLine: 'underline',
-  },
-
-  // ── Screen 04: Polished iOS Action Banners ──
-  choiceCardsContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-  },
-  heroCardWrapper: {
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  search: {
+    minHeight: 48,
     borderRadius: 24,
-    overflow: 'hidden',
-    borderWidth: 1.2,
-    borderColor: 'rgba(191, 90, 242, 0.42)',
-    backgroundColor: 'rgba(26, 18, 42, 0.65)',
-  },
-  heroCardGradient: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 18,
-    paddingHorizontal: 18,
-  },
-  heroCardTopHighlight: {
-    position: 'absolute',
-    top: 0,
-    left: 20,
-    right: 20,
-    height: 1.2,
-    backgroundColor: 'rgba(255, 255, 255, 0.35)',
-  },
-  heroIconSquircle: {
-    width: 50,
-    height: 50,
-    borderRadius: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 14,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
-  },
-  heroTextCol: {
-    flex: 1,
-    paddingRight: 10,
-  },
-  heroTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    letterSpacing: -0.3,
-  },
-  heroSubtitle: {
-    fontSize: 13,
-    fontWeight: '400',
-    color: 'rgba(255, 255, 255, 0.68)',
-    marginTop: 3,
-    letterSpacing: -0.1,
-    lineHeight: 18,
-  },
-  heroArrowBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-
-  // Divider
-  choiceDividerBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 16,
-    paddingHorizontal: 12,
-  },
-  choiceDividerLine: {
-    flex: 1,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-  },
-  choiceDividerText: {
-    fontSize: 11,
-    fontWeight: '600',
-    letterSpacing: 1.5,
-    color: 'rgba(255, 255, 255, 0.32)',
-    marginHorizontal: 14,
-  },
-
-  // Secondary Backup Card (Subtle & Lower Importance)
-  secondaryBackupCard: {
-    borderRadius: 16,
-    overflow: 'hidden',
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  secondaryBackupContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
+    gap: 9,
     paddingHorizontal: 16,
+    marginBottom: 18,
+    backgroundColor: 'rgba(255,255,255,0.12)',
   },
-  secondaryBackupIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  secondaryBackupTextCol: {
-    flex: 1,
-    paddingRight: 8,
-  },
-  secondaryBackupTitle: {
-    fontSize: 13.5,
-    fontWeight: '600',
-    color: 'rgba(255, 255, 255, 0.78)',
-    letterSpacing: -0.1,
-  },
-  secondaryBackupSubtitle: {
-    fontSize: 11,
-    fontWeight: '400',
-    color: 'rgba(255, 255, 255, 0.40)',
-    marginTop: 2,
-    lineHeight: 15,
-  },
-  restoringIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 14,
-    gap: 8,
-  },
-  restoringText: {
-    fontSize: 13,
-    color: 'rgba(255, 255, 255, 0.65)',
-  },
-  quietBackLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-  },
-  quietBackText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: 'rgba(255, 255, 255, 0.45)',
-  },
+  searchInput: { flex: 1, paddingVertical: 10, fontFamily: 'Inter_400Regular', fontSize: 16, color: palette.ink },
+  artistGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  nothing: { width: '100%', paddingVertical: 36, textAlign: 'center', fontFamily: 'Inter_400Regular', fontSize: 15, lineHeight: 22, color: palette.inkMuted },
 
-  // ── Screen 05: Name ──
-  curvedInputWrapper: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
+  welcomeText: { marginTop: 26, textAlign: 'center', fontFamily: 'Inter_500Medium', fontSize: 18, lineHeight: 25, color: 'rgba(255,255,255,0.82)' },
+  opening: { marginTop: 22, fontFamily: 'Inter_500Medium', fontSize: 17, lineHeight: 23, color: palette.ink },
 
-  // ── Screen 06: Languages Chips ──
-  chipsScrollContent: {
-    paddingVertical: 10,
-  },
-  chipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  langChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    minWidth: (SW - 48 - 10) / 2,
-  },
-  langChipSelected: {
-    backgroundColor: 'rgba(191, 90, 242, 0.18)',
-    borderColor: 'rgba(191, 90, 242, 0.55)',
-  },
-  langTextCol: {
-    flex: 1,
-  },
-  langNative: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: 'rgba(255, 255, 255, 0.85)',
-  },
-  langName: {
-    fontSize: 11,
-    fontWeight: '400',
-    color: 'rgba(255, 255, 255, 0.45)',
-    marginTop: 2,
-  },
-  langTextSelected: {
-    color: '#FFFFFF',
-  },
-  langSubSelected: {
-    color: '#DAB9FF',
-  },
-
-  // ── Screen 07: Genres Grid ──
-  genresScrollContent: {
-    paddingVertical: 10,
-  },
-  genresGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  genreCard: {
-    width: (SW - 48 - 12) / 2,
-    height: 96,
-    borderRadius: 18,
-    overflow: 'hidden',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  genreCardSelected: {
-    borderColor: 'transparent',
-    shadowColor: '#BF5AF2',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 10,
-    elevation: 4,
-  },
-  genreCardInner: {
-    flex: 1,
-    padding: 14,
-    justifyContent: 'center',
-    backgroundColor: 'rgba(19, 19, 24, 0.6)',
-  },
-  genreCardInnerSelected: {
-    backgroundColor: 'rgba(19, 19, 24, 0.4)',
-  },
-  genreName: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: 'rgba(255, 255, 255, 0.85)',
-    letterSpacing: -0.2,
-  },
-  genreNameSelected: {
-    color: '#FFFFFF',
-  },
-  genreCheckBadge: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: '#BF5AF2',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-
-  // ── Screen 08: Artists Grid ──
-  searchBarGlass: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    marginBottom: 8,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    color: '#FFFFFF',
-  },
-  offlineNotice: {
-    fontSize: 11,
-    color: 'rgba(255, 214, 10, 0.85)',
-    marginBottom: 6,
-  },
-  artistsScrollContent: {
-    paddingBottom: 90,
-  },
-  sectionHeading: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: 'rgba(255, 255, 255, 0.45)',
-    letterSpacing: 1.5,
-    textTransform: 'uppercase',
-    marginBottom: 14,
-  },
-  artistsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    justifyContent: 'flex-start',
-  },
-  emptySearchBox: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 36,
-  },
-  emptySearchText: {
-    fontSize: 13,
-    color: 'rgba(255, 255, 255, 0.4)',
-    marginTop: 8,
-  },
-  selectedTray: {
-    position: 'absolute',
-    bottom: 84,
-    left: 24,
-    right: 24,
-  },
-  selectedTrayInner: {
-    backgroundColor: 'rgba(19, 19, 24, 0.85)',
-    borderRadius: 18,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
-  },
-  trayHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  trayCount: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#DAB9FF',
-  },
-  trayHint: {
-    fontSize: 10,
-    color: 'rgba(255, 255, 255, 0.4)',
-  },
-  trayScroll: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  trayItem: {
-    position: 'relative',
-  },
-  trayAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#1E1A29',
-    overflow: 'hidden',
-  },
-  trayFallback: {
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  trayInitials: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '800',
-    fontStyle: 'italic',
-  },
-  trayRemoveBadge: {
-    position: 'absolute',
-    top: -2,
-    right: -2,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: '#BF5AF2',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-
-  // ── Screen 09: Creating Your Space ──
-  creatingContainer: {
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  creatingContent: {
-    alignItems: 'center',
-  },
-  creatingLogoBox: {
-    width: 100,
-    height: 100,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 20,
-    shadowColor: '#BF5AF2',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.4,
-    shadowRadius: 24,
-    elevation: 8,
-  },
-  creatingHeading: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: -0.6,
-  },
-  creatingSub: {
-    fontSize: 18,
-    fontWeight: '400',
-    color: '#DAB9FF',
-    marginTop: 6,
-    letterSpacing: -0.3,
-  },
-
-  // Common Bottom Pill
-  bottomPillContainer: {
-    paddingTop: 8,
-  },
-
-  // Screen 09: Welcome
-  welcomeSvgWrapper: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-  },
-  welcomeSubtitle: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: 'rgba(255, 255, 255, 0.72)',
-    letterSpacing: 0.2,
-    marginTop: 20,
-    textAlign: 'center',
-  },
+  footer: { paddingTop: 12, gap: 6 },
+  picked: { gap: 8, paddingBottom: 8 },
+  pickedArt: { width: 44, height: 44 },
+  primary: { minHeight: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.primaryMid },
+  busy: { opacity: 0.55 },
+  primaryText: { fontFamily: 'Inter_600SemiBold', fontSize: 17, lineHeight: 22, color: palette.ink },
+  secondary: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 },
+  secondaryText: { fontFamily: 'Inter_500Medium', fontSize: 16, lineHeight: 21, color: 'rgba(255,255,255,0.80)' },
+  pressed: { opacity: 0.6 },
 });

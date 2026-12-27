@@ -8,6 +8,8 @@ import { isMusicOnlyCandidate, pickDynamicSeedArtwork } from '../utils/music-onl
 
 export interface HomeSeedWithMeta extends RecommendationSeed {
   badge?: string;
+  /** Filled from a live search; the tracks here only stand in while offline. */
+  live?: boolean;
 }
 
 export interface SimilarArtistGroup {
@@ -131,6 +133,7 @@ function buildSeedCard(params: {
   reason: string;
   query: string;
   badge: string;
+  live?: boolean;
   tracks: PlayerTrack[];
   seedArtists?: string[];
   fallbackUrls?: Array<string | undefined | null>;
@@ -154,6 +157,7 @@ function buildSeedCard(params: {
     reason: params.reason,
     query: params.query,
     badge: params.badge,
+    live: params.live,
     image: pickedArt,
     score: 90,
     confidence: 94,
@@ -184,6 +188,7 @@ export function buildDynamicHomeCategories(
   const offset = input.rotationOffset || 0;
   const daySeed = input.daySeed || 1;
   const indianPreference = isIndianTasteProfile(input, artists);
+  const year = new Date().getFullYear();
 
   const primaryArtist = artists[0] || 'Your Favorites';
   const secondaryArtist = artists[1] || '';
@@ -210,6 +215,7 @@ export function buildDynamicHomeCategories(
     }),
     buildSeedCard({
       id: 'song-mix-acoustic',
+      live: true,
       title: 'Acoustic & Unplugged',
       badge: 'MIX',
       reason: 'Stripped-back live sessions, warm vocals, and intimate instrumentation.',
@@ -231,6 +237,7 @@ export function buildDynamicHomeCategories(
     }),
     buildSeedCard({
       id: 'song-mix-genre-blend',
+      live: true,
       title: `${langLabel} Essential Mix`,
       badge: 'MIX',
       reason: `Essential ${langLabel} tracks tuned to your rotation.`,
@@ -245,6 +252,7 @@ export function buildDynamicHomeCategories(
   const rawMoods: HomeSeedWithMeta[] = [
     buildSeedCard({
       id: 'mood-feel-good',
+      live: true,
       title: 'Feel Good Song Mixes',
       badge: 'FEEL GOOD',
       reason: 'Warm melodies and upbeat rhythms built to lift your day.',
@@ -256,6 +264,7 @@ export function buildDynamicHomeCategories(
     }),
     buildSeedCard({
       id: 'mood-kicking-back',
+      live: true,
       title: 'Kicking Back',
       badge: 'MOOD',
       reason: 'Easygoing tempos and soft grooves when you want zero rush.',
@@ -266,6 +275,7 @@ export function buildDynamicHomeCategories(
     }),
     buildSeedCard({
       id: 'mood-feeling-happy',
+      live: true,
       title: 'Feeling Happy',
       badge: 'MOOD',
       reason: 'Bright choruses, sunny hooks, and joyful energy.',
@@ -276,6 +286,7 @@ export function buildDynamicHomeCategories(
     }),
     buildSeedCard({
       id: 'mood-feeling-confident',
+      live: true,
       title: 'Feeling Confident',
       badge: 'MOOD',
       reason: 'Bold hooks, driving basslines, and main-character anthems.',
@@ -286,6 +297,7 @@ export function buildDynamicHomeCategories(
     }),
     buildSeedCard({
       id: 'mood-bollywood-indian',
+      live: true,
       title: 'Feel Good Bollywood and Indian',
       badge: 'INDIAN',
       reason: 'Timeless Hindi romance, sufi calm, and joyful Indian chartbusters.',
@@ -296,6 +308,7 @@ export function buildDynamicHomeCategories(
     }),
     buildSeedCard({
       id: 'mood-focus-flow',
+      live: true,
       title: 'Focus & Flow',
       badge: 'FOCUS',
       reason: 'Steady instrumental textures and distraction-free melodies.',
@@ -306,6 +319,7 @@ export function buildDynamicHomeCategories(
     }),
     buildSeedCard({
       id: 'mood-late-night-chill',
+      live: true,
       title: 'Late Night Chill',
       badge: 'NIGHT',
       reason: 'Atmospheric R&B, midnight drive synths, and velvet vocals.',
@@ -316,6 +330,7 @@ export function buildDynamicHomeCategories(
     }),
     buildSeedCard({
       id: 'mood-workout-energy',
+      live: true,
       title: 'Workout & Energy',
       badge: 'ENERGY',
       reason: 'High-BPM momentum to power through training sessions.',
@@ -335,10 +350,11 @@ export function buildDynamicHomeCategories(
   const newReleases: HomeSeedWithMeta[] = [
     buildSeedCard({
       id: 'new-releases-personal',
+      live: true,
       title: artists.length > 0 ? `Fresh from ${primaryArtist} & Scene` : 'New Releases For You',
       badge: 'NEW',
       reason: `Brand-new releases around artists in your heavy rotation.`,
-      query: artists.length > 0 ? `${primaryArtist} latest new song release 2025 2026` : 'New music releases 2025 2026 hits',
+      query: artists.length > 0 ? `${primaryArtist} latest new song release ${year}` : `New music releases ${year} hits`,
       tracks: filterPoolByArtists(pool, [primaryArtist], 16),
       seedArtists: [primaryArtist].filter(Boolean),
       rotationSeed: daySeed + offset + 2,
@@ -346,6 +362,7 @@ export function buildDynamicHomeCategories(
     }),
     buildSeedCard({
       id: 'new-releases-global',
+      live: true,
       title: 'New Global Releases',
       badge: 'NEW',
       reason: 'This week’s freshest international singles across pop, R&B, and electronic.',
@@ -356,6 +373,7 @@ export function buildDynamicHomeCategories(
     }),
     buildSeedCard({
       id: 'new-releases-india',
+      live: true,
       title: 'Fresh Bollywood & Desi Hits',
       badge: 'NEW',
       reason: 'New Hindi, Punjabi, and indie Indian singles gaining traction.',
@@ -366,6 +384,7 @@ export function buildDynamicHomeCategories(
     }),
     buildSeedCard({
       id: 'new-releases-indie',
+      live: true,
       title: 'Fresh Indie Radar',
       badge: 'NEW',
       reason: 'Rising independent releases tuned to your taste profile.',
@@ -385,6 +404,7 @@ export function buildDynamicHomeCategories(
   const hitsAndFormats: HomeSeedWithMeta[] = [
     buildSeedCard({
       id: 'era-todays-hit',
+      live: true,
       title: "Today's Hit",
       badge: 'HITS',
       reason: `What everyone is streaming right now — tailored to ${langLabel}.`,
@@ -395,6 +415,7 @@ export function buildDynamicHomeCategories(
     }),
     buildSeedCard({
       id: 'era-classic-hit',
+      live: true,
       title: 'Classic Hit',
       badge: 'CLASSIC',
       reason: 'All-time anthems and golden-era classics built to last.',
@@ -405,6 +426,7 @@ export function buildDynamicHomeCategories(
     }),
     buildSeedCard({
       id: 'format-long-listen',
+      live: true,
       title: 'Long Listen',
       badge: 'EXTENDED',
       reason: 'Extended musical journeys, full-length medleys, and unhurried sessions.',
@@ -415,6 +437,7 @@ export function buildDynamicHomeCategories(
     }),
     buildSeedCard({
       id: 'era-throwback',
+      live: true,
       title: 'Throwback Rewind',
       badge: 'REWIND',
       reason: 'Nostalgic favorites from earlier eras you loved.',
@@ -439,6 +462,7 @@ export function buildDynamicHomeCategories(
       items: [
         buildSeedCard({
           id: `similar-${slotIndex}-radio-${slug}`,
+          live: true,
           title: `${artistName} Radio`,
           badge: 'SIMILAR',
           reason: `Continuous mix combining ${artistName} with adjacent voices.`,
@@ -451,6 +475,7 @@ export function buildDynamicHomeCategories(
         }),
         buildSeedCard({
           id: `similar-${slotIndex}-essentials-${slug}`,
+          live: true,
           title: `${artistName} Essentials`,
           badge: 'ARTIST MIX',
           reason: `Signature songs and fan favorites from ${artistName}.`,
@@ -463,6 +488,7 @@ export function buildDynamicHomeCategories(
         }),
         buildSeedCard({
           id: `similar-${slotIndex}-deep-${slug}`,
+          live: true,
           title: `Vibes Like ${artistName}`,
           badge: 'DISCOVER',
           reason: `Discover fresh artists who share ${artistName}'s sonic palette.`,

@@ -5,7 +5,7 @@
  */
 
 import { SearchIntent, SearchIntentType, SearchEntity } from '../types/search-engine.types';
-import { normalizeQuery, MODIFIER_PATTERNS, calculateJaroWinkler } from './query-normalizer';
+import { normalizeQuery, calculateJaroWinkler } from './query-normalizer';
 
 const GENRE_DISCOVERY_TERMS = new Set([
   'lofi', 'lo-fi', 'sad', 'sad songs', 'happy', 'workout', 'gym', 'party', 'chill',

@@ -107,7 +107,7 @@ gemini Code should:
 | Experience Goal    | Cinematic + Fluid + Atmospheric |
 | UX Inspiration     | Apple Music-level polish        |
 | Architecture Style | Modular scalable frontend       |
-| Development Phase  | Pre-Alpha → Functional Build    |
+| Development Phase  | Release (5.0.1)                |
 
 ---
 
@@ -122,7 +122,6 @@ Build a flagship-grade Android music player with:
 * dynamic visual theming
 * smooth tactile interactions
 * premium animation systems
-* scalable backend integration
 * native-feeling performance
 
 The app should feel emotionally responsive.
@@ -181,6 +180,8 @@ DO NOT introduce:
   /(tabs)
   /album
   /artist
+  /playlist
+  onboarding.tsx
   downloads.tsx
   download-queue.tsx
 
@@ -225,15 +226,10 @@ Reusable UI primitives MUST exist.
 
 Examples:
 
-* LiquidGlassCard
-* NativeBottomTabs
-* DynamicGradientBackground
-* GlassButton
-* GlassSheet
-* AdaptiveArtwork
-* AnimatedTrackCard
-* BlurContainer
-* PlaybackControls
+* `GlassMaterial`, `GlassCard`, `LiquidSheet`, `Alert` (`src/components/ui/glass`)
+* `PageBackground`, `PageBar`, `SegmentedTabs`, `SearchField`
+* `MediaRow`, `SongRow`, `MediaTile`, `CollectionHeader`
+* `AuraArtwork`, `PressScale`, `IconButton`, `Marquee`
 
 DO NOT repeatedly inline glass styles.
 
@@ -276,13 +272,12 @@ Rules:
 
 AuraMusic follows:
 
-* atmospheric layering
-* refractive glass surfaces
-* adaptive translucency
-* floating UI
+* calm, dark, still pages
+* real glass on floating parts only
 * cinematic spacing
-* immersive gradients
-* motion-based hierarchy
+* purple only for what is playing, liked or chosen
+* white for the selected choice
+* motion that explains where things went
 
 UI elements should feel suspended in space.
 
@@ -299,18 +294,20 @@ STRICTLY FORBIDDEN:
 * visible layout rigidity
 * standard Android utilitarian patterns
 * thin generic typography
+* neon colors, glows and sparkle icons
+* uppercase section labels
 * overcompressed layouts
 
 ---
 
 ## 7.3 Blur Hierarchy
 
-| Layer             | Blur   |
-| ----------------- | ------ |
-| Navigation        | 38-48  |
-| Floating Surfaces | 54     |
-| Background Art    | 80-120 |
-| Modals            | 60     |
+| Glass (`glassMaterial`) | Blur | Used for                         |
+| ----------------------- | ---- | -------------------------------- |
+| thin                    | 44   | Navigation bar and mini player   |
+| thick                   | 72   | Sheets, menus and alerts         |
+
+Android 11 and older get a solid tint instead of blur.
 
 ---
 
@@ -322,7 +319,8 @@ STRICTLY FORBIDDEN:
 | md    | 16    |
 | lg    | 22    |
 | xl    | 28    |
-| hero  | 36+   |
+| sheet | 34    |
+| pill  | 999   |
 
 Sharp corners are prohibited.
 
@@ -409,16 +407,9 @@ AVOID:
 
 ## 9.1 Source Strategy
 
-Discovery Sources:
+Discovery and playback both use YouTube Music, resolved on the device by the Kotlin core. Local files come from Android's media library. Lyrics come from LRCLIB, KuGou and Lyrics.ovh.
 
-* YTMusic metadata
-* Last.fm
-
-Playable Audio Sources:
-
-* Jamendo
-* Free Music Archive
-* legally streamable providers
+Built-in lists are only a fallback for when nothing can be loaded.
 
 DO NOT fake streaming functionality.
 
@@ -436,7 +427,8 @@ Playback system MUST support:
 * audio focus handling
 * interruption recovery
 * reactive playback state
-* waveform/progress syncing
+* progress syncing
+* a sleep timer
 
 ---
 
@@ -488,7 +480,7 @@ Album artwork must:
 
 * lazy load
 * cache aggressively
-* use blurhash placeholders
+* use a muted placeholder
 * avoid layout shifting
 * preserve aspect ratio
 
@@ -585,7 +577,7 @@ NEVER:
 
 * replace Expo Router casually
 * remove glass effects for performance excuses
-* hardcode dimensions irresponsibly
+* hardcode dimensions, or read the screen size once at launch (use `useScreenLayout()`)
 * use ScrollView for huge datasets
 * block the JS thread
 * create giant god-components
@@ -598,7 +590,7 @@ NEVER:
 
 # 16. CURRENT PROJECT STATUS
 
-Use [CONTEXT.md](CONTEXT.md) for runtime ownership, the [Unreleased changelog](CHANGELOG.md#unreleased) for changes in development, and the [engineering ledger](MEMORY.md#39-v5-phase-1-android-resume-and-download-screens) for QA results. The native Android core owns playback progress and downloads. Local music scanning has an active app route.
+Use [CONTEXT.md](CONTEXT.md) for runtime ownership, the [Unreleased changelog](CHANGELOG.md#unreleased) for changes in development, and the [engineering ledger](MEMORY.md#315-redesign-recommendations-and-library-safety-december-2026) for what has and has not been tested. The native Android core owns playback progress and downloads. Local music scanning has an active app route.
 
 Use the lock/unlock and active-transfer checks in [CONTRIBUTING.md](CONTRIBUTING.md#5-testing-expectations) for changes to these flows.
 

@@ -1,5 +1,4 @@
 import { PlayerTrack } from "../types/player";
-import { musicService } from "../../../services/api/music";
 
 interface CachedTrack {
   track: PlayerTrack;

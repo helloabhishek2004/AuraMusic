@@ -47,10 +47,6 @@ const _profileHydrationPromise = new Promise<void>((resolve) => {
   _resolveProfileHydrated = resolve;
 });
 
-export function isTasteProfileHydrated(): boolean {
-  return _profileHydrated;
-}
-
 export function ensureTasteProfileHydrated(): Promise<void> {
   if (_profileHydrated) return Promise.resolve();
   return _profileHydrationPromise;

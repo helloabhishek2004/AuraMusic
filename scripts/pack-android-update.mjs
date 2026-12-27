@@ -22,7 +22,8 @@ if (!verify('RSA-SHA256', challenge, certificate, sign('RSA-SHA256', challenge, 
 }
 
 const id = randomUUID();
-const updateRoot = 'https://raw.githubusercontent.com/helloabhishek2004/AuraMusic/ota-android-7';
+if (config.runtimeVersion !== 'auramusic-android-' + config.android.versionCode) throw new Error('Unexpected runtime');
+const updateRoot = `https://raw.githubusercontent.com/helloabhishek2004/AuraMusic/ota-android-${config.android.versionCode}`;
 const mimeTypes = {
   png: 'image/png',
   jpg: 'image/jpeg',

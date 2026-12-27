@@ -12,6 +12,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.offline.Download
 import com.auramusic.core.db.AuraDatabase
 import com.auramusic.core.db.TrackEntity
+import com.auramusic.core.power.AppVisibility
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.io.File
@@ -29,8 +30,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * Runs:
  * - On app startup (debounced)
- * - On network reconnect (debounced)
- * - Periodically every 15 minutes
+ * - On network reconnect (debounced), while the app is on screen
+ * - Periodically every 15 minutes, while the app is on screen
  * - On-demand via JS bridge `hydrateDownloads()`
  */
 @OptIn(UnstableApi::class)
@@ -80,6 +81,7 @@ class DownloadHydrationManager private constructor(private val context: Context)
 
             while (isActive) {
                 delay(PERIODIC_INTERVAL_MS)
+                if (!AppVisibility.isVisible) continue
                 try {
                     hydrateAll()
                 } catch (e: Exception) {
@@ -106,6 +108,8 @@ class DownloadHydrationManager private constructor(private val context: Context)
                         return
                     }
                     lastTriggerTime = now
+                    // Moving between Wi-Fi and mobile data in a pocket must not scan every download
+                    if (!AppVisibility.isVisible) return
                     Log.i(TAG, "[Hydration] Internet connection restored — scheduling hydration pass")
                     scope.launch {
                         delay(3_000L) // Settle connection

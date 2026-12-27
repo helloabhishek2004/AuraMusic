@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { SearchRepository } from '../features/search/engine/search-repository';
-import { UnifiedSearchResponse, RankedSearchResult, SearchEntity } from '../features/search/types/search-engine.types';
+import { UnifiedSearchResponse, RankedSearchResult } from '../features/search/types/search-engine.types';
 import { useLikesStore } from '../features/likes/store/likes.store';
 
 export interface SearchCategoryResults {

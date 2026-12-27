@@ -1,3 +1,4 @@
+import type { PlayerTrack } from '../../player/types/player';
 import type { ConnectedPlaylist, ExternalTrack } from '../types/provider';
 import { GoogleAuthService } from './google-auth.service';
 
@@ -38,10 +39,56 @@ export const YOUTUBE_MY_RATING_LIKES_ID = '__yt_my_rating_likes__';
 export const YOUTUBE_LIKED_MUSIC_TITLE = 'Liked Music';
 export const YOUTUBE_LIKED_MUSIC_SOURCE = 'Newest liked first • YouTube & YouTube Music';
 
+// YouTube returns 50 likes per page. 3,000 keeps the saved list well inside Android's storage limits.
+const MAX_LIKES_PAGES = 60;
+const RETRY_DELAYS_MS = [400, 1200];
+
+const MUSIC_CATEGORY = '10';
+const MAX_SONG_MS = 15 * 60 * 1000;
+const MUSIC_CHANNEL = /(\s-\sTopic|VEVO)$|\b(music|musics|records|recordings)\b/i;
+const MUSIC_TITLE =
+  /\bofficial\s+(?:(?:music|lyrics?|lyrical|hd|4k|full)\s+)*(?:video|audio|song|visuali[sz]er)\b|\blyric(?:s|al)?\b|\b(?:video|audio|full)\s+song\b|\b(?:remix|slowed|reverb|unplugged)\b|\b(?:ft|feat)\./i;
+const NOT_MUSIC_TITLE =
+  /\b(?:trailer|teaser|reaction|podcast|interview|vlog|tutorial|review|gameplay|making of|behind the scenes)\b/i;
+
+/**
+ * Uploaders often file songs under Entertainment or People, so the category alone misses them.
+ * Returns the music category when the channel or title clearly marks a song.
+ */
+function songCategory(
+  categoryId: string | undefined,
+  channel: string | undefined,
+  title: string | undefined,
+  durationMs: number | undefined
+): string | undefined {
+  if (categoryId === MUSIC_CATEGORY || !durationMs || durationMs > MAX_SONG_MS) return categoryId;
+  if (NOT_MUSIC_TITLE.test(title || '')) return categoryId;
+  return MUSIC_CHANNEL.test((channel || '').trim()) || MUSIC_TITLE.test(title || '')
+    ? MUSIC_CATEGORY
+    : categoryId;
+}
+
+/** Verified YouTube entries already carry a playable video ID and duration, so no search is needed. */
+export function toImportedYouTubeTrack(external: ExternalTrack): PlayerTrack | null {
+  if (!/^[a-zA-Z0-9_-]{6,}$/.test(external.externalId) || typeof external.durationMs !== 'number') {
+    return null;
+  }
+  return {
+    id: external.externalId,
+    title: external.title || 'Unknown Title',
+    artist: external.artist || 'Unknown Artist',
+    art: external.artworkUrl || '',
+    url: '', // Resolved on demand by AuraPlayer stream resolver
+    duration: external.durationMs,
+    album: external.album,
+    source: 'ytmusic_imported',
+  };
+}
+
 export function filterYouTubeLikedMusic(tracks: ExternalTrack[]): ExternalTrack[] {
   const seen = new Set<string>();
   return tracks.filter((track) => {
-    if (track.categoryId !== '10' || track.isAvailable === false || seen.has(track.externalId)) {
+    if (track.categoryId !== MUSIC_CATEGORY || track.isAvailable === false || seen.has(track.externalId)) {
       return false;
     }
     seen.add(track.externalId);
@@ -149,6 +196,17 @@ export class YouTubeApiService {
     }
   }
 
+  /** Retries brief network and server failures so one bad response cannot shorten a list. */
+  private static async requestPage<T>(endpoint: string): Promise<YouTubeApiResponse<T>> {
+    let res = await this.request<T>(endpoint);
+    for (const delay of RETRY_DELAYS_MS) {
+      if (!res.error || !(res.status === 0 || res.status === 429 || res.status >= 500)) break;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      res = await this.request<T>(endpoint);
+    }
+    return res;
+  }
+
   /**
    * Fetches user-owned playlists (playlists created by the authenticated channel)
    */
@@ -250,11 +308,12 @@ export class YouTubeApiService {
           queryParams.set('pageToken', pageToken);
         }
 
-        const res = await this.request<any>(`/playlistItems?${queryParams.toString()}`);
+        const res = await this.requestPage<any>(`/playlistItems?${queryParams.toString()}`);
         if (res.isAuthExpired) {
           return { tracks: [], error: res.error, isAuthExpired: true };
         }
-        if (res.error && rawItems.length === 0) {
+        // A list that stops halfway would replace a complete saved one.
+        if (res.error) {
           return { tracks: [], error: res.error };
         }
 
@@ -300,11 +359,14 @@ export class YouTubeApiService {
 
       for (const batch of chunks) {
         if (batch.length === 0) continue;
-        const videoRes = await this.request<any>(
+        const videoRes = await this.requestPage<any>(
           `/videos?part=snippet,contentDetails,status&id=${batch.join(',')}&maxResults=50`
         );
         if (videoRes.isAuthExpired) {
           return { tracks: [], error: videoRes.error, isAuthExpired: true };
+        }
+        if (videoRes.error) {
+          return { tracks: [], error: videoRes.error };
         }
         if (videoRes.data?.items) {
           for (const v of videoRes.data.items) {
@@ -354,7 +416,12 @@ export class YouTubeApiService {
           durationMs: details?.durationMs,
           externalUrl: `https://www.youtube.com/watch?v=${videoId}`,
           likedAt: snippet.publishedAt || item.contentDetails?.videoPublishedAt,
-          categoryId: details?.categoryId,
+          categoryId: songCategory(
+            details?.categoryId,
+            snippet.videoOwnerChannelTitle || details?.channelTitle,
+            snippet.title,
+            details?.durationMs
+          ),
           isAvailable: true,
         });
       }
@@ -394,11 +461,11 @@ export class YouTubeApiService {
         });
         if (pageToken) params.set('pageToken', pageToken);
 
-        const res = await this.request<any>(`/videos?${params.toString()}`);
+        const res = await this.requestPage<any>(`/videos?${params.toString()}`);
         if (res.isAuthExpired) {
           return { tracks: [], error: res.error, isAuthExpired: true };
         }
-        if (res.error && tracks.length === 0) {
+        if (res.error) {
           return { tracks: [], error: res.error };
         }
         if (totalResults === undefined && typeof res.data?.pageInfo?.totalResults === 'number') {
@@ -413,16 +480,17 @@ export class YouTubeApiService {
             continue;
           }
           const snippet = item.snippet || {};
+          const durationMs = parseIsoDurationToMs(item.contentDetails?.duration);
           tracks.push({
             externalId: item.id,
             title: snippet.title ? snippet.title.trim() : 'Unknown Title',
             artist: cleanYouTubeArtistName(snippet.channelTitle),
             artworkUrl: pickThumbnailUrl(snippet.thumbnails),
             providerId: 'ytmusic',
-            durationMs: parseIsoDurationToMs(item.contentDetails?.duration),
+            durationMs,
             externalUrl: `https://www.youtube.com/watch?v=${item.id}`,
             likedAt: snippet.publishedAt,
-            categoryId: snippet.categoryId,
+            categoryId: songCategory(snippet.categoryId, snippet.channelTitle, snippet.title, durationMs),
             isAvailable: true,
           });
         }
@@ -465,7 +533,7 @@ export class YouTubeApiService {
 
       let targetId = likesPlaylistId || YOUTUBE_MY_RATING_LIKES_ID;
       let tracksRes = await this.fetchPlaylistTracks(targetId, {
-        maxPages: options.maxPages ?? 6,
+        maxPages: options.maxPages ?? MAX_LIKES_PAGES,
       });
 
       if (tracksRes.isAuthExpired) {
@@ -475,7 +543,7 @@ export class YouTubeApiService {
       // If channel's relatedPlaylists.likes playlist ID failed or returned empty (e.g. private LL restriction),
       // automatically fall back to /videos?myRating=like so likes still load reliably.
       if (targetId !== YOUTUBE_MY_RATING_LIKES_ID && (tracksRes.error || tracksRes.tracks.length === 0)) {
-        const ratingRes = await this.fetchLikedVideosByRating({ maxPages: options.maxPages ?? 6 });
+        const ratingRes = await this.fetchLikedVideosByRating({ maxPages: options.maxPages ?? MAX_LIKES_PAGES });
         if (ratingRes.isAuthExpired) {
           return { playlist: null, error: ratingRes.error, isAuthExpired: true };
         }
@@ -508,6 +576,7 @@ export class YouTubeApiService {
         tracks,
         kind: 'likes',
         unavailableCount: tracksRes.unavailableCount || 0,
+        otherVideoCount: tracksRes.tracks.length - tracks.length,
         sourceLabel: YOUTUBE_LIKED_MUSIC_SOURCE,
         sortOrder: 'latest_first',
       };

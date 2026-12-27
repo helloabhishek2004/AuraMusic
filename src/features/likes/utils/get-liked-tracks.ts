@@ -34,6 +34,9 @@ export function getLikedTracks(): PlayerTrack[] {
       duration: meta?.duration || 0,
       isLocal: meta?.isLocal || false,
       source: meta?.source || 'ytmusic',
+      album: meta?.album,
+      albumId: meta?.albumId,
+      artistId: meta?.artistId,
     } as PlayerTrack;
   });
 }

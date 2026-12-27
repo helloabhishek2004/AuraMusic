@@ -33,34 +33,3 @@ export async function getPreferredStreamingQuality(): Promise<AudioQuality> {
   return quality;
 }
 
-/**
- * Resolves the preferred download quality based on user settings and current network state.
- */
-export async function getPreferredDownloadQuality(): Promise<AudioQuality> {
-  const settings = useSettingsStore.getState();
-  const device = useDeviceStateStore.getState();
-
-  return device.isWifi ? settings.downloadQualityWifi : settings.downloadQualityCellular;
-}
-
-/**
- * Checks if downloading is allowed based on wifi-only settings.
- */
-export async function isDownloadAllowed(): Promise<boolean> {
-  const settings = useSettingsStore.getState();
-  if (!settings.downloadOnlyOnWifi) return true;
-
-  const device = useDeviceStateStore.getState();
-  
-  const allowed = device.isWifi;
-  
-  if (!allowed && typeof __DEV__ !== "undefined" && __DEV__) {
-    console.warn('[DOWNLOAD BLOCKED]', {
-        Reason: 'Cellular Network (Wi-Fi Only enabled)',
-        Timestamp: new Date().toLocaleTimeString()
-    });
-  }
-  
-  return allowed;
-}
-

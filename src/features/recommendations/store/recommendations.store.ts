@@ -10,7 +10,6 @@ import {
 } from '../services/recommendation-readiness';
 import {
   RecommendationSeed,
-  generateDailyMixes,
   generateBecauseYouLike,
   generateRediscover,
   generateRecentlyLoved,
@@ -22,7 +21,7 @@ import {
   generateContextualTimeMix,
   buildTasteClusters,
   generateHiddenGems,
-  generateForgottenFavorites
+  generateForgottenFavorites,
 } from '../services/recommendation-engine';
 import {
   ListeningDNA,
@@ -39,11 +38,15 @@ import {
 } from '../services/taste-evolution';
 
 import { HistoryEntry } from '../../analytics/store/analytics.store';
+import { PlayerTrack } from '../../player/types/player';
 
-import { getArtworkUrl } from '../../player/utils/track-identity';
 import { resolveArtwork } from '../../player/utils/artwork-resolver';
 import { DailyFeedEvolutionService, getTodayDateString } from '../services/daily-feed-evolution.service';
-import { buildDynamicHomeCategories, SimilarArtistGroup } from '../services/home-categories.service';
+import { buildDynamicHomeCategories, HomeSeedWithMeta, SimilarArtistGroup } from '../services/home-categories.service';
+import { fetchLiveSongs, toLiveTracks } from '../services/live-songs.service';
+import { buildTasteMixSet, localDay, TasteMixSet } from '../services/taste-engine.service';
+import { primaryArtist } from '../utils/song-identity';
+import { isShelfUnlocked, listeningSignal, rotateShelf } from '../services/home-feed';
 import {
   isMusicOnlyCandidate,
   isStaticDefaultArtwork,
@@ -54,13 +57,65 @@ let preloadSubscriptionInitialized = false;
 let activityDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let lastAutoBuildTimestamp = 0;
 
+function isOnlineNow(): boolean {
+  const { useNetworkStore } = require('../../network/store/network.store');
+  return useNetworkStore.getState().isOnline;
+}
+
+/** Mixes stay put while someone listens to them; a new listener's grow quickly. */
+const mixLifetime = (plays: number) => (plays < 30 ? 15 * 60 * 1000 : 6 * 60 * 60 * 1000);
+
+/** Gives the "Similar to" cards the songs chosen for them. */
+function withSimilarSongs(groups: SimilarArtistGroup[], set: TasteMixSet): SimilarArtistGroup[] {
+  return groups.map((group) => {
+    const mixes = set.similar.get(primaryArtist(group.artistName));
+    if (!mixes) return group;
+    return {
+      ...group,
+      items: group.items.map((item) => {
+        const tracks = item.id.includes('-radio-') ? mixes.radio : item.id.includes('-deep-') ? mixes.vibes : [];
+        if (tracks.length < 8) return item;
+        return {
+          ...item, tracks, live: false, built: true,
+          trackIds: tracks.map((track) => track.id),
+          image: tracks.find((track) => track.art)?.art || item.image,
+        };
+      }),
+    };
+  });
+}
+
+/** Until fresh songs arrive, a live card keeps what it showed last. */
+function keepLastLive<T extends RecommendationSeed>(seeds: T[], previous: RecommendationSeed[] = []): T[] {
+  return seeds.map((seed) => {
+    const last = !!(seed as HomeSeedWithMeta).live && previous.find((item) => item.id === seed.id);
+    return last && last.tracks?.length
+      ? { ...seed, image: last.image, tracks: last.tracks, trackIds: last.trackIds,
+          ...(last.built ? { built: true, live: false } : null) }
+      : seed;
+  });
+}
+
 async function resolveSeedArtworkAsync(
   seed: RecommendationSeed,
   history: HistoryEntry[],
   artistCache: Record<string, { id: string; image: string }>,
   rotationOffset: number = 0,
-  previousImage?: string | null
+  previousImage?: string | null,
+  force: boolean = false
 ): Promise<RecommendationSeed> {
+  const live = (seed as HomeSeedWithMeta).live && seed.query && isOnlineNow()
+    ? await fetchLiveSongs(seed.query, { force })
+    : [];
+  if (live.length) {
+    return {
+      ...seed,
+      tracks: live,
+      trackIds: live.map((track) => track.id),
+      image: pickDynamicSeedArtwork({ tracks: live, rotationSeed: rotationOffset, previousImage, size: 'album' }) || seed.image,
+    };
+  }
+
   // 0. If it's a single track seed with valid non-static artwork, keep it
   if (seed.type === 'track') {
     const url = seed.image;
@@ -117,17 +172,13 @@ async function resolveSeedArtworkAsync(
   // 4. Online hydration fallback: fetch real music-only songs to populate thin seeds AND live artwork
   if (seed.type === 'playlist' || seed.type === 'artist' || seed.type === 'radio') {
     try {
-      const { useNetworkStore } = require('../../network/store/network.store');
-      const isOnline = useNetworkStore.getState().isOnline;
-      if (isOnline) {
-        const { musicService } = require('../../../services/api/music');
+      if (isOnlineNow()) {
         const searchQuery =
           seed.query ||
           (seed.seedArtists && seed.seedArtists.length > 0 ? seed.seedArtists[0] : '') ||
           seed.title.replace(/^Because You Like\s+/i, '');
         if (searchQuery) {
-          const searchSongs = (await musicService.searchSongs(searchQuery)) || [];
-          const musicSongs = searchSongs.filter(isMusicOnlyCandidate);
+          const musicSongs = await fetchLiveSongs(searchQuery, { force });
           const picked = pickDynamicSeedArtwork({
             tracks: musicSongs,
             rotationSeed: rotationOffset,
@@ -182,19 +233,17 @@ async function resolveTrendingSeedLiveAsync(
   history: HistoryEntry[],
   artistCache: Record<string, { id: string; image: string }>,
   rotationOffset: number = 0,
-  previousImage?: string | null
+  previousImage?: string | null,
+  force: boolean = false
 ): Promise<TrendingSeed> {
   try {
-    const { useNetworkStore } = require('../../network/store/network.store');
-    const isOnline = useNetworkStore.getState().isOnline;
-    if (isOnline) {
+    if (isOnlineNow()) {
       const { musicService } = require('../../../services/api/music');
       const query = seed.query || seed.title;
       const chart = seed.id === 'trending-global' || seed.id === 'trending-india'
         ? await musicService.getCharts(seed.id === 'trending-india' ? 'IN' : undefined)
         : null;
-      const searchSongs = chart?.songs.length ? chart.songs : (await musicService.searchSongs(query)) || [];
-      const musicSongs = searchSongs.filter(isMusicOnlyCandidate);
+      const musicSongs = chart?.songs.length ? toLiveTracks(chart.songs) : await fetchLiveSongs(query, { force });
       const picked = pickDynamicSeedArtwork({
         tracks: musicSongs,
         rotationSeed: rotationOffset,
@@ -205,6 +254,7 @@ async function resolveTrendingSeedLiveAsync(
         return {
           ...seed,
           image: picked,
+          tracks: musicSongs.slice(0, 15),
           fetchedAt: Date.now(),
         };
       }
@@ -242,6 +292,7 @@ export interface TrendingSeed {
   fetchedAt: number;
   query?: string;
   reason?: string;
+  tracks?: PlayerTrack[];
 }
 
 export interface DiscoveryPoolItem {
@@ -259,7 +310,7 @@ export const DISCOVERY_CATALOGUE: DiscoveryPoolItem[] = [
     title: 'Global Top Hits',
     query: 'Top Global Hits',
     source: 'global',
-    defaultArtwork: 'https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg',
+    defaultArtwork: '',
     reason: 'The hottest tracks trending worldwide right now',
   },
   {
@@ -359,6 +410,9 @@ export interface RecommendationsState {
   recentlyLoved: RecommendationSeed[];
   discoveryRotationIndex: number;
   feedRotationCount: number;
+  /** When the listener's mixes were last built, and for which day and refresh. */
+  mixesBuiltAt: number;
+  mixesBuiltFor: string;
   previousCoverMap: Record<string, string>;
   trendingSeeds: TrendingSeed[];
   trendingForYou: RecommendationSeed | null;
@@ -405,7 +459,6 @@ export interface RecommendationsActions {
   // Playback Intelligence Architecture Hooks
   getArtistSkipRate: (artist: string) => number;
   getTrackSkipRate: (trackId: string) => number;
-  getAutoplayContinuationQueue: (lastTrackId: string) => Promise<any[]>;
 }
 
 export const useRecommendationsStore = create<RecommendationsState & RecommendationsActions>()(
@@ -425,6 +478,8 @@ export const useRecommendationsStore = create<RecommendationsState & Recommendat
       recentlyLoved: [],
       discoveryRotationIndex: 0,
       feedRotationCount: 0,
+      mixesBuiltAt: 0,
+      mixesBuiltFor: '',
       previousCoverMap: {},
       trendingSeeds: getDiscoverySlice(0, 4).map(item => ({
         type: 'playlist',
@@ -715,7 +770,11 @@ export const useRecommendationsStore = create<RecommendationsState & Recommendat
           }
 
           // 3. Build rich dynamic music categories (Song Mixes, Moods, New Releases, Hits/Long Listen, Similar to Artist #1/#2)
-          const dynamicCategories = buildDynamicHomeCategories({
+          const signal = listeningSignal(
+            analytics.totalHistoryCount || historyLength,
+            signals.likedTracks.length + signals.libraryPool.length
+          );
+          const allCategories = buildDynamicHomeCategories({
             history: cleanHistory,
             trackAffinities,
             boostedArtistAffinities: signals.boostedArtistAffinities,
@@ -730,6 +789,26 @@ export const useRecommendationsStore = create<RecommendationsState & Recommendat
             daySeed: context.daySeed,
             previousCovers: prevCovers,
           });
+          // Shelves that Home does not show yet are not worth a search.
+          const shelfFor = (shelf: string, seeds: HomeSeedWithMeta[], count: number, previous: RecommendationSeed[]) =>
+            isShelfUnlocked(shelf, signal)
+              ? keepLastLive(rotateShelf(seeds, count, context.daySeed + rotationOffset), previous)
+              : [];
+          const dynamicCategories = {
+            songMixes: shelfFor('song_mixes', allCategories.songMixes, 4, state.songMixes),
+            moodAndVibeMixes: shelfFor('mood_mixes', allCategories.moodAndVibeMixes, 5, state.moodAndVibeMixes),
+            newReleases: shelfFor('new_releases', allCategories.newReleases, 4, state.newReleases),
+            hitsAndFormats: shelfFor('hits_and_formats', allCategories.hitsAndFormats, 4, state.hitsAndFormats),
+            similarArtistGroups: allCategories.similarArtistGroups
+              .filter((_, index) => isShelfUnlocked(`similar_${index + 1}`, signal))
+              .map((group) => ({
+                ...group,
+                items: keepLastLive(
+                  group.items,
+                  state.similarArtistGroups?.find((last) => last.id === group.id)?.items
+                ),
+              })),
+          };
 
           // 4. Rotate Discovery Seeds using history artists + languages + genres + moods
           const topArtistNamesForDiscover = Object.keys(signals.boostedArtistAffinities || {})
@@ -743,7 +822,7 @@ export const useRecommendationsStore = create<RecommendationsState & Recommendat
             signals.preferredGenres
           );
 
-          const rawHeroMix = DailyFeedEvolutionService.generateDailyHero(
+          let rawHeroMix = DailyFeedEvolutionService.generateDailyHero(
             context,
             signals,
             clusters,
@@ -751,6 +830,31 @@ export const useRecommendationsStore = create<RecommendationsState & Recommendat
             rotationOffset,
             options?.forceRotation ? (state.featuredHeroMix?.image || prevCovers[state.featuredHeroMix?.id || '']) : null
           );
+
+          // The mixes on screen stay until better ones are ready.
+          const isWeekly = (seed: RecommendationSeed) => seed.id === 'mix-discover-weekly';
+          const lastDiscovery = state.madeForYou?.find((seed) => isWeekly(seed) && seed.built) || null;
+          const applyMixes = (
+            daily: RecommendationSeed[], liked: RecommendationSeed[], hero: RecommendationSeed | null, weekly: RecommendationSeed | null
+          ) => {
+            if (daily.length) dailyMixes = daily;
+            if (liked.length) becauseYouLike = liked;
+            if (hero) {
+              rawHeroMix = hero as typeof rawHeroMix;
+              dynamicCategories.songMixes = dynamicCategories.songMixes.filter((seed) => seed.id !== 'song-mix-supermix');
+            }
+            madeForYou = [...(weekly ? [weekly] : []), ...madeForYou.filter((seed) => !isWeekly(seed))];
+          };
+          const lastHero = state.featuredHeroMix?.built ? state.featuredHeroMix : null;
+          const hasMixes = !!lastHero || !!state.dailyMixes?.[0]?.built;
+          if (hasMixes) {
+            applyMixes(
+              state.dailyMixes.filter((seed) => seed.built),
+              state.becauseYouLike.filter((seed) => seed.built),
+              lastHero,
+              lastDiscovery
+            );
+          }
 
           // Fatigue Filter & Immediate Phase 1 Commit (zero network wait for fast 0ms Home rendering)
           const currentTracker = state.fatigueTracker || {};
@@ -797,6 +901,45 @@ export const useRecommendationsStore = create<RecommendationsState & Recommendat
             analyticsVersion,
           });
 
+          const plays = analytics.totalHistoryCount || historyLength;
+          const mixesFor = `${localDay()}-${rotationOffset}`;
+          let mixesBuiltAt = state.mixesBuiltAt || 0;
+          let mixesBuiltFor = state.mixesBuiltFor || '';
+          if (!hasMixes || mixesFor !== mixesBuiltFor || Date.now() - mixesBuiltAt > mixLifetime(plays)) {
+            const mixes = await buildTasteMixSet({
+              taste: {
+                history: history.filter(isMusicOnlyCandidate),
+                liked: signals.likedTracks,
+                saved: signals.libraryPool,
+              },
+              chosenArtists: signals.onboardingArtists.map((artist) => artist.name),
+              online: isOnlineNow(),
+              rotation: rotationOffset,
+              previousDiscovery: lastDiscovery,
+            }).catch((error) => {
+              console.warn('[RecommendationsStore] Mixes could not be built:', error);
+              return null;
+            });
+            if (mixes) {
+              applyMixes(mixes.dailyMixes, mixes.becauseYouLike, mixes.hero, mixes.discoverWeekly);
+              dynamicCategories.similarArtistGroups = withSimilarSongs(dynamicCategories.similarArtistGroups, mixes);
+              mixesBuiltAt = Date.now();
+              mixesBuiltFor = mixesFor;
+              set({
+                featuredHeroMix: rawHeroMix,
+                dailyMixes,
+                becauseYouLike,
+                madeForYou,
+                songMixes: dynamicCategories.songMixes,
+                similarArtistGroups: dynamicCategories.similarArtistGroups,
+                discoverWeekly: madeForYou.find(isWeekly) || null,
+                feedRotationCount: rotationOffset,
+                mixesBuiltAt,
+                mixesBuiltFor,
+              });
+            }
+          }
+
           // Phase 2: Background live artwork resolution & cover rotation
           const resolveListArtworks = async (list: RecommendationSeed[], idxSeed: number = 0) => {
             const result: RecommendationSeed[] = [];
@@ -807,7 +950,8 @@ export const useRecommendationsStore = create<RecommendationsState & Recommendat
                 cleanHistory,
                 artistCache,
                 rotationOffset + idxSeed + i,
-                options?.forceRotation ? prevCovers[seed.id] : null
+                options?.forceRotation ? prevCovers[seed.id] : null,
+                options?.forceRotation
               );
               result.push(resolvedSeed);
             }
@@ -858,7 +1002,8 @@ export const useRecommendationsStore = create<RecommendationsState & Recommendat
                   cleanHistory,
                   artistCache,
                   rotationOffset + idx,
-                  options?.forceRotation ? prevCovers[seed.id] : null
+                  options?.forceRotation ? prevCovers[seed.id] : null,
+                  options?.forceRotation
                 )
               )
             ),
@@ -979,9 +1124,11 @@ export const useRecommendationsStore = create<RecommendationsState & Recommendat
         if (activityDebounceTimer) {
           clearTimeout(activityDebounceTimer);
         }
+        // Home is rebuilt when the app is opened again, not behind a locked screen.
+        if (AppState.currentState !== 'active') return;
         activityDebounceTimer = setTimeout(() => {
           activityDebounceTimer = null;
-          if (Date.now() - lastAutoBuildTimestamp < 4000) {
+          if (AppState.currentState !== 'active' || Date.now() - lastAutoBuildTimestamp < 4000) {
             return;
           }
           void get().evolveDailyFeedIfNeeded(false).catch(() => {});
@@ -1013,6 +1160,8 @@ export const useRecommendationsStore = create<RecommendationsState & Recommendat
           newReleases: [],
           hitsAndFormats: [],
           similarArtistGroups: [],
+          mixesBuiltAt: 0,
+          mixesBuiltFor: '',
           readiness: null,
           listeningDNA: null,
           tasteSnapshots: [],
@@ -1124,63 +1273,6 @@ export const useRecommendationsStore = create<RecommendationsState & Recommendat
         return aff.skipCount / aff.playCount;
       },
 
-      getAutoplayContinuationQueue: async (lastTrackId: string) => {
-        const analytics = useAnalyticsStore.getState();
-        const history = analytics.history || [];
-        const { useDownloadStore } = require('../../download/store/download.store');
-        const downloadedTracks = Object.values(useDownloadStore.getState().downloadedTracks || {}) as any[];
-        
-        const localPool = [
-          ...history.map((h: any) => h.trackSnapshot || h),
-          ...downloadedTracks,
-        ].filter((t: any) => t && t.id);
-
-        const trackMatch = localPool.find(t => t.id === lastTrackId);
-        const artist = trackMatch?.artist || '';
-        const cleanArtist = artist.toLowerCase().trim();
-
-        // Find tracks by the current artist
-        const artistTracks = cleanArtist ? localPool.filter(t => t.artist?.toLowerCase().trim() === cleanArtist) : [];
-
-        // Find other tracks from related artists in the same taste cluster if possible
-        const clusters = buildTasteClusters(analytics.artistAffinities, history, analytics.artistCache);
-        const matchingCluster = clusters.find(c => c.artists.some(a => a.toLowerCase().trim() === cleanArtist)) || clusters[0];
-        
-        let relatedTracks: any[] = [];
-        if (matchingCluster) {
-          const clusterArtists = new Set(matchingCluster.artists.map(a => a.toLowerCase().trim()));
-          relatedTracks = localPool.filter(t => {
-            const trackArt = t.artist?.toLowerCase().trim();
-            return trackArt && clusterArtists.has(trackArt) && trackArt !== cleanArtist;
-          });
-        }
-
-        // Mix: artistTracks, related tracks, remaining localPool
-        const combined = [...artistTracks, ...relatedTracks, ...localPool];
-
-        // De-duplicate by ID
-        const seen = new Set<string>();
-        const queue: any[] = [];
-        for (const track of combined) {
-          if (track.id !== lastTrackId && !seen.has(track.id)) {
-            seen.add(track.id);
-            queue.push({
-              id: track.id,
-              title: track.title,
-              artist: track.artist,
-              art: track.art || '',
-              url: '',
-              duration: track.durationSec || 240,
-              dominantColors: track.dominantColors || ['#bf5af2', '#1a0033'],
-              source: 'local'
-            });
-          }
-          if (queue.length >= 10) break;
-        }
-
-        return queue;
-      },
-
       refreshDiscover: async (forceNext: boolean = false) => {
         const state = get();
         const analytics = useAnalyticsStore.getState();
@@ -1214,7 +1306,8 @@ export const useRecommendationsStore = create<RecommendationsState & Recommendat
                 signals.history,
                 analytics.artistCache || {},
                 nextIndex + idx,
-                previousImg
+                previousImg,
+                forceNext
               );
             })
           );
@@ -1312,6 +1405,8 @@ export const useRecommendationsStore = create<RecommendationsState & Recommendat
         analyticsVersion: state.analyticsVersion,
         discoveryRotationIndex: state.discoveryRotationIndex,
         feedRotationCount: state.feedRotationCount,
+        mixesBuiltAt: state.mixesBuiltAt,
+        mixesBuiltFor: state.mixesBuiltFor,
         previousCoverMap: state.previousCoverMap,
         trendingSeeds: state.trendingSeeds,
         featuredHeroMix: state.featuredHeroMix,

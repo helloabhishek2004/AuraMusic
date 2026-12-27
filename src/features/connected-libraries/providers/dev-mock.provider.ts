@@ -1,9 +1,4 @@
-import {
-  ConnectedPlaylist,
-  ConnectedServiceState,
-  DevScenario,
-  ExternalTrack,
-} from '../types/provider';
+import { ConnectedPlaylist, ConnectedServiceState, DevScenario } from '../types/provider';
 
 /**
  * Isolated development-only fixtures matching the Stitch design

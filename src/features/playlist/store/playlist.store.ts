@@ -61,15 +61,29 @@ export const usePlaylistStore = create<PlaylistStore>()(
       async initialize() {
         try {
           const roomPlaylists = await PlaylistRepository.initialize();
+          // The database keeps less about each song, so what is already known here is kept.
+          const known = get().playlists;
+          for (const [id, playlist] of Object.entries(roomPlaylists)) {
+            const before = known[id];
+            if (!before) continue;
+            const snapshots = { ...playlist.trackSnapshots };
+            for (const [trackId, snapshot] of Object.entries(snapshots)) {
+              const last = before.trackSnapshots?.[trackId];
+              if (last) snapshots[trackId] = { ...last, ...snapshot, art: snapshot.art || last.art };
+            }
+            roomPlaylists[id] = { ...playlist, trackSnapshots: snapshots, lastPlayedAt: before.lastPlayedAt };
+          }
+          const unsaved = Object.fromEntries(Object.entries(known).filter(([id]) => !roomPlaylists[id]));
+          if (Object.keys(unsaved).length) void PlaylistRepository.saveMissing(unsaved);
           if (Object.keys(roomPlaylists).length > 0) {
             set((state) => {
               const mergedOrder = [
-                ...state.playlistOrder.filter(id => roomPlaylists[id]),
+                ...state.playlistOrder.filter(id => roomPlaylists[id] || state.playlists[id]),
                 ...Object.keys(roomPlaylists).filter(id => !state.playlistOrder.includes(id))
               ];
               return {
                 playlists: { ...state.playlists, ...roomPlaylists },
-                playlistOrder: mergedOrder
+                playlistOrder: mergedOrder,
               };
             });
           }
@@ -223,7 +237,7 @@ export const usePlaylistStore = create<PlaylistStore>()(
 
         try {
           const { useAnalyticsStore } = require('../../analytics/store/analytics.store');
-          useAnalyticsStore.getState().trackAddedToPlaylist(track.id);
+          useAnalyticsStore.getState().trackAddedToPlaylist(track.id, track);
         } catch (e) {}
 
         set((state) => ({
@@ -262,7 +276,7 @@ export const usePlaylistStore = create<PlaylistStore>()(
           newSnapshots[t.id] = toSnapshot(t); 
           try {
             const { useAnalyticsStore } = require('../../analytics/store/analytics.store');
-            useAnalyticsStore.getState().trackAddedToPlaylist(t.id);
+            useAnalyticsStore.getState().trackAddedToPlaylist(t.id, t);
           } catch (e) {}
         });
 

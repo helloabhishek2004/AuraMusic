@@ -1,138 +1,11 @@
 import { isNativeCoreAvailable, AuraYouTube } from "../native-core";
-import { 
-  SearchEntity, 
-  UnifiedSearchResult, 
-  getBestThumbnail 
-} from "../../utils/search-utils";
+import { SearchEntity, UnifiedSearchResult } from "../../utils/search-utils";
 import { AlbumDetails, ArtistDetails, MusicTrack } from "../../types/music";
 import { filterCollectionTracks } from "../../features/recommendations/services/live-collection.service";
 import { isMusicOnlyCandidate } from "../../features/recommendations/utils/music-only-filter";
 
 const streamUrlCache = new Map<string, { url: string; timestamp: number }>();
 const STREAM_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
-
-/**
- * Map a song entity from API response
- */
-function mapSongResult(item: any): SearchEntity | null {
-  // Validate: songs MUST have videoId and title
-  if (!item.videoId || !item.title) {
-    return null;
-  }
-  
-  // Reject if it looks like an artist or album (no duration, has browseId)
-  if (item.browseId && !item.duration) {
-    return null;
-  }
-
-  return {
-    type: 'song',
-    id: item.videoId,
-    title: item.title,
-    artist: Array.isArray(item.artists) && item.artists.length > 0
-      ? item.artists.map((a: any) => a.name).join(', ')
-      : (item.artist || 'Unknown'),
-    art: item.thumbnail || getBestThumbnail(item.thumbnails),
-    duration: item.duration || '--:--',
-    album: item.album?.name || (typeof item.album === 'string' ? item.album : undefined),
-    albumId: item.album?.id || undefined,
-    source: 'ytmusic',
-  };
-}
-
-/**
- * Map a backend song to MusicTrack
- */
-function mapBackendSongToMusicTrack(song: any): MusicTrack {
-  return {
-    id: song.id || song.videoId,
-    title: song.title,
-    artist: Array.isArray(song.artists) && song.artists.length > 0
-      ? song.artists.map((a: any) => a.name).join(', ')
-      : (song.artist || 'Unknown'),
-    art: song.thumbnail,
-    duration: song.duration,
-    album: song.album?.name || (typeof song.album === 'string' ? song.album : undefined),
-    albumId: song.album?.id || song.albumId || undefined,
-    source: song.source || 'ytmusic',
-  };
-}
-
-/**
- * Map an artist entity from API response
- */
-function mapArtistResult(item: any): SearchEntity | null {
-  // Validate: artists MUST have browseId and should NOT have videoId
-  if (!item.browseId && !item.channelId) {
-    return null;
-  }
-
-  // Reject if it has duration (it's a song)
-  if (item.duration) {
-    return null;
-  }
-
-  // Reject if it has videoId (it's a song/music video)
-  if (item.videoId) {
-    return null;
-  }
-
-  return {
-    type: 'artist',
-    id: item.browseId || item.channelId,
-    title: item.title,
-    artist: item.title, // Artist name is the title
-    art: item.thumbnail || getBestThumbnail(item.thumbnails),
-    subscribers: item.subscribers || item.subscriberCount,
-  };
-}
-
-/**
- * Map an album entity from API response
- */
-function mapAlbumResult(item: any): SearchEntity | null {
-  // Validate: albums MUST have browseId
-  if (!item.browseId && !item.albumId) {
-    return null;
-  }
-
-  // Reject if it has videoId (it's a song)
-  if (item.videoId) {
-    return null;
-  }
-
-  // Reject if it has duration (it's a track, not album metadata)
-  if (item.duration && !item.year) {
-    return null;
-  }
-
-  return {
-    type: 'album',
-    id: item.browseId || item.albumId,
-    title: item.title,
-    artist: item.artist || item.artistName || item.albumArtistName || 'Unknown',
-    art: item.thumbnail || getBestThumbnail(item.thumbnails),
-    year: item.year,
-  };
-}
-
-/**
- * Map a playlist entity from API response
- */
-function mapPlaylistResult(item: any): SearchEntity | null {
-  if (!item.playlistId && !item.browseId) {
-    return null;
-  }
-
-  return {
-    type: 'playlist',
-    id: item.playlistId || item.browseId,
-    title: item.title,
-    artist: item.author || 'Unknown',
-    art: item.thumbnail || getBestThumbnail(item.thumbnails),
-    trackCount: item.trackCount,
-  };
-}
 
 /**
  * Music Service
@@ -338,8 +211,15 @@ export const musicService = {
           let songs = (nData.songs || []).map((s: any) => ({
             id: s.id, title: s.title, artist: s.artist || nData.name || "", album: s.album || "", duration: s.duration, art: s.artworkUrl || s.art || nData.art || "", source: 'ytmusic'
           }));
-          let albums = (nData.albums || []).map((a: any) => ({
-            id: a.id, title: a.title, year: a.year || "", thumbnail: a.art || a.thumbnail || ""
+          const toRelease = (type: 'album' | 'single') => (a: any) => ({
+            id: a.id, title: a.title, artist: nData.name || "", year: a.year || "", thumbnail: a.art || a.thumbnail || "", type
+          });
+          // Older app builds return similar artists and playlists among the albums
+          const isRelease = (a: any) => String(a.id || "").startsWith("MPRE");
+          let albums = (nData.albums || []).filter(isRelease).map(toRelease('album'));
+          const singles = (nData.singles || []).filter(isRelease).map(toRelease('single'));
+          const related = (nData.related || (nData.albums || []).filter((a: any) => String(a.id || "").startsWith("UC"))).map((a: any) => ({
+            id: a.id, title: a.title, thumbnail: a.art || a.thumbnail || ""
           }));
 
           // If songs are empty from channel tabs, supplement with top songs search
@@ -363,15 +243,17 @@ export const musicService = {
           }
 
           // If albums are empty from channel tabs, supplement with albums search
-          if (albums.length === 0 && (nData.name || targetId)) {
+          if (albums.length === 0 && singles.length === 0 && (nData.name || targetId)) {
             try {
               const searchedAlbums = await AuraYouTube.searchAlbums(nData.name || targetId);
               if (Array.isArray(searchedAlbums) && searchedAlbums.length > 0) {
                 albums = searchedAlbums.slice(0, 10).map((a: any) => ({
                   id: a.id || a.browseId,
                   title: a.title,
+                  artist: nData.name || "",
                   year: a.year || "",
-                  thumbnail: a.thumbnail || a.art || ""
+                  thumbnail: a.thumbnail || a.art || "",
+                  type: 'album' as const
                 }));
               }
             } catch (e) {
@@ -384,14 +266,12 @@ export const musicService = {
             name: nData.name || nData.title || targetId,
             description: nData.description || "",
             thumbnail: nData.art || nData.thumbnail || "",
-            subscribers: "",
+            subscribers: nData.listeners || "",
             songs,
-            songs_params: "",
+            songsListId: nData.songsListId || undefined,
             albums,
-            albums_params: "",
-            singles: [],
-            singles_params: "",
-            related: []
+            singles,
+            related
           };
         }
       }

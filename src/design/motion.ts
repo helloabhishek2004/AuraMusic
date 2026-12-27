@@ -45,9 +45,15 @@ export const MotionSpring = {
     stiffness: 240,
     mass: 0.9,
   },
+  // Buttons and cards under a finger: quick, no wobble
+  PRESS: {
+    damping: 40,
+    stiffness: 480,
+    mass: 0.8,
+  },
   // Tactile buttons
   TAPPING: {
-    damping: 12,
+    damping: 24,
     stiffness: 300,
     mass: 0.5,
   },
@@ -62,6 +68,12 @@ export const MotionSpring = {
     damping: 24,
     stiffness: 220,
     mass: 0.85,
+  },
+  // Sheets and dialogs: critically damped, settles in about a third of a second
+  SHEET: {
+    damping: 36,
+    stiffness: 324,
+    mass: 1,
   },
   // Restrained popup dialog spring
   DIALOG: {
@@ -88,29 +100,5 @@ export const MotionEasing = {
   CINEMATIC: Easing.bezier(0.25, 0.1, 0.25, 1),
   // Smooth symmetric cubic
   SMOOTH: Easing.bezier(0.25, 0.1, 0.25, 1),
-};
-
-export const MotionPresets = {
-  // Ordinary page navigation transition
-  pageNavigation: {
-    duration: MotionTiming.NAV_SLIDE,
-    easing: MotionEasing.DECELERATE,
-  },
-  // Modal screen transition (create playlist, etc.)
-  modalNavigation: {
-    duration: MotionTiming.MEDIUM,
-    easing: MotionEasing.DECELERATE,
-  },
-  // Now Playing expand spring
-  nowPlaying: MotionSpring.PLAYER_EXPAND,
-  // Queue sheet spring
-  queueSheet: MotionSpring.QUEUE_SHEET,
-  // Dialog modal spring
-  dialog: MotionSpring.DIALOG,
-  // Reduced motion fallback
-  reducedMotion: {
-    duration: MotionTiming.REDUCED,
-    easing: Easing.linear,
-  },
 };
 

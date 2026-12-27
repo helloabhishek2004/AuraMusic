@@ -1,8 +1,7 @@
 import { verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-const runtime = 'auramusic-android-7';
-const updateRoot = 'https://raw.githubusercontent.com/helloabhishek2004/AuraMusic/ota-android-7';
+const feeds = new Map([['auramusic-android-7', 'ota-android-7'], ['auramusic-android-8', 'ota-android-8']]);
 const certificate = readFileSync(new URL('../certs/certificate.pem', import.meta.url));
 const headers = {
   'expo-protocol-version': '1',
@@ -22,10 +21,13 @@ export default async function handler(request, response) {
     response.setHeader('allow', 'GET');
     return finish(405);
   }
+  const runtime = request.headers['expo-runtime-version'];
+  const feed = feeds.get(runtime);
   if (request.headers['expo-platform'] !== 'android' ||
-      request.headers['expo-runtime-version'] !== runtime ||
+      !feed ||
       request.headers['expo-channel-name'] !== 'production') return finish(204);
 
+  const updateRoot = `https://raw.githubusercontent.com/helloabhishek2004/AuraMusic/${feed}`;
   try {
     const [manifestResult, signatureResult] = await Promise.all([
       fetch(`${updateRoot}/manifest.json`, { signal: AbortSignal.timeout(3500) }),

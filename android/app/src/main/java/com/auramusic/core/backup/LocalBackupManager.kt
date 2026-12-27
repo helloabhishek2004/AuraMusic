@@ -26,6 +26,8 @@ import java.util.*
 private const val TAG = "LocalBackupManager"
 private const val APP_DOCS_SUBDIR = "AuraMusic"
 private const val BACKUP_FILE_NAME = "backup.json"
+private const val PREVIOUS_FILE_NAME = "previous-$BACKUP_FILE_NAME"
+private const val PREVIOUS_KEEP_MS = 24 * 60 * 60 * 1000L
 private const val SCHEMA_VERSION = 1
 
 data class BackupMetadata(
@@ -96,8 +98,8 @@ class LocalBackupManager(private val context: Context) {
             val auraDir = File(docsDir, APP_DOCS_SUBDIR)
             val backupFile = File(auraDir, BACKUP_FILE_NAME)
 
-            val inputStreamPair = openBackupInputStream()
-            if (inputStreamPair == null) {
+            val opened = openBestBackup()
+            if (opened == null) {
                 if (backupFile.exists() && backupFile.length() > 0) {
                     Log.i(TAG, "[checkForBackup] Backup file exists at ${backupFile.absolutePath} but direct access requires permission.")
                     return@withContext BackupMetadata(
@@ -111,13 +113,7 @@ class LocalBackupManager(private val context: Context) {
                 return@withContext BackupMetadata(exists = false)
             }
 
-            val (inputStream, fileSize, uriString) = inputStreamPair
-            val content = inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-
-            if (content.isBlank()) {
-                return@withContext BackupMetadata(exists = false)
-            }
-
+            val (content, fileSize, uriString) = opened
             val root = JSONObject(content)
             val schemaVersion = root.optInt("schemaVersion", 1)
             val exportedAt = root.optString("exportedAt", "")
@@ -180,13 +176,46 @@ class LocalBackupManager(private val context: Context) {
         }
     }
 
+    private data class OpenedBackup(val content: String, val size: Long, val uri: String, val name: String)
+
+    private fun isIntact(content: String): Boolean = try {
+        val root = JSONObject(content)
+        val data = root.optJSONObject("data")
+        data != null && root.optString("checksum") == sha256(data.toString())
+    } catch (_: Exception) {
+        false
+    }
+
     /**
-     * Opens an InputStream for backup.json from Scoped Storage / Documents.
+     * Reads the newest backup that is whole: backup.json, then one that was being written,
+     * then the previous one. A damaged file is returned only when nothing better exists.
      */
-    private fun openBackupInputStream(): Triple<InputStream, Long, String>? {
+    private fun openBestBackup(): OpenedBackup? {
+        var damaged: OpenedBackup? = null
+        for (name in listOf(BACKUP_FILE_NAME, stagingBackupFileName(), PREVIOUS_FILE_NAME)) {
+            val (stream, size, uri) = openBackupInputStream(name) ?: continue
+            val content = try {
+                stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } catch (e: Exception) {
+                Log.w(TAG, "[openBestBackup] Could not read $name: ${e.message}")
+                continue
+            }
+            if (content.isBlank()) continue
+            val opened = OpenedBackup(content, size, uri, name)
+            if (isIntact(content)) return opened
+            Log.w(TAG, "[openBestBackup] $name is damaged, trying an older one")
+            if (damaged == null) damaged = opened
+        }
+        return damaged
+    }
+
+    /**
+     * Opens an InputStream for one backup file from Scoped Storage / Documents.
+     */
+    private fun openBackupInputStream(targetName: String): Triple<InputStream, Long, String>? {
         val docsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
         val auraDir = File(docsDir, APP_DOCS_SUBDIR)
-        val backupFile = File(auraDir, BACKUP_FILE_NAME)
+        val backupFile = File(auraDir, targetName)
 
         // Trigger media scan so MediaStore can discover externally placed / reinstalled files
         if (backupFile.exists()) {
@@ -202,16 +231,15 @@ class LocalBackupManager(private val context: Context) {
                 MediaStore.MediaColumns.SIZE,
                 MediaStore.MediaColumns.RELATIVE_PATH
             )
-            val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} IN (?, ?) AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
-            val selectionArgs = arrayOf(BACKUP_FILE_NAME, stagingBackupFileName())
+            val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
+            val selectionArgs = arrayOf(targetName)
 
             val volumeUris = listOf(
                 MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
                 MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
             )
 
-            val candidateNames = listOf(BACKUP_FILE_NAME, stagingBackupFileName())
-            for (targetName in candidateNames) {
+            run {
                 for (queryUri in volumeUris) {
                     try {
                         contentResolver.query(queryUri, projection, selection, selectionArgs, "${MediaStore.MediaColumns.DATE_MODIFIED} DESC")?.use { cursor ->
@@ -466,6 +494,43 @@ class LocalBackupManager(private val context: Context) {
         return result
     }
 
+    private fun sizeAndAge(uri: Uri): Pair<Long, Long> {
+        val projection = arrayOf(MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED)
+        contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                return Pair(cursor.getLong(0), System.currentTimeMillis() - cursor.getLong(1) * 1000L)
+            }
+        }
+        return Pair(0L, Long.MAX_VALUE)
+    }
+
+    /**
+     * One older backup is kept beside the newest one. It moves on once a day, or at once when the
+     * library suddenly shrinks, and is never swapped for one that holds far less.
+     */
+    private fun shouldKeep(oldSize: Long, newSize: Long, previousSize: Long, previousAge: Long): Boolean = when {
+        oldSize <= 0L -> false
+        previousSize <= 0L -> true
+        previousSize > oldSize * 2 -> false
+        oldSize > newSize * 2 -> true
+        else -> previousAge > PREVIOUS_KEEP_MS
+    }
+
+    private fun keepAsPrevious(oldUri: Uri?, newSize: Long): Uri? {
+        if (oldUri == null) return null
+        return try {
+            val previous = findMediaStoreUris(PREVIOUS_FILE_NAME)
+            val (previousSize, previousAge) = previous.firstOrNull()?.let { sizeAndAge(it) } ?: Pair(0L, Long.MAX_VALUE)
+            if (!shouldKeep(sizeAndAge(oldUri).first, newSize, previousSize, previousAge)) return null
+            previous.forEach { contentResolver.delete(it, null, null) }
+            val renamed = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, PREVIOUS_FILE_NAME) }
+            if (contentResolver.update(oldUri, renamed, null, null) > 0) oldUri else null
+        } catch (e: Exception) {
+            Log.w(TAG, "[keepAsPrevious] Could not keep the older backup: ${e.message}")
+            null
+        }
+    }
+
     /**
      * Atomically writes payload to Documents/AuraMusic/backup.json via staged MediaStore or temp File,
      * preserving the previous valid backup if writing or verification is interrupted.
@@ -515,8 +580,9 @@ class LocalBackupManager(private val context: Context) {
                     bytes.size
                 } ?: error("Failed to verify staged backup readability")
 
-                // Delete previous backups ONLY after staging file is 100% written, synced, and verified.
-                existingUris.forEach { oldUri ->
+                // Replace the old backup ONLY after staging file is 100% written, synced, and verified.
+                val kept = keepAsPrevious(existingUris.firstOrNull(), payloadBytes.size.toLong())
+                existingUris.filter { it != kept }.forEach { oldUri ->
                     try {
                         contentResolver.delete(oldUri, null, null)
                     } catch (e: Exception) {
@@ -564,6 +630,16 @@ class LocalBackupManager(private val context: Context) {
                     error("Staged backup file size mismatch: expected=${payloadBytes.size}, actual=${tempFile.length()}")
                 }
 
+                val previousFile = File(auraDir, PREVIOUS_FILE_NAME)
+                val previousAge = System.currentTimeMillis() - previousFile.lastModified()
+                if (shouldKeep(targetFile.length(), payloadBytes.size.toLong(), previousFile.length(), previousAge)) {
+                    try {
+                        targetFile.copyTo(previousFile, overwrite = true)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "[writePayloadToDocuments] Could not keep the older backup: ${e.message}")
+                    }
+                }
+
                 if (!tempFile.renameTo(targetFile)) {
                     if (targetFile.exists()) {
                         targetFile.copyTo(backupCopy, overwrite = true)
@@ -593,8 +669,8 @@ class LocalBackupManager(private val context: Context) {
      * inside a single atomic database transaction. If any error occurs, cleanly rolls back.
      */
     suspend fun importBackup(): ImportResult = withContext(Dispatchers.IO) {
-        val streamPair = openBackupInputStream()
-        if (streamPair == null) {
+        val opened = openBestBackup()
+        if (opened == null) {
             val docsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
             val auraDir = File(docsDir, APP_DOCS_SUBDIR)
             val backupFile = File(auraDir, BACKUP_FILE_NAME)
@@ -608,8 +684,7 @@ class LocalBackupManager(private val context: Context) {
             return@withContext ImportResult(false, "No backup file found in Documents/$APP_DOCS_SUBDIR/$BACKUP_FILE_NAME")
         }
 
-        val (inputStream, _, _) = streamPair
-        return@withContext importBackupFromInputStream(inputStream)
+        return@withContext importBackupFromInputStream(opened.content.byteInputStream(Charsets.UTF_8))
     }
 
     suspend fun importBackupFromUri(uri: Uri): ImportResult = withContext(Dispatchers.IO) {
@@ -634,7 +709,15 @@ class LocalBackupManager(private val context: Context) {
             return@withContext ImportResult(false, "Backup file is empty")
         }
 
-        val root = JSONObject(rawJson)
+        val root = try {
+            JSONObject(rawJson)
+        } catch (e: Exception) {
+            Log.e(TAG, "[importBackup] Not a readable backup: ${e.message}")
+            return@withContext ImportResult(false, "This file is not an AuraMusic backup, or it is damaged")
+        }
+        if (root.optInt("schemaVersion", 1) > SCHEMA_VERSION) {
+            return@withContext ImportResult(false, "This backup was made by a newer version of AuraMusic. Update the app, then restore it.")
+        }
         val declaredChecksum = root.optString("checksum", "")
         val dataObj = root.optJSONObject("data")
             ?: return@withContext ImportResult(false, "Missing data block in backup payload")
@@ -656,9 +739,12 @@ class LocalBackupManager(private val context: Context) {
                 // 1. Unpack Tracks
                 val tracksArray = dataObj.optJSONArray("tracks")
                 if (tracksArray != null && tracksArray.length() > 0) {
+                    // Songs already on this phone keep their download and any plays since the backup.
+                    val present = trackDao.getAllTracks().associateBy { it.id }
                     val tracksToInsert = mutableListOf<TrackEntity>()
                     for (i in 0 until tracksArray.length()) {
                         val tj = tracksArray.getJSONObject(i)
+                        val known = present[tj.getString("id")]
                         val track = TrackEntity(
                             id = tj.getString("id"),
                             title = tj.optString("title", "Unknown Title"),
@@ -667,11 +753,11 @@ class LocalBackupManager(private val context: Context) {
                             duration = tj.optInt("duration", 0),
                             artworkUrl = tj.optString("artworkUrl").takeIf { it.isNotEmpty() },
                             createdAt = tj.optLong("createdAt", System.currentTimeMillis()),
-                            lastPlayedAt = tj.optLong("lastPlayedAt", 0L).takeIf { it > 0 },
-                            playCount = tj.optInt("playCount", 0),
-                            isDownloaded = false, // Never set downloaded without physical media
-                            downloadedAt = null,
-                            contentLength = null,
+                            lastPlayedAt = maxOf(tj.optLong("lastPlayedAt", 0L), known?.lastPlayedAt ?: 0L).takeIf { it > 0 },
+                            playCount = maxOf(tj.optInt("playCount", 0), known?.playCount ?: 0),
+                            isDownloaded = known?.isDownloaded ?: false, // Never set downloaded without physical media
+                            downloadedAt = known?.downloadedAt,
+                            contentLength = known?.contentLength,
                             albumId = tj.optString("albumId").takeIf { it.isNotEmpty() },
                             artistId = tj.optString("artistId").takeIf { it.isNotEmpty() }
                         )
@@ -705,8 +791,10 @@ class LocalBackupManager(private val context: Context) {
                         )
                         playlistsToInsert.add(playlist)
 
-                        // Clear existing tracks for this playlist before re-adding
+                        // Songs added since the backup stay, after the ones being restored
+                        val current = playlistDao.getTracksForPlaylist(pId)
                         playlistDao.clearPlaylistTracks(pId)
+                        val restoredIds = mutableSetOf<String>()
 
                         val tracksInPlaylist = pj.optJSONArray("tracks")
                         if (tracksInPlaylist != null) {
@@ -716,7 +804,12 @@ class LocalBackupManager(private val context: Context) {
                                 val position = pt.optInt("position", j)
                                 val addedAt = pt.optLong("addedAt", System.currentTimeMillis())
                                 crossRefsToInsert.add(PlaylistTrackCrossRef(pId, trackId, position, addedAt))
+                                restoredIds.add(trackId)
                             }
+                        }
+                        val next = crossRefsToInsert.filter { it.playlistId == pId }.maxOfOrNull { it.position + 1 } ?: 0
+                        current.filter { it.trackId !in restoredIds }.forEachIndexed { index, extra ->
+                            crossRefsToInsert.add(extra.copy(position = next + index))
                         }
                     }
 

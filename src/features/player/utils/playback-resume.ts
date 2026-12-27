@@ -24,7 +24,7 @@ export async function resumeTrackFromHistory(
   contextType: 'playlist' | 'album' | 'artist' | 'queue' | 'search' | 'local' | 'downloads' | 'home' = 'home'
 ): Promise<void> {
   // 1. Tactile feedback
-  await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+  await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
   const playerStore = usePlayerStore.getState();
   const selectedTrackId = track.id;

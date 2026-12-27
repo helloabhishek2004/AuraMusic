@@ -1,6 +1,5 @@
 import { useCallback, useMemo } from 'react';
 import { useRouter } from 'expo-router';
-import { getArtistIdForName } from '@/src/data/music-catalog';
 
 type AuraRouter = ReturnType<typeof useRouter>;
 

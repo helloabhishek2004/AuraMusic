@@ -45,3 +45,6 @@ export function getBottomOffset(isTabScreen: boolean, insets: EdgeInsets): numbe
   }
   return Math.max(insets.bottom + 8, 12);
 }
+
+/** The mini player spans a phone, and stays a comfortable width on a tablet. */
+export const miniPlayerWidth = (screenWidth: number) => Math.min(screenWidth - 32, 620);

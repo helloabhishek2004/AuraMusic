@@ -18,6 +18,8 @@ export interface PlayerTrack {
   sourceFetchedAt?: number;
   isOfficial?: boolean;
   musicVideoType?: string;
+  /** Autoplay added this song; nobody picked it. */
+  autoplay?: boolean;
 }
 
 export type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'buffering' | 'error';
@@ -69,6 +71,7 @@ export interface PlaybackActions {
   setQueue: (tracks: PlayerTrack[], startIndex?: number, context?: QueueContext) => Promise<void>;
   addToQueue: (track: PlayerTrack) => void;
   playNext: (track: PlayerTrack) => void;
+  playShuffled: (tracks: PlayerTrack[], context?: QueueContext) => Promise<void>;
   removeFromQueue: (index: number) => void;
   reorderQueue: (from: number, to: number) => void;
   jumpToQueueIndex: (index: number) => Promise<void>;

@@ -4,123 +4,57 @@
  * Grounded in AuraMusic's verified architecture:
  *  - 100% on-device / local-first architecture (no proprietary backend server).
  *  - Room SQLite (`aura_music.db`) & AsyncStorage for playlists, history, and settings.
- *  - Android sandbox storage (`documentDirectory/aura/`) for downloaded audio & art.
- *  - Direct network requests to YouTube/Google CDN (streaming) and LRCLIB (lyrics).
+ *  - Android private storage for downloaded audio & art; backups in Documents/AuraMusic.
+ *  - Direct network requests to YouTube/Google CDN (streaming) and LRCLIB, KuGou and Lyrics.ovh (lyrics).
  *  - Zero third-party analytics/tracking/advertising SDKs (no Firebase, Mixpanel, etc.).
  *  - Explicit Android Auto Backup rules (`backup_rules.xml`) preserving databases (< 1 MB)
  *    while excluding audio files and media caches.
  *  - Full user data controls (cache clearing, download deletion, library purging).
  */
 
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
-import * as Haptics from '@/src/utils/haptics';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
 import React, { memo } from 'react';
-import {
-  Linking,
-  Platform,
-  ScrollView,
-  StatusBar,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { Linking, StatusBar, StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GlassCard } from '@/src/components/ui/glass';
+import { PAGE_BAR_HEIGHT, PageBar } from '@/src/components/ui/page-bar';
+import { PageBackground } from '@/src/components/ui/page-background';
+import { palette } from '@/src/design/tokens';
+import { usePlaybackInsets } from '@/src/hooks/use-playback-insets';
+import { useScreenLayout } from '@/src/hooks/use-screen-layout';
 
-const BG = '#0F0F13';
-const PRIMARY = '#BF5AF2';
-const TEXT_MUTED = 'rgba(255, 255, 255, 0.65)';
-const TEXT_FAINT = 'rgba(255, 255, 255, 0.40)';
+const PAD = 20;
 
-// ── Glass Card Container ──
-const PolicySectionCard = memo(
-  ({
-    icon,
-    title,
-    children,
-  }: {
-    icon: keyof typeof MaterialIcons.glyphMap;
-    title: string;
-    children: React.ReactNode;
-  }) => (
-    <View style={styles.cardWrapper}>
-      <View style={styles.cardContainer}>
-        {Platform.OS === 'ios' ? (
-          <BlurView intensity={25} tint="dark" style={StyleSheet.absoluteFill} />
-        ) : (
-          <View
-            style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(32, 28, 42, 0.88)' }]}
-          />
-        )}
-        {/* Specular sheen */}
-        <View style={styles.specular} pointerEvents="none" />
-        {/* Border outline */}
-        <View style={styles.cardBorder} pointerEvents="none" />
-
-        <View style={styles.cardContent}>
-          <View style={styles.sectionHeaderRow}>
-            <View style={styles.iconBadge}>
-              <MaterialIcons name={icon} size={18} color={PRIMARY} />
-            </View>
-            <Text style={styles.sectionTitle}>{title}</Text>
-          </View>
-          <View style={styles.sectionBody}>{children}</View>
-        </View>
-      </View>
-    </View>
-  )
-);
+const PolicySectionCard = memo(({ title, children }: { title: string; children: React.ReactNode }) => (
+  <GlassCard style={styles.card}>
+    <Text style={styles.sectionTitle} accessibilityRole="header">{title}</Text>
+    {children}
+  </GlassCard>
+));
 PolicySectionCard.displayName = 'PolicySectionCard';
 
 export default function PrivacyPolicyScreen() {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { bottomPadding } = usePlaybackInsets();
+  const { gutter } = useScreenLayout();
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((event) => {
+    scrollY.value = event.contentOffset.y;
+  });
 
   return (
     <View style={styles.root}>
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-
-      {/* Atmospheric Background Gradient */}
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: BG }]} />
-        <LinearGradient
-          colors={['rgba(108, 55, 169, 0.14)', 'transparent', 'rgba(70, 34, 192, 0.10)']}
-          style={StyleSheet.absoluteFill}
-        />
-      </View>
-
-      <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 40 },
-        ]}
+      <PageBackground />
+      <Animated.ScrollView
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        contentContainerStyle={{ paddingHorizontal: gutter, paddingTop: insets.top + PAGE_BAR_HEIGHT + 6, paddingBottom: bottomPadding }}
         showsVerticalScrollIndicator={false}
       >
-        {/* ── Top Bar with Back Button ── */}
-        <View style={styles.topBar}>
-          <TouchableOpacity
-            style={styles.backButton}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              router.back();
-            }}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            accessibilityLabel="Go back"
-            accessibilityRole="button"
-          >
-            <Ionicons name="chevron-back" size={22} color="#FFF" />
-          </TouchableOpacity>
-          <Text style={styles.topBarTitle}>Privacy Policy</Text>
-          <View style={{ width: 40 }} />
-        </View>
-
-        {/* ── Header Intro ── */}
         <View style={styles.headerBlock}>
           <Text style={styles.mainTitle}>Privacy & Data Transparency</Text>
-          <Text style={styles.lastUpdated}>Last Updated: October 2026 • v0.1.0-beta</Text>
+          <Text style={styles.lastUpdated}>Last Updated: December 2026 • v5.0.1</Text>
           <Text style={styles.introParagraph}>
             AuraMusic is built on a <Text style={styles.boldWhite}>local-first, account-free</Text> architecture.
             Your privacy is respected by design: no user accounts, no tracking profiles, and no intermediary
@@ -130,7 +64,7 @@ export default function PrivacyPolicyScreen() {
         </View>
 
         {/* ── Section 1: Overview ── */}
-        <PolicySectionCard icon="info" title="1. Overview">
+        <PolicySectionCard title="1. Overview">
           <Text style={styles.bodyText}>
             AuraMusic is a client-side Android music player providing high-fidelity streaming and offline
             playback. You do not need to create an account, register, or provide an email address to use
@@ -141,7 +75,7 @@ export default function PrivacyPolicyScreen() {
         </PolicySectionCard>
 
         {/* ── Section 2: Information Stored Locally ── */}
-        <PolicySectionCard icon="storage" title="2. Information Stored Locally">
+        <PolicySectionCard title="2. Information Stored Locally">
           <Text style={styles.bodyText}>
             All application data is maintained locally in private Android application storage:
           </Text>
@@ -156,18 +90,24 @@ export default function PrivacyPolicyScreen() {
               normalization, and playback shuffle modes.
             </Text>
             <Text style={styles.bulletItem}>
-              • <Text style={styles.boldWhite}>Offline Media Sandbox (`documentDirectory/aura/`):</Text> Downloaded
-              audio files (`.mp3`) and album artwork (`.webp`) are stored directly in your app&apos;s isolated sandbox.
+              • <Text style={styles.boldWhite}>Downloads:</Text> Downloaded audio and album artwork are stored
+              in the app&apos;s private storage.
             </Text>
             <Text style={styles.bulletItem}>
               • <Text style={styles.boldWhite}>Local Playback Telemetry:</Text> Affinity metrics (play counts, skip
-              frequencies, listening duration) are calculated purely on-device to power Discover recommendations.
+              frequencies, listening duration) are calculated purely on-device to power recommendations.
+            </Text>
+            <Text style={styles.bulletItem}>
+              • <Text style={styles.boldWhite}>Backup File (`Documents/AuraMusic`):</Text> When backup is on, your
+              playlists, likes, listening history, music taste and settings are saved in your phone&apos;s Documents
+              folder. Apps you allow to manage all files can read it, and it stays after an uninstall until you delete it.
+              Sign-in tokens are left out.
             </Text>
           </View>
         </PolicySectionCard>
 
         {/* ── Section 3: Network Requests ── */}
-        <PolicySectionCard icon="wifi" title="3. Network Requests">
+        <PolicySectionCard title="3. Network Requests">
           <Text style={styles.bodyText}>
             AuraMusic makes outbound network requests only to fulfill core user-initiated actions:
           </Text>
@@ -177,8 +117,12 @@ export default function PrivacyPolicyScreen() {
               metadata, and streaming audio playback chunks are fetched directly from public YouTube Music endpoints.
             </Text>
             <Text style={styles.bulletItem}>
-              • <Text style={styles.boldWhite}>LRCLIB API:</Text> Synchronized and unsynced lyrics are retrieved in
-              real-time using the song&apos;s canonical title, artist, and duration.
+              • <Text style={styles.boldWhite}>Lyrics (LRCLIB, KuGou, Lyrics.ovh):</Text> The song&apos;s title,
+              artist and, where supported, length are sent to find its lyrics.
+            </Text>
+            <Text style={styles.bulletItem}>
+              • <Text style={styles.boldWhite}>App Updates:</Text> AuraMusic checks its own website and GitHub for new
+              versions.
             </Text>
             <Text style={styles.bulletItem}>
               • <Text style={styles.boldWhite}>No Backend Intermediary:</Text> AuraMusic does not route your network
@@ -188,14 +132,14 @@ export default function PrivacyPolicyScreen() {
         </PolicySectionCard>
 
         {/* ── Section 4: Downloads and Storage Isolation ── */}
-        <PolicySectionCard icon="folder-special" title="4. Downloads and Storage Isolation">
+        <PolicySectionCard title="4. Downloads and Storage Isolation">
           <Text style={styles.bodyText}>
             Downloaded tracks and cached artwork are stored in AuraMusic&apos;s private Android sandbox:
           </Text>
           <View style={styles.bulletList}>
             <Text style={styles.bulletItem}>
-              • Audio files are saved to <Text style={styles.codeText}>/files/aura/audio/</Text> and artwork to{' '}
-              <Text style={styles.codeText}>/files/aura/artwork/</Text>.
+              • Audio files are saved to <Text style={styles.codeText}>/files/download/</Text> and artwork to{' '}
+              <Text style={styles.codeText}>/files/artwork/</Text>.
             </Text>
             <Text style={styles.bulletItem}>
               • Android&apos;s application sandbox prevents other non-root applications from accessing your downloaded
@@ -203,13 +147,13 @@ export default function PrivacyPolicyScreen() {
             </Text>
             <Text style={styles.bulletItem}>
               • If you uninstall AuraMusic, the Android operating system permanently deletes all sandboxed files
-              and databases.
+              and databases. The backup in your Documents folder is not deleted.
             </Text>
           </View>
         </PolicySectionCard>
 
         {/* ── Section 5: Analytics and Diagnostics ── */}
-        <PolicySectionCard icon="security" title="5. Analytics & Zero Third-Party Tracking">
+        <PolicySectionCard title="5. Analytics & Zero Third-Party Tracking">
           <Text style={styles.bodyText}>
             AuraMusic contains <Text style={styles.boldWhite}>NO</Text> third-party analytics SDKs, advertising
             trackers, or user profiling tools:
@@ -226,7 +170,7 @@ export default function PrivacyPolicyScreen() {
         </PolicySectionCard>
 
         {/* ── Section 6: Android Backup Rules ── */}
-        <PolicySectionCard icon="cloud-sync" title="6. Android Auto Backup Configuration">
+        <PolicySectionCard title="6. Android Auto Backup Configuration">
           <Text style={styles.bodyText}>
             AuraMusic configures Android&apos;s official Auto Backup system via explicit XML rules:
           </Text>
@@ -247,7 +191,7 @@ export default function PrivacyPolicyScreen() {
         </PolicySectionCard>
 
         {/* ── Section 7: Optional Connected Services (YouTube Music & Google Sign-In) ── */}
-        <PolicySectionCard icon="vpn-key" title="7. Optional Connected Services — YouTube Music & Google Sign-In">
+        <PolicySectionCard title="7. Optional Connected Services — YouTube Music & Google Sign-In">
           <Text style={styles.bodyText}>
             AuraMusic includes an optional Connected Libraries feature that allows you to connect your Google
             account to import and browse your personal YouTube Music playlists directly in your library:
@@ -317,28 +261,28 @@ export default function PrivacyPolicyScreen() {
         </PolicySectionCard>
 
         {/* ── Section 8: General Outbound Network Requests ── */}
-        <PolicySectionCard icon="dns" title="8. General Outbound Network Requests">
+        <PolicySectionCard title="8. General Outbound Network Requests">
           <Text style={styles.bodyText}>
             When streaming media or fetching lyrics, AuraMusic communicates directly with upstream endpoints (YouTube
-            content CDN and LRCLIB). Standard network transport metadata (such as your IP address and device User-Agent)
-            is transmitted as required by HTTP protocols. Consult the respective privacy documentation of Google and
-            LRCLIB for their connection policies.
+            content CDN, LRCLIB, KuGou and Lyrics.ovh). Standard network transport metadata (such as your IP address and device User-Agent)
+            is transmitted as required by HTTP protocols. Consult the respective privacy documentation of those
+            services for their connection policies.
           </Text>
         </PolicySectionCard>
 
         {/* ── Section 9: Data Retention & User Controls ── */}
-        <PolicySectionCard icon="delete-sweep" title="9. Data Retention & User Controls">
+        <PolicySectionCard title="9. Data Retention & User Controls">
           <Text style={styles.bodyText}>
             You have full control over your stored data directly inside AuraMusic:
           </Text>
           <View style={styles.bulletList}>
             <Text style={styles.bulletItem}>
-              • <Text style={styles.boldWhite}>Clear Song Cache:</Text> Available in Settings → Storage & Cache.
+              • <Text style={styles.boldWhite}>Clear Song Cache:</Text> Available in Settings → Storage.
               Immediately wipes cached audio chunks and artwork.
             </Text>
             <Text style={styles.bulletItem}>
               • <Text style={styles.boldWhite}>Delete Downloads:</Text> Individual tracks can be deleted from the
-              Downloads tab, or wiped entirely via Settings → Clear Downloads.
+              Downloads tab, or wiped entirely via Settings → Remove All Downloads.
             </Text>
             <Text style={styles.bulletItem}>
               • <Text style={styles.boldWhite}>Delete Playlists:</Text> Custom playlists and liked tracks can be
@@ -354,7 +298,7 @@ export default function PrivacyPolicyScreen() {
         </PolicySectionCard>
 
         {/* ── Section 10: Children's Privacy ── */}
-        <PolicySectionCard icon="child-care" title="10. Children's Privacy">
+        <PolicySectionCard title="10. Children's Privacy">
           <Text style={styles.bodyText}>
             AuraMusic is a general-audience audio utility. It does not solicit, collect, or store personal
             identifying information from any user, including children under 13 years of age.
@@ -362,7 +306,7 @@ export default function PrivacyPolicyScreen() {
         </PolicySectionCard>
 
         {/* ── Section 11: Policy Updates ── */}
-        <PolicySectionCard icon="update" title="11. Changes to This Policy">
+        <PolicySectionCard title="11. Changes to This Policy">
           <Text style={styles.bodyText}>
             Any future adjustments reflecting architecture or feature changes will be published directly within
             application releases with an updated date.
@@ -370,169 +314,31 @@ export default function PrivacyPolicyScreen() {
         </PolicySectionCard>
 
         {/* ── Section 12: Contact & Project Info ── */}
-        <PolicySectionCard icon="code" title="12. Project Information">
+        <PolicySectionCard title="12. Project Information">
           <Text style={styles.bodyText}>
             AuraMusic is a source-available personal software project developed for technical research, education,
             and Android audio experimentation. Source code, issue tracking, and technical inquiries are available
             via the project&apos;s official GitHub repository.
           </Text>
         </PolicySectionCard>
-
-        {/* Footer Brand */}
-        <View style={styles.footerBrand}>
-          <Text style={styles.footerBrandText}>Aura Music</Text>
-          <Text style={styles.footerSubText}>Local-First · Private by Design · Open Architecture</Text>
-        </View>
-      </ScrollView>
+      </Animated.ScrollView>
+      <PageBar title="Privacy Policy" scrollY={scrollY} titleAt={36} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: BG,
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-  },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 20,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 0.6,
-    borderColor: 'rgba(255, 255, 255, 0.10)',
-  },
-  topBarTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#FFF',
-    letterSpacing: -0.2,
-  },
-  headerBlock: {
-    marginBottom: 24,
-    paddingHorizontal: 4,
-  },
-  mainTitle: {
-    fontSize: 26,
-    fontWeight: '900',
-    color: '#FFF',
-    letterSpacing: -0.8,
-    lineHeight: 32,
-  },
-  lastUpdated: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: PRIMARY,
-    marginTop: 6,
-    marginBottom: 12,
-  },
-  introParagraph: {
-    fontSize: 13.5,
-    lineHeight: 20,
-    color: TEXT_MUTED,
-  },
-  boldWhite: {
-    fontWeight: '700',
-    color: '#FFF',
-  },
-  codeText: {
-    fontFamily: Platform.OS === 'android' ? 'monospace' : 'Courier',
-    fontSize: 12,
-    color: '#46F5E0',
-  },
-
-  // ── Card Styles ──
-  cardWrapper: {
-    marginBottom: 14,
-  },
-  cardContainer: {
-    borderRadius: 22,
-    overflow: 'hidden',
-  },
-  specular: {
-    position: 'absolute',
-    top: 0,
-    left: 20,
-    right: 20,
-    height: 1.5,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    zIndex: 2,
-  },
-  cardBorder: {
-    ...StyleSheet.absoluteFillObject,
-    borderRadius: 22,
-    borderWidth: 0.8,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  cardContent: {
-    padding: 18,
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginBottom: 10,
-  },
-  iconBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    backgroundColor: 'rgba(191, 90, 242, 0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#FFF',
-    letterSpacing: -0.2,
-  },
-  sectionBody: {
-    paddingLeft: 4,
-  },
-  bodyText: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: TEXT_MUTED,
-  },
-  bulletList: {
-    marginTop: 8,
-    gap: 7,
-  },
-  bulletItem: {
-    fontSize: 12.5,
-    lineHeight: 18,
-    color: TEXT_MUTED,
-  },
-  linkText: {
-    color: '#DAB9FF',
-    textDecorationLine: 'underline',
-    fontWeight: '700',
-  },
-
-  // ── Footer ──
-  footerBrand: {
-    alignItems: 'center',
-    paddingVertical: 24,
-    gap: 4,
-  },
-  footerBrandText: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: 'rgba(255, 255, 255, 0.5)',
-  },
-  footerSubText: {
-    fontSize: 11,
-    color: TEXT_FAINT,
-  },
+  root: { flex: 1, backgroundColor: palette.background },
+  headerBlock: { marginBottom: 18 },
+  mainTitle: { fontFamily: 'Manrope_700Bold', fontSize: 34, letterSpacing: -0.8, color: palette.ink },
+  lastUpdated: { fontFamily: 'Inter_400Regular', fontSize: 14, color: palette.inkMuted, marginTop: 4, marginBottom: 14 },
+  introParagraph: { fontFamily: 'Inter_400Regular', fontSize: 15, lineHeight: 22, color: palette.inkMuted },
+  boldWhite: { fontFamily: 'Inter_600SemiBold', color: palette.ink },
+  codeText: { fontFamily: 'monospace', fontSize: 13, color: palette.ink },
+  card: { padding: 18, marginBottom: 14 },
+  sectionTitle: { fontFamily: 'Inter_600SemiBold', fontSize: 17, letterSpacing: -0.2, color: palette.ink, marginBottom: 8 },
+  bodyText: { fontFamily: 'Inter_400Regular', fontSize: 15, lineHeight: 22, color: palette.inkMuted },
+  bulletList: { marginTop: 10, gap: 8 },
+  bulletItem: { fontFamily: 'Inter_400Regular', fontSize: 15, lineHeight: 22, color: palette.inkMuted },
+  linkText: { fontFamily: 'Inter_600SemiBold', color: palette.ink, textDecorationLine: 'underline' },
 });

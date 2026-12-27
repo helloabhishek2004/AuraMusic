@@ -188,8 +188,4 @@ export function getArtworkUrl(track: any, size: ArtworkSize = 'album'): string {
   return url;
 }
 
-export function getTrackArtwork(track: any): string {
-  return getArtworkUrl(track, 'album');
-}
-
 

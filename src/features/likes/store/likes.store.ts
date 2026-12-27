@@ -44,7 +44,7 @@ export const useLikesStore = create<LikesState & LikesActions>()(
       likeTrack: (track: PlayerTrack) => {
         try {
           const { useAnalyticsStore } = require('../../analytics/store/analytics.store');
-          useAnalyticsStore.getState().trackLiked(track.id);
+          useAnalyticsStore.getState().trackLiked(track.id, track);
         } catch (e) {}
 
         set((state) => ({
@@ -60,6 +60,9 @@ export const useLikesStore = create<LikesState & LikesActions>()(
               duration: track.duration,
               isLocal: track.isLocal,
               source: track.source,
+              album: track.album,
+              albumId: track.albumId,
+              artistId: track.artistId,
             },
           },
           latestLikedTrackId: track.id,
@@ -79,6 +82,12 @@ export const useLikesStore = create<LikesState & LikesActions>()(
       },
 
       unlikeTrack: (trackId: string) => {
+        if (!get().likedTrackIds[trackId]) return;
+        try {
+          const { useAnalyticsStore } = require('../../analytics/store/analytics.store');
+          useAnalyticsStore.getState().trackUnliked(trackId, get().trackMetadata[trackId]);
+        } catch (e) {}
+
         set((state) => {
           const newIds = { ...state.likedTrackIds };
           const newTimes = { ...state.likedAt };
@@ -127,13 +136,18 @@ export const useLikesStore = create<LikesState & LikesActions>()(
       },
 
       restoreLikes: (likedTrackIds, likedAt, trackMetadata) => {
-        const ids = Object.keys(likedTrackIds || {});
-        const latestId = ids.length > 0 ? ids[ids.length - 1] : null;
+        // Songs liked since the backup was made stay liked.
+        const now = get();
+        const ids = { ...now.likedTrackIds };
+        for (const [id, liked] of Object.entries(likedTrackIds || {})) if (liked) ids[id] = true;
+        const times = { ...(likedAt || {}), ...now.likedAt };
+        const latest = Object.keys(ids).reduce<string | null>(
+          (best, id) => (best === null || (times[id] || 0) > (times[best] || 0) ? id : best), null);
         set({
-          likedTrackIds: likedTrackIds || {},
-          likedAt: likedAt || {},
-          trackMetadata: trackMetadata || {},
-          latestLikedTrackId: latestId,
+          likedTrackIds: ids,
+          likedAt: times,
+          trackMetadata: { ...(trackMetadata || {}), ...now.trackMetadata },
+          latestLikedTrackId: latest,
         });
       },
 

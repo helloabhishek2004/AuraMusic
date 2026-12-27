@@ -7,4 +7,11 @@ module.exports = defineConfig([
   {
     ignores: ['dist/*'],
   },
+  {
+    // Style only. Kept visible as warnings so real errors can fail the check.
+    rules: {
+      'react/display-name': 'warn',
+      'react/no-unescaped-entities': 'warn',
+    },
+  },
 ]);

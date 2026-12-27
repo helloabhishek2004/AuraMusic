@@ -944,6 +944,11 @@ class DownloadUtil private constructor(private val context: Context) {
     fun removeDownload(trackId: String) {
         Log.i(TAG, "[DownloadTrace] REMOVE trackId=$trackId")
         deleteLocalArtwork(trackId)
+        // Media3 sends no event when it has no entry for this track, so clear the record here too.
+        // Otherwise the next sync puts the track back in Downloads.
+        scope.launch {
+            AuraDatabase.getInstance(context).trackDao().updateDownloadStatus(trackId, false, null, null)
+        }
         DownloadService.sendRemoveDownload(
             context,
             AuraDownloadService::class.java,

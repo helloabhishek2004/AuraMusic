@@ -8,47 +8,35 @@ import React, {
   useState,
 } from "react";
 import {
-  ActivityIndicator,
-  Dimensions,
-  Platform,
+  useWindowDimensions,
   Pressable,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
-  LayoutChangeEvent,
-  TextInput,
 } from "react-native";
 
-const AnimatedTextInput = Animated.createAnimatedComponent(TextInput);
 import {
   Gesture,
   GestureDetector,
 } from "react-native-gesture-handler";
 import Animated, {
-  cancelAnimation,
   Easing as REasing,
   Extrapolate,
+  FadeIn,
   interpolate,
   runOnJS,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
-  withRepeat,
   withSpring,
   withTiming,
-  useAnimatedRef,
-  scrollTo,
   useAnimatedReaction,
   SharedValue,
-  useAnimatedScrollHandler,
-  useAnimatedProps,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
-import { BlurView } from "expo-blur";
 import * as Haptics from '@/src/utils/haptics';
 import { useRouter, useSegments } from "expo-router";
 import { playbackProgress } from "@/src/features/player/services/playback-progress";
@@ -58,59 +46,62 @@ import { useBackHandler, BackPriority } from "@/src/navigation/back";
 import { usePlayerStore } from "@/src/features/player/store/player.store";
 import { useMusicActions } from "@/src/context/MusicContext";
 import { useLikesStore } from "@/src/features/likes/store/likes.store";
-import { useDownloadStore } from "@/src/features/download/store/download.store";
 import { DownloadButton } from "@/src/components/ui/download-button";
 import { Marquee } from "./ui/marquee";
 import MiniPlayer from "./MiniPlayer";
-import { InsightPanel } from "@/src/features/player/components/InsightPanel";
 import { QueueSheet } from "@/src/features/player/components/QueueSheet";
+import { LYRICS_ART, LyricsView } from "@/src/features/player/components/LyricsView";
+import { useTrackSwipe } from "@/src/features/player/hooks/use-track-swipe";
+import { rubberBand } from "@/src/components/ui/glass/sheet-motion";
 import { NowPlayingArtworkStage, NowPlayingBackdropStage } from "@/src/features/player/components/NowPlayingArtworkStage";
 import { SleepTimerSheet } from "@/src/features/player/components/SleepTimerSheet";
 import { formatSleepTimerRemaining, useSleepTimerStore } from "@/src/features/player/store/sleep-timer.store";
+import { PressScale } from "@/src/components/ui/press-scale";
+import { palette } from "@/src/design/tokens";
+import { LiquidSheet, SheetAction, SheetGroup } from "@/src/components/ui/glass";
 import AddToPlaylistSheet from "@/src/features/playlist/components/AddToPlaylistSheet";
 import { openAlbum, openArtist, openArtistByName } from "@/src/navigation/music-navigation";
-import { LyricLine as LyricLineType } from "@/src/features/player/utils/lyrics-parser";
-import { getArtworkUrl } from "../features/player/utils/track-identity";
-import { getDeterministicGradient, isGeneratedArtwork, resolveArtwork } from "@/src/features/player/utils/artwork-resolver";
+import { isGeneratedArtwork, resolveArtwork } from "@/src/features/player/utils/artwork-resolver";
 import { AuraArtwork } from "@/src/components/ui/aura-artwork";
-import { FlashList, ListRenderItem } from "@shopify/flash-list";
 import { useReducedMotionPreference } from "@/src/hooks/use-accessibility-preferences";
 
-const AnimatedFlashList = Animated.createAnimatedComponent(FlashList) as any;
+import { MotionTiming, MotionSpring } from "@/src/design/motion";
+import { getBottomOffset, miniPlayerWidth } from "@/src/constants/navigation";
 
-import { MotionTiming, MotionSpring, MotionEasing } from "@/src/design/motion";
-import { getBottomOffset } from "@/src/constants/navigation";
-
-const { width: SW, height: SH } = Dimensions.get("window");
-const NAV_WIDTH = Math.min(SW - 32, SW >= 720 ? 620 : SW > SH ? 560 : SW - 32);
 
 const SPR_MAIN = MotionSpring.PLAYER_EXPAND;
-const SPR_SWIPE = MotionSpring.MODAL;
+const SPR_LYRICS = { damping: 27, stiffness: 185, mass: 1 };
+const SPR_BREATH = { damping: 18, stiffness: 140, mass: 1 };
 const SPR_REBOUND = MotionSpring.SNAPPY;
 const SPR_THUMB = MotionSpring.TAPPING;
 
-const ART_H = SH * 0.58; 
-const ART_BOX = Math.min(SW * 0.85, 360);
-const SWIPE_STRIDE = ART_BOX + 28;
-const GESTURE_ZONE = SH * 0.6;
+/** Where everything sits. A tablet on its side has the artwork on the left and the controls on the right. */
+function playerLayout(SW: number, SH: number, top: number) {
+  const wide = SW >= 700;
+  const beside = wide && SW > SH;
+  const ART_BOX = Math.round(
+    beside ? Math.min(SH * 0.64, SW * 0.4, 560) : wide ? Math.min(SW * 0.72, SH * 0.45, 560) : Math.min(SW * 0.85, 360)
+  );
+  const ART_LEFT = beside ? (SW / 2 - ART_BOX) / 2 + 12 : (SW - ART_BOX) / 2;
+  return {
+    SW,
+    SH,
+    ART_BOX,
+    ART_LEFT,
+    ART_TOP: beside ? Math.max(24, (SH - ART_BOX) / 2 - top) : 60,
+    NAV_WIDTH: miniPlayerWidth(SW),
+    SWIPE_STRIDE: ART_BOX + 28,
+    GESTURE_ZONE: SH * 0.6,
+    controls: beside
+      ? { left: SW / 2, right: 0, top: SH * 0.2, paddingHorizontal: 44 }
+      : { left: 0, right: 0, top: SH * 0.58 + 25, paddingHorizontal: wide ? ART_LEFT : 28 },
+    bar: beside
+      ? { left: SW / 2, right: 0, paddingHorizontal: 52 }
+      : { left: 0, right: 0, paddingHorizontal: wide ? ART_LEFT : 40 },
+  };
+}
 
 // ── Colour Helpers (Optimized Fallback Only) ──────────────────────────────────
-const AURA_ACCENT = "#BF5AF2";
-
-const h2r = (hex: string, a: number) => {
-  try {
-    const cleanHex = hex.replace("#", "");
-    const r = parseInt(cleanHex.slice(0, 2), 16);
-    const g = parseInt(cleanHex.slice(2, 4), 16);
-    const b = parseInt(cleanHex.slice(4, 6), 16);
-    return `rgba(${r},${g},${b},${a})`;
-  } catch (e) { return `rgba(120,120,120,${a})`; }
-};
-
-const lnSt = StyleSheet.create({
-  row: { paddingVertical: 12, paddingHorizontal: 24, position: "relative" },
-  text: { fontSize: 28, fontWeight: "800", lineHeight: 38, letterSpacing: -0.5, color: "#FFF" },
-});
 
 const isLocalDeviceTrack = (track: any) => {
   if (!track) return false;
@@ -120,13 +111,6 @@ const isLocalDeviceTrack = (track: any) => {
   if (uri.startsWith('content://')) return true;
   // Also check if source is explicitly 'local' (from local_library scan)
   return track.source === 'local';
-};
-
-const formatTime = (sec: number) => {
-  if (isNaN(sec) || sec < 0) return "0:00";
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${s.toString().padStart(2, "0")}`;
 };
 
 const formatArtistDisplay = (artistStr?: string): string => {
@@ -186,7 +170,7 @@ const TimeDisplay = memo(({ effectivePosMs }: { effectivePosMs: SharedValue<numb
   );
 });
 
-const PlaybackScrubber = memo(({ accentColor, uiPhase }: { accentColor: string; uiPhase: SharedValue<number> }) => {
+const PlaybackScrubber = memo(({ openness }: { openness: SharedValue<number> }) => {
   const seek = usePlayerStore(s => s.seek);
   const currentTrackId = usePlayerStore(s => s.currentTrack?.id);
 
@@ -244,7 +228,7 @@ const PlaybackScrubber = memo(({ accentColor, uiPhase }: { accentColor: string; 
   const pan = useMemo(() => Gesture.Pan()
     .onStart(e => {
       "worklet";
-      if (uiPhase.value !== 2) return;
+      if (openness.value < 0.9) return;
       isScrub.value = true;
       thumbSc.value = withSpring(1, SPR_THUMB);
       const x = Math.max(0, Math.min(e.x, scrubW.value));
@@ -275,12 +259,12 @@ const PlaybackScrubber = memo(({ accentColor, uiPhase }: { accentColor: string; 
       isScrub.value = false;
       thumbSc.value = withSpring(0, SPR_THUMB);
       runOnJS(performSeek)(targetMs);
-    }), [performSeek, uiPhase]);
+    }), [performSeek, openness]);
 
   const tap = useMemo(() => Gesture.Tap()
     .onStart(e => {
       "worklet";
-      if (uiPhase.value !== 2) return;
+      if (openness.value < 0.9) return;
       const x = Math.max(0, Math.min(e.x, scrubW.value));
       const pct = scrubW.value > 0 ? x / scrubW.value : 0;
       const targetMs = Math.max(0, pct * playbackProgress.durationMs.value);
@@ -291,7 +275,7 @@ const PlaybackScrubber = memo(({ accentColor, uiPhase }: { accentColor: string; 
       scrubX.value = withTiming(x, { duration: 140 });
       runOnJS(performSeek)(targetMs);
       runOnJS(Haptics.impactAsync)(Haptics.ImpactFeedbackStyle.Medium);
-    }), [performSeek, uiPhase]);
+    }), [performSeek, openness]);
 
   const fillStyle = useAnimatedStyle(() => {
     const s = scrubW.value > 0 ? scrubX.value / scrubW.value : 0;
@@ -327,7 +311,7 @@ const PlaybackScrubber = memo(({ accentColor, uiPhase }: { accentColor: string; 
 });
 
 // ── Volume Control (Optimized) ───────────────────────────────────────────────
-const VolumeControl = memo(({ uiPhase }: { uiPhase: SharedValue<number> }) => {
+const VolumeControl = memo(({ openness }: { openness: SharedValue<number> }) => {
   const nativeVol = usePlayerStore(s => s.volume);
   const setVolume = usePlayerStore(s => s.setVolume);
 
@@ -341,7 +325,7 @@ const VolumeControl = memo(({ uiPhase }: { uiPhase: SharedValue<number> }) => {
   const pan = Gesture.Pan()
     .onStart(e => {
       "worklet";
-      if (uiPhase.value !== 2) return;
+      if (openness.value < 0.9) return;
       isAdj.value = true;
       thumbSc.value = withSpring(1, SPR_THUMB);
       const v = volW.value > 0 ? Math.max(0, Math.min(e.x / volW.value, 1)) : 0;
@@ -427,307 +411,8 @@ const SkipBtn = memo(({ icon, onPress, label }: { icon: string; onPress: () => v
   );
 });
 
-// ── Lyric Line ───────────────────────────────────────────────────────────────
-const LyricLine = memo(({
-  text,
-  lineIndex,
-  activeLineIndex,
-  onPressLine,
-  onLayoutLine,
-  isSynced,
-  accentColor,
-}: {
-  text: string;
-  lineIndex: number;
-  activeLineIndex: SharedValue<number>;
-  onPressLine: (index: number) => void;
-  onLayoutLine: (index: number, y: number, h: number) => void;
-  isSynced: boolean;
-  accentColor: string;
-}) => {
-  const textStyle = useAnimatedStyle(() => {
-    "worklet";
-    if (!isSynced) {
-      return {
-        opacity: 0.88,
-        transform: [{ scale: 1.0 }],
-      };
-    }
-    const isActive = activeLineIndex.value === lineIndex;
-    return {
-      opacity: withTiming(isActive ? 1.0 : 0.32, { duration: 160, easing: REasing.out(REasing.quad) }),
-      transform: [{ scale: withTiming(isActive ? 1.03 : 0.98, { duration: 160 }) }],
-    };
-  });
-
-  const handlePress = useCallback(() => onPressLine(lineIndex), [onPressLine, lineIndex]);
-  const handleLayout = useCallback((e: LayoutChangeEvent) => {
-    const { y, height } = e.nativeEvent.layout;
-    onLayoutLine(lineIndex, y, height);
-  }, [onLayoutLine, lineIndex]);
-
-  return (
-    <TouchableOpacity 
-      activeOpacity={isSynced ? 0.7 : 1} 
-      onPress={handlePress} 
-      disabled={!isSynced} 
-      onLayout={handleLayout} 
-      style={lnSt.row}
-    >
-      <Animated.Text style={[lnSt.text, textStyle]} selectable={false}>
-        {text}
-      </Animated.Text>
-    </TouchableOpacity>
-  );
-});
-
-const PausedPill = memo(({ visible, accent }: { visible: boolean; accent: string }) => {
-  const op = useSharedValue(0);
-  const sc = useSharedValue(0.95);
-  
-  useEffect(() => {
-    op.value = withTiming(visible ? 1 : 0, { duration: 200 });
-    sc.value = withTiming(visible ? 1 : 0.95, { duration: 200, easing: REasing.out(REasing.quad) });
-  }, [visible]);
-
-  const pillStyle = useAnimatedStyle(() => ({
-    opacity: op.value,
-    transform: [{ scale: sc.value }]
-  }));
-
-  return (
-    <Animated.View pointerEvents="none" style={[{ position: "absolute", top: 8, alignSelf: "center", zIndex: 10 }, pillStyle]}>
-      <View style={{ borderRadius: 14, overflow: "hidden", paddingHorizontal: 13, paddingVertical: 6 }}>
-        {Platform.OS === "ios" ? <BlurView intensity={36} tint="dark" style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(20,20,28,0.95)" }]} />}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: accent }} />
-          <Text style={{ fontSize: 10, color: accent, fontWeight: "800", letterSpacing: 0.6 }}>AUTO-SCROLL PAUSED</Text>
-        </View>
-      </View>
-    </Animated.View>
-  );
-});
-
-// ── Lyrics Surface ───────────────────────────────────────────────────────────
-const LyricsSurface = memo(({
-  visible,
-  accentColor,
-  lyricsStyle,
-  isLocked,
-  onClose,
-}: any) => {
-  const insets = useSafeAreaInsets();
-  const [showPaused, setShowPaused] = useState(false);
-
-  const lyricsData = usePlayerStore(s => s.lyrics);
-  const isLoading = usePlayerStore(s => s.isLyricsLoading);
-  const currentTrack = usePlayerStore(s => s.currentTrack);
-
-  // Validate that lyrics belong to the currently playing track
-  const activeLyrics = useMemo(() => {
-    if (!lyricsData || !currentTrack) return null;
-    if (lyricsData.trackId && lyricsData.trackId !== currentTrack.id) return null;
-    return lyricsData;
-  }, [lyricsData, currentTrack?.id]);
-
-  useEffect(() => {
-    const state = usePlayerStore.getState();
-    const track = state.currentTrack;
-    if (visible && track && !state.isLyricsLoading && state.lyrics?.trackId !== track.id) {
-      void state.fetchLyrics(track);
-    }
-  }, [visible, currentTrack?.id]);
-
-  const lyrics: LyricLineType[] = useMemo(() => activeLyrics?.lyrics || [], [activeLyrics]);
-  const isSynced = useMemo(() => activeLyrics?.synced ?? false, [activeLyrics]);
-
-  const lyricsScrollRef = useRef<any>(null);
-  const isLyricsUserScrolling = useSharedValue(false);
-  const lyricsViewportH = useSharedValue(SH * 0.62);
-
-  const lastActiveLineIndex = useSharedValue(-1);
-
-  const activeLineIndex = useDerivedValue(() => {
-    "worklet";
-    if (!visible) return -1;
-    if (!isSynced || !lyrics.length) return -1;
-    const t = playbackProgress.positionMs.value;
-    const last = lastActiveLineIndex.value;
-    if (last >= 0 && last < lyrics.length) {
-      const cur = lyrics[last].time;
-      const nxt = last + 1 < lyrics.length ? lyrics[last + 1].time : Infinity;
-      if (t >= cur && t < nxt) return last;
-    }
-    let res = -1;
-    if (last >= 0 && last + 1 < lyrics.length && lyrics[last + 1].time <= t) {
-      let i = last + 1;
-      while (i + 1 < lyrics.length && lyrics[i + 1].time <= t) i++;
-      res = i;
-    } else {
-      let lo = 0, hi = lyrics.length - 1;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        if (lyrics[mid].time <= t) { res = mid; lo = mid + 1; }
-        else hi = mid - 1;
-      }
-    }
-    lastActiveLineIndex.value = res;
-    return res;
-  }, [visible, isSynced, lyrics]);
-
-  const scrollToLyric = useCallback((index: number) => {
-    lyricsScrollRef.current?.scrollToIndex({
-      index,
-      animated: true,
-      viewPosition: 0.38,
-    });
-  }, []);
-
-  useAnimatedReaction(() => ({ idx: activeLineIndex.value, scroll: isLyricsUserScrolling.value, canSync: visible }), (cur, prev) => {
-    "worklet";
-    if (!cur.canSync || cur.scroll || cur.idx < 0) return;
-    if (prev && cur.idx === prev.idx && !prev.scroll) return;
-    runOnJS(scrollToLyric)(cur.idx);
-  });
-
-  const onPressLine = useCallback((idx: number) => {
-    if (isLocked) return;
-    if (!isSynced || !lyrics[idx]) return;
-    
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    isLyricsUserScrolling.value = false;
-    setShowPaused(false);
-    playbackProgress.positionMs.value = lyrics[idx].time;
-    scrollToLyric(idx);
-    usePlayerStore.getState().seek(lyrics[idx].time);
-  }, [isSynced, lyrics, scrollToLyric, isLocked]);
-
-  const onLayoutLine = useCallback((idx: number, y: number, h: number) => {
-     // No-op for layout tracking in FlashList variant
-  }, []);
-
-  const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const cancelResume = useCallback(() => { if (resumeTimer.current) { clearTimeout(resumeTimer.current); resumeTimer.current = null; } }, []);
-  useEffect(() => {
-    isLyricsUserScrolling.value = false;
-    setShowPaused(false);
-    return cancelResume;
-  }, [visible, currentTrack?.id, cancelResume, isLyricsUserScrolling]);
-
-  const scheduleResume = useCallback(() => {
-    cancelResume();
-    resumeTimer.current = setTimeout(() => {
-      resumeTimer.current = null;
-      isLyricsUserScrolling.value = false;
-      setShowPaused(false);
-    }, 2000);
-  }, [cancelResume, isLyricsUserScrolling]);
-
-  const scrollHandler = useAnimatedScrollHandler({
-    onBeginDrag: () => {
-      "worklet";
-      if (!isSynced) return;
-      isLyricsUserScrolling.value = true;
-      runOnJS(cancelResume)();
-      runOnJS(setShowPaused)(true);
-    },
-    onEndDrag: () => { "worklet"; if (isLyricsUserScrolling.value) runOnJS(scheduleResume)(); },
-    onMomentumEnd: () => { "worklet"; if (isLyricsUserScrolling.value) runOnJS(scheduleResume)(); },
-  });
-
-  const renderItem = useCallback<ListRenderItem<LyricLineType>>(({ item, index }) => (
-    <LyricLine 
-      text={item.text} 
-      lineIndex={index} 
-      activeLineIndex={activeLineIndex} 
-      onPressLine={onPressLine} 
-      onLayoutLine={onLayoutLine} 
-      isSynced={isSynced} 
-      accentColor={accentColor} 
-    />
-  ), [activeLineIndex, onPressLine, onLayoutLine, isSynced, accentColor]);
-
-  const ListHeader = useMemo(() => <View style={{ height: SH * 0.35 }} />, []);
-  const ListFooter = useMemo(() => <View style={{ height: SH * 0.45 }} />, []);
-
-  return (
-    <Animated.View 
-      style={[
-        StyleSheet.absoluteFill, 
-        { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 90, zIndex: 10 }, 
-        lyricsStyle
-      ]} 
-      pointerEvents={visible ? "box-none" : "none"}
-    >
-      <View style={{ flex: 1 }} onLayout={e => { lyricsViewportH.value = e.nativeEvent.layout.height; }}>
-        {/* Top Header Row for Lyrics View */}
-        <View style={st.lyricsHeaderRow}>
-          <TouchableOpacity 
-            onPress={onClose} 
-            activeOpacity={0.7}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            style={st.lyricsCloseBtn}
-          >
-            <Ionicons name="chevron-down" size={24} color="rgba(255,255,255,0.85)" />
-          </TouchableOpacity>
-
-          <View style={st.lyricsHeaderTitleWrap}>
-            <Text style={st.lyricsHeaderTitle} numberOfLines={1}>{currentTrack?.title || "Lyrics"}</Text>
-            <View style={st.lyricsBadgeRow}>
-              {isSynced ? (
-                <View style={[st.lyricsBadge, { borderColor: h2r(accentColor, 0.4), backgroundColor: h2r(accentColor, 0.15) }]}>
-                  <View style={[st.lyricsBadgeDot, { backgroundColor: accentColor }]} />
-                  <Text style={[st.lyricsBadgeText, { color: accentColor }]}>TIME-SYNCED</Text>
-                </View>
-              ) : lyrics.length > 0 ? (
-                <View style={st.lyricsBadge}>
-                  <Text style={st.lyricsBadgeText}>PLAIN LYRICS</Text>
-                </View>
-              ) : null}
-            </View>
-          </View>
-
-          <View style={st.lyricsHeaderSpacer} pointerEvents="none" />
-        </View>
-
-        <PausedPill visible={showPaused} accent={accentColor} />
-
-        {isLoading ? (
-          <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12 }}>
-            <ActivityIndicator size="large" color={accentColor} />
-            <Text style={{ color: "rgba(255,255,255,0.6)", fontWeight: "600", fontSize: 13 }}>Loading lyrics...</Text>
-          </View>
-        ) : lyrics.length === 0 ? (
-          <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 40, gap: 14 }}>
-            <View style={st.lyricsEmptyIconWrap}>
-              <Ionicons name="chatbubble-ellipses-outline" size={36} color="rgba(255,255,255,0.4)" />
-            </View>
-            <Text style={{ color: "#FFF", fontWeight: "700", fontSize: 17, textAlign: "center" }}>No lyrics available</Text>
-            <Text style={{ color: "rgba(255,255,255,0.5)", fontWeight: "400", fontSize: 13, textAlign: "center", lineHeight: 18 }}>
-              Lyrics couldn't be found for this track.
-            </Text>
-          </View>
-        ) : (
-          <AnimatedFlashList
-            ref={lyricsScrollRef}
-            data={lyrics}
-            renderItem={renderItem as any}
-            keyExtractor={(_: any, index: number) => index.toString()}
-            onScroll={scrollHandler}
-            scrollEventThrottle={16}
-            showsVerticalScrollIndicator={false}
-            ListHeaderComponent={ListHeader}
-            ListFooterComponent={ListFooter}
-            removeClippedSubviews={true}
-            estimatedItemSize={64}
-          />
-        )}
-      </View>
-    </Animated.View>
-  );
-});
 // ── Secondary Sheets ─────────────────────────────────────────────────────────
-const MoreMenuSurface = memo(({ visible, onClose, accentColor, currentTrack, onAddToPlaylist, onOpenSleepTimer }: any) => {
+const MoreMenuSurface = memo(({ visible, onClose, currentTrack, onAddToPlaylist, onOpenSleepTimer }: any) => {
   const isShuffle = usePlayerStore(s => s.isShuffle);
   const repeatMode = usePlayerStore(s => s.repeatMode);
   const sleepActive = useSleepTimerStore(s => s.active);
@@ -735,9 +420,6 @@ const MoreMenuSurface = memo(({ visible, onClose, accentColor, currentTrack, onA
   const sleepRemaining = useSleepTimerStore(s => s.remainingMs);
   const { toggleRepeat, toggleShuffle, play, pause, prev, next } = useMusicActions();
   const router = useRouter();
-  const menuAnim = useSharedValue(120);
-  const menuOpacity = useSharedValue(0);
-
   const rawAlbum = currentTrack?.album || (currentTrack as any)?.albumName || "";
   const rawTitle = currentTrack?.title || "";
   const hasAlbum = Boolean(currentTrack?.albumId) || (
@@ -748,128 +430,88 @@ const MoreMenuSurface = memo(({ visible, onClose, accentColor, currentTrack, onA
     rawAlbum.toLowerCase() !== "unknown album"
   );
 
-  useEffect(() => {
-    menuAnim.value = withTiming(visible ? 0 : 120, { duration: 240, easing: REasing.out(REasing.quad) });
-    menuOpacity.value = withTiming(visible ? 1 : 0, { duration: 240, easing: REasing.out(REasing.quad) });
-  }, [visible]);
-
-  const menuStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: menuAnim.value }],
-    opacity: menuOpacity.value,
-  }));
-
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: withTiming(visible ? 1 : 0, { duration: 240 })
-  }));
+  const artistName = currentTrack?.artist || currentTrack?.artistName || currentTrack?.author || "";
+  const repeatLabel = repeatMode === "track" ? "Repeat One" : repeatMode === "queue" ? "Repeat All" : "Repeat Off";
 
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, { zIndex: 1000, justifyContent: "center", alignItems: "center" }]} pointerEvents={visible ? "auto" : "none"}>
-      <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]}>
-        <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose}>
-          {Platform.OS === 'ios' && <BlurView intensity={20} tint="dark" style={StyleSheet.absoluteFill} />}
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(0,0,0,0.55)" }]} />
-        </TouchableOpacity>
-      </Animated.View>
-      <Animated.View style={[st.menuModal, menuStyle]}>
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">{Platform.OS === 'ios' && <BlurView intensity={65} tint="dark" style={StyleSheet.absoluteFill} />}<View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(20, 20, 28, 0.95)" }]} /></View>
-        <View style={st.menuHeader}>
-          <AuraArtwork 
-            source={resolveArtwork(currentTrack, 'card')} 
-            entityName={currentTrack?.title}
-            entityType="song"
-            style={st.menuArt} 
-            contentFit="cover"
-            cachePolicy="memory-disk" 
-          />
-          <View style={{ flex: 1 }}><Text style={st.menuTitle} numberOfLines={1}>{currentTrack?.title || "—"}</Text><Text style={st.menuArtist} numberOfLines={1}>{formatArtistDisplay(currentTrack?.artist)}</Text></View>
-        </View>
-        <View style={{ paddingHorizontal: 16, paddingTop: 12, flexDirection: "row", gap: 10 }}>
-          <TouchableOpacity style={[st.menuPill, isShuffle && { backgroundColor: h2r(accentColor, 0.18), borderColor: accentColor }]} onPress={toggleShuffle}>
-            <Ionicons name="shuffle" size={18} color={isShuffle ? accentColor : "#FFF"} />
-            <Text style={[st.menuPillText, isShuffle && { color: accentColor }]}>Shuffle</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[st.menuPill, repeatMode !== "off" && { backgroundColor: h2r(accentColor, 0.18), borderColor: accentColor }]} onPress={toggleRepeat}>
-            <Ionicons name={repeatMode === "off" ? "repeat-outline" : "repeat"} size={18} color={repeatMode !== "off" ? accentColor : "#FFF"} />
-            <Text style={[st.menuPillText, repeatMode !== "off" && { color: accentColor }]}>
-              {repeatMode === "track" ? "Repeat One" : repeatMode === "queue" ? "Repeat All" : "Repeat Off"}
-            </Text>
-          </TouchableOpacity>
-        </View>
-        <View style={st.menuOptions}>
-          <TouchableOpacity style={st.menuItem} onPress={() => { onClose(); onAddToPlaylist(); }}>
-            <Ionicons name="add-circle-outline" size={22} color="#FFF" />
-            <Text style={st.menuItemText}>Add to Playlist</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[st.menuItem, sleepActive && { backgroundColor: h2r(accentColor, 0.14), borderColor: h2r(accentColor, 0.45) }]}
-            onPress={() => { onClose(); onOpenSleepTimer?.(); }}
-          >
-            <Ionicons name={sleepActive ? "moon" : "moon-outline"} size={22} color={sleepActive ? accentColor : "#FFF"} />
-            <Text style={[st.menuItemText, sleepActive && { color: accentColor }]}>Sleep Timer</Text>
-            {sleepActive && (
-              <Text style={{ fontSize: 12, fontWeight: "700", color: accentColor }}>
-                {sleepMode === "end_of_track" ? "End of track" : formatSleepTimerRemaining(sleepRemaining)}
-              </Text>
-            )}
-          </TouchableOpacity>
+    <LiquidSheet
+      visible={visible}
+      onClose={onClose}
+      title={currentTrack?.title || "—"}
+      subtitle={formatArtistDisplay(currentTrack?.artist)}
+      leading={
+        <AuraArtwork
+          source={resolveArtwork(currentTrack, 'card')}
+          entityName={currentTrack?.title}
+          entityType="song"
+          style={st.menuArt}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+        />
+      }
+    >
+      <View style={{ flexDirection: "row", gap: 10 }}>
+        <PressScale
+          wrapperStyle={{ flex: 1 }}
+          style={[st.menuPill, isShuffle && { backgroundColor: "rgba(255,255,255,0.2)" }]}
+          haptic={Haptics.ImpactFeedbackStyle.Light}
+          onPress={toggleShuffle}
+          accessibilityRole="switch"
+          accessibilityLabel="Shuffle"
+          accessibilityState={{ checked: isShuffle }}
+        >
+          <Ionicons name="shuffle" size={20} color={isShuffle ? palette.primary : "#FFF"} />
+          <Text style={[st.menuPillText, isShuffle && { color: palette.primary }]}>Shuffle</Text>
+        </PressScale>
+        <PressScale
+          wrapperStyle={{ flex: 1 }}
+          style={[st.menuPill, repeatMode !== "off" && { backgroundColor: "rgba(255,255,255,0.2)" }]}
+          haptic={Haptics.ImpactFeedbackStyle.Light}
+          onPress={toggleRepeat}
+          accessibilityRole="button"
+          accessibilityLabel={repeatLabel}
+        >
+          <Ionicons name={repeatMode === "off" ? "repeat-outline" : "repeat"} size={20} color={repeatMode !== "off" ? palette.primary : "#FFF"} />
+          <Text style={[st.menuPillText, repeatMode !== "off" && { color: palette.primary }]}>{repeatLabel}</Text>
+        </PressScale>
+      </View>
+      <SheetGroup>
+        <SheetAction icon="add-circle-outline" label="Add to Playlist" onPress={() => { onClose(); onAddToPlaylist(); }} />
+        <SheetAction
+          icon={sleepActive ? "moon" : "moon-outline"}
+          color={sleepActive ? palette.primary : undefined}
+          label="Sleep Timer"
+          detail={sleepActive ? (sleepMode === "end_of_track" ? "End of track" : formatSleepTimerRemaining(sleepRemaining)) : undefined}
+          onPress={() => { onClose(); onOpenSleepTimer?.(); }}
+        />
+      </SheetGroup>
+      {(hasAlbum || !!artistName) && (
+        <SheetGroup>
           {hasAlbum && (
-            <TouchableOpacity 
-              style={st.menuItem} 
-              onPress={() => { 
-                onClose(); 
+            <SheetAction
+              icon="disc-outline"
+              label="View Album"
+              onPress={() => {
+                onClose();
                 const targetAlbum = currentTrack?.albumId || rawAlbum;
-                if (targetAlbum) {
-                  openAlbum(router, targetAlbum); 
-                }
+                if (targetAlbum) openAlbum(router, targetAlbum);
               }}
-            >
-              <Ionicons name="disc-outline" size={22} color="#FFF" />
-              <Text style={st.menuItemText}>View Album</Text>
-            </TouchableOpacity>
+            />
           )}
-          {Boolean(currentTrack?.artist || currentTrack?.artistName || currentTrack?.author) && (
-            <TouchableOpacity 
-              style={st.menuItem} 
-              onPress={() => { 
-                onClose(); 
-                const artistName = currentTrack?.artist || currentTrack?.artistName || currentTrack?.author || "";
-                const artistId = currentTrack?.artistId;
-                if (artistId) {
-                  openArtist(router, artistId);
-                } else if (artistName) {
-                  openArtistByName(router, artistName);
-                }
+          {!!artistName && (
+            <SheetAction
+              icon="person-outline"
+              label="View Artist"
+              onPress={() => {
+                onClose();
+                if (currentTrack?.artistId) openArtist(router, currentTrack.artistId);
+                else openArtistByName(router, artistName);
               }}
-            >
-              <Ionicons name="person-outline" size={22} color="#FFF" />
-              <Text style={st.menuItemText}>View Artist</Text>
-            </TouchableOpacity>
+            />
           )}
-          <TouchableOpacity style={[st.menuItem, { borderBottomWidth: 0, marginTop: 12, borderTopWidth: 0.5, borderTopColor: "rgba(255,255,255,0.08)" }]} onPress={onClose}>
-            <Ionicons name="close-circle-outline" size={22} color="#FF3B30" />
-            <Text style={[st.menuItemText, { color: "#FF3B30", fontWeight: "700" }]}>Cancel</Text>
-          </TouchableOpacity>
-        </View>
-      </Animated.View>
-    </Animated.View>
-  );
-});
-
-const DevicePickerSurface = memo(({ visible, onClose, accentColor }: any) => {
-  const insets = useSafeAreaInsets();
-  const deviceAnim = useSharedValue(SH);
-  useEffect(() => { deviceAnim.value = withSpring(visible ? 0 : SH, { damping: 22, stiffness: 220 }); }, [visible]);
-  const deviceStyle = useAnimatedStyle(() => ({ transform: [{ translateY: deviceAnim.value }] }));
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: withTiming(visible ? 1 : 0, { duration: 200 }) }));
-  return (
-    <Animated.View style={[StyleSheet.absoluteFill, { zIndex: 1000 }]} pointerEvents={visible ? "auto" : "none"}>
-      <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]}><TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose}>{Platform.OS === 'ios' && <BlurView intensity={20} tint="dark" style={StyleSheet.absoluteFill} />}<View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(0,0,0,0.5)" }]} /></TouchableOpacity></Animated.View>
-      <Animated.View style={[st.menuSheet, deviceStyle, { paddingBottom: insets.bottom + 16 }]}>
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">{Platform.OS === 'ios' && <BlurView intensity={60} tint="dark" style={StyleSheet.absoluteFill} />}<View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(20, 20, 28, 0.85)" }]} /></View>
-        <View style={st.menuHeader}><Ionicons name="hardware-chip-outline" size={24} color={accentColor} style={{ marginRight: 12 }} /><View style={{ flex: 1 }}><Text style={st.menuTitle}>Audio Routing</Text><Text style={st.menuArtist}>Select playback destination</Text></View></View>
-        <View style={st.menuOptions}><TouchableOpacity style={[st.menuItem, { backgroundColor: h2r(accentColor, 0.1), borderColor: accentColor }]} onPress={onClose}><Ionicons name="phone-portrait-outline" size={22} color={accentColor} /><Text style={[st.menuItemText, { color: accentColor, fontWeight: '700' }]}>This Device (Speaker)</Text><Ionicons name="checkmark-circle" size={18} color={accentColor} /></TouchableOpacity><TouchableOpacity style={st.menuItem} onPress={onClose}><Ionicons name="headset-outline" size={22} color="#FFF" /><Text style={st.menuItemText}>Bluetooth Headphones / Speakers</Text></TouchableOpacity><TouchableOpacity style={st.menuItem} onPress={onClose}><Ionicons name="wifi-outline" size={22} color="#FFF" /><Text style={st.menuItemText}>AirPlay & Cast Devices</Text></TouchableOpacity><TouchableOpacity style={[st.menuItem, { borderBottomWidth: 0, marginTop: 12, borderTopWidth: 0.5, borderTopColor: "rgba(255,255,255,0.08)" }]} onPress={onClose}><Ionicons name="close-circle-outline" size={22} color="#FF3B30" /><Text style={[st.menuItemText, { color: "#FF3B30", fontWeight: "700" }]}>Close</Text></TouchableOpacity></View>
-      </Animated.View>
-    </Animated.View>
+        </SheetGroup>
+      )}
+    </LiquidSheet>
   );
 });
 
@@ -877,15 +519,33 @@ interface PlayerOverlayProps {
   expandProgress: SharedValue<number>;
 }
 
+const MINI_ART = 48;
+const BOTTOM_BUTTON = 48;
+
+const mix = (from: number, to: number, t: number) => {
+  "worklet";
+  return from + (to - from) * t;
+};
+
+const SwipeCover = ({ track }: { track: any }) => (
+  <AuraArtwork
+    source={resolveArtwork(track, 'player')}
+    placeholderUri={resolveArtwork(track, 'card')}
+    entityName={track.title}
+    entityType="song"
+    borderRadius={0}
+    style={StyleSheet.absoluteFill}
+    transition={0}
+  />
+);
+
 function PlayerOverlay({ expandProgress }: PlayerOverlayProps) {
-  const playerOverlayRenderCount = useRef(0);
-  playerOverlayRenderCount.current += 1;
-  if (typeof __DEV__ !== "undefined" && __DEV__) {
-    console.info(`[PlayerOverlay] Rendered: count = ${playerOverlayRenderCount.current}`);
-  }
   const router = useRouter();
   const segments = useSegments();
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const layout = useMemo(() => playerLayout(width, height, insets.top), [height, insets.top, width]);
+  const { SW, SH, ART_BOX, ART_LEFT, ART_TOP, NAV_WIDTH, SWIPE_STRIDE, GESTURE_ZONE } = layout;
   const reduceMotion = useReducedMotionPreference();
   const reduceMotionShared = useSharedValue(false);
 
@@ -897,1015 +557,565 @@ function PlayerOverlay({ expandProgress }: PlayerOverlayProps) {
   const expand = usePlayerUIStore(s => s.expand);
   const collapse = usePlayerUIStore(s => s.collapse);
   const activeSurface = usePlayerUIStore(s => s.activeSurface);
-  
+
   const currentTrack = usePlayerStore(s => s.currentTrack);
   const confirmedTrack = usePlayerStore(s => s.confirmedTrack);
-  const confirmedTransitionSeq = usePlayerStore(s => s.confirmedTransitionSeq);
   const playbackError = usePlayerStore(s => s.error);
-  const displayTrack = confirmedTrack ?? currentTrack;
-
-  const queue = usePlayerStore(s => s.queue);
-  const currentIndex = usePlayerStore(s => s.currentIndex);
   const isPlaying = usePlayerStore(s => s.isPlaying);
-  const isTransitioning = usePlayerStore(s => s.isTransitioning);
-  const isPreloading = usePlayerStore(s => s.isPreloading);
-  const isBuffering = usePlayerStore(s => s.isBuffering);
-  const isShuffle = usePlayerStore(s => s.isShuffle);
-  const repeatMode = usePlayerStore(s => s.repeatMode);
+  const isPaused = usePlayerStore(s => !s.isPlaying && !s.isBuffering && s.status === 'paused');
+
+  const swipe = useTrackSwipe(confirmedTrack ?? currentTrack);
+  const { x: swipeX, committed: swipeCommitted, shown: displayTrack, previous: prevTrack, next: nextTrack } = swipe;
 
   const sleepActive = useSleepTimerStore(s => s.active);
   const sleepMode = useSleepTimerStore(s => s.mode);
   const sleepRemaining = useSleepTimerStore(s => s.remainingMs);
 
-  const prevTrack = currentIndex > 0
-    ? queue[currentIndex - 1]
-    : (repeatMode === 'queue' && queue.length > 1 ? queue[queue.length - 1] : null);
-  const nextTrack = currentIndex < queue.length - 1
-    ? queue[currentIndex + 1]
-    : (repeatMode === 'queue' && queue.length > 1 ? queue[0] : null);
-
-  const isTransitionLoading = isTransitioning || isPreloading || isBuffering;
-  const [transitionDirection, setTransitionDirection] = useState<-1 | 0 | 1>(0);
-  const [swipeDirState, setSwipeDirState] = useState<-1 | 0 | 1>(0);
-  const [committedSwipeTarget, setCommittedSwipeTarget] = useState<any>(null);
-  const [skipStageAnim, setSkipStageAnim] = useState(false);
-  const swipePendingResetRef = useRef(false);
-  const swipeResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const metaFadeProgress = useSharedValue(1);
-  const metaSlideDirShared = useSharedValue<number>(0);
-
+  // Have both neighbours' artwork ready before a swipe starts
   useEffect(() => {
-    metaSlideDirShared.value = transitionDirection;
-    const fromCompletedSwipe = swipePendingResetRef.current;
-
-    if (fromCompletedSwipe) {
-      swipePendingResetRef.current = false;
-      if (swipeResetTimerRef.current) {
-        clearTimeout(swipeResetTimerRef.current);
-        swipeResetTimerRef.current = null;
-      }
-      cancelAnimation(metaFadeProgress);
-      metaFadeProgress.value = 1;
-      artSwipeX.value = 0;
-      artScale.value = 1;
-      swipeDirectionShared.value = 0;
-      hasSwipeCommitShared.value = false;
-      setSwipeDirState(0);
-      setCommittedSwipeTarget(null);
-      return;
+    const urls = new Set<string>();
+    for (const track of [prevTrack, nextTrack]) {
+      if (!track) continue;
+      urls.add(resolveArtwork(track, 'card'));
+      urls.add(resolveArtwork(track, 'player'));
     }
+    const remote = [...urls].filter(url => url && !isGeneratedArtwork(url));
+    if (remote.length > 0) Image.prefetch(remote, 'memory-disk').catch(() => {});
+  }, [prevTrack, nextTrack]);
 
-    setSkipStageAnim(false);
-    hasSwipeCommitShared.value = false;
-    setCommittedSwipeTarget(null);
-    cancelAnimation(metaFadeProgress);
-    metaFadeProgress.value = 0;
-    metaFadeProgress.value = withTiming(1, {
-      duration: reduceMotion ? MotionTiming.REDUCED : MotionTiming.STANDARD,
-      easing: REasing.out(REasing.quad),
-    });
-  }, [displayTrack?.id, confirmedTransitionSeq, reduceMotion]);
-
-  const effectivePrevTrack = committedSwipeTarget && swipeDirState === -1 ? committedSwipeTarget : prevTrack;
-  const effectiveNextTrack = committedSwipeTarget && swipeDirState === 1 ? committedSwipeTarget : nextTrack;
-  const swipePreviewTrack = committedSwipeTarget || (swipeDirState === 1 ? nextTrack : swipeDirState === -1 ? prevTrack : null);
-  const swipePreviewBgArt = swipePreviewTrack ? resolveArtwork(swipePreviewTrack, 'card') : null;
-
-  // Eagerly prefetch adjacent track artworks at both card & player resolutions for 0ms swipe transitions
+  const hasPrev = useSharedValue(false);
+  const hasNext = useSharedValue(false);
   useEffect(() => {
-    const urlsToPrefetch: string[] = [];
-    for (const candidate of [prevTrack, nextTrack]) {
-      if (!candidate) continue;
-      const cardUrl = resolveArtwork(candidate, 'card');
-      const playerUrl = resolveArtwork(candidate, 'player');
-      if (cardUrl && !isGeneratedArtwork(cardUrl)) urlsToPrefetch.push(cardUrl);
-      if (playerUrl && !isGeneratedArtwork(playerUrl) && playerUrl !== cardUrl) urlsToPrefetch.push(playerUrl);
-    }
-    if (urlsToPrefetch.length > 0) {
-      Image.prefetch(urlsToPrefetch, 'memory-disk').catch(() => {});
-    }
-  }, [prevTrack?.id, prevTrack?.art, nextTrack?.id, nextTrack?.art]);
+    hasPrev.value = Boolean(prevTrack);
+    hasNext.value = Boolean(nextTrack);
+  }, [hasNext, hasPrev, nextTrack, prevTrack]);
 
-  const prevTrackArtShared = useSharedValue<string | null>(null);
-  const nextTrackArtShared = useSharedValue<string | null>(null);
-  const hasPrevTrackShared = useSharedValue<boolean>(false);
-  const hasNextTrackShared = useSharedValue<boolean>(false);
-  const swipeDirectionShared = useSharedValue<-1 | 0 | 1>(0);
-  const hasSwipeCommitShared = useSharedValue<boolean>(false);
-
-  useEffect(() => {
-    prevTrackArtShared.value = prevTrack?.art || null;
-    nextTrackArtShared.value = nextTrack?.art || null;
-    hasPrevTrackShared.value = Boolean(prevTrack);
-    hasNextTrackShared.value = Boolean(nextTrack);
-  }, [prevTrack?.id, prevTrack?.art, nextTrack?.id, nextTrack?.art]);
-
-  
-
-  const { toggleRepeat, toggleShuffle, play, pause, prev, next } = useMusicActions();
   const isLiked = useLikesStore(s => !!(displayTrack?.id && s.likedTrackIds[displayTrack.id]));
   const toggleLike = useLikesStore(s => s.toggleLike);
 
   const openLyrics = usePlayerUIStore(s => s.openLyrics);
-  const closeLyrics = usePlayerUIStore(s => s.closeLyrics);
   const openQueue = usePlayerUIStore(s => s.openQueue);
-  const closeQueue = usePlayerUIStore(s => s.closeQueue);
-  const openDevices = usePlayerUIStore(s => s.openDevices);
-  const closeDevices = usePlayerUIStore(s => s.closeDevices);
   const openMenu = usePlayerUIStore(s => s.openMenu);
-  const closeMenu = usePlayerUIStore(s => s.closeMenu);
   const openSleepTimer = usePlayerUIStore(s => s.openSleepTimer);
-  const closeSleepTimer = usePlayerUIStore(s => s.closeSleepTimer);
+  const closeSurface = usePlayerUIStore(s => s.closeSubSurface);
 
   const [showPlaylist, setShowPlaylist] = useState(false);
-  const [showInsight, setShowInsight] = useState(false);
-  const [isLocked, setIsLocked] = useState(true);
 
   const handlePlayPause = useCallback(() => {
     if (isPlaying) PlaybackService.pause();
     else PlaybackService.play();
-  }, [isPlaying, play, pause]);
+  }, [isPlaying]);
+
+  const skip = useCallback((direction: -1 | 1) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const player = usePlayerStore.getState();
+    void (direction === 1 ? player.next() : player.previous(true));
+  }, []);
 
   const handleRetryTrack = useCallback(() => {
     const target = currentTrack || displayTrack;
     if (!target) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const { queue, currentIndex } = usePlayerStore.getState();
     void PlaybackService.loadTrack(target, queue, Math.max(0, currentIndex));
-  }, [currentTrack, displayTrack, queue, currentIndex]);
+  }, [currentTrack, displayTrack]);
 
-  const handleSingleArtistPress = useCallback((artistName: string) => {
-    if (artistName) {
-      collapse();
-      const trimmed = artistName.trim();
-      if (displayTrack?.artistId) {
-        openArtist(router, displayTrack.artistId);
-      } else {
-        openArtistByName(router, trimmed);
-      }
-    }
-  }, [router, collapse, displayTrack]);
-
-  const renderFormattedArtists = useCallback(() => {
-    const rawArtist = displayTrack?.artist || (displayTrack as any)?.artistName || (displayTrack as any)?.author;
-    if (!rawArtist || typeof rawArtist !== 'string' || rawArtist.trim() === '') {
-      return <Text style={st.artistName}>—</Text>;
-    }
-
-    const artistStr = rawArtist.trim();
-    return (
-      <Text style={st.artistName} numberOfLines={1}>
-        <Text onPress={() => handleSingleArtistPress(artistStr)}>
-          {artistStr}
-        </Text>
-      </Text>
-    );
-  }, [displayTrack?.artist, (displayTrack as any)?.artistName, (displayTrack as any)?.author, handleSingleArtistPress]);
+  const artistText = formatArtistDisplay(displayTrack?.artist || (displayTrack as any)?.artistName || (displayTrack as any)?.author);
+  const handleArtistPress = useCallback(() => {
+    if (artistText === "—") return;
+    collapse();
+    if (displayTrack?.artistId) openArtist(router, displayTrack.artistId);
+    else openArtistByName(router, artistText);
+  }, [artistText, collapse, displayTrack, router]);
 
   const handleLikePress = useCallback(() => {
     if (displayTrack) toggleLike(displayTrack);
   }, [displayTrack, toggleLike]);
 
-  const handleLyricsPress = useCallback(() => { 
-    activeSurface === 'lyrics' ? closeLyrics() : openLyrics(); 
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); 
-  }, [activeSurface, openLyrics, closeLyrics]);
+  const toggleSurface = (surface: 'lyrics' | 'queue' | 'menu', open: () => void) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (activeSurface === surface) closeSurface();
+    else open();
+  };
 
-  const handleQueuePress = useCallback(() => { 
-    activeSurface === 'queue' ? closeQueue() : openQueue(); 
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); 
-  }, [activeSurface, openQueue, closeQueue]);
+  // ── Lyrics ────────────────────────────────────────────────────────────────
+  const lyricsOpen = activeSurface === 'lyrics' && isExpanded;
+  const lyrics = useSharedValue(0);
+  const [lyricsMounted, setLyricsMounted] = useState(false);
+  if (lyricsOpen && !lyricsMounted) setLyricsMounted(true);
 
-  const handleMenuPress = useCallback(() => { 
-    activeSurface === 'menu' ? closeMenu() : openMenu(); 
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); 
-  }, [activeSurface, openMenu, closeMenu]);
-
-  const startProgress = useSharedValue(0);
-  const surfaceOpenProgress = useSharedValue(0);
-
-  const uiPhase = useSharedValue<number>(0);
-  const controlsOpacity = useSharedValue(0);
-
-  const [lastSurface, setLastSurface] = useState<any>('controls');
   useEffect(() => {
-    setIsLocked(true);
-    surfaceOpenProgress.value = withTiming(activeSurface !== 'controls' ? 1 : 0, { duration: 220 }, (finished) => {
-      'worklet';
-      if (finished) {
-        runOnJS(setIsLocked)(false);
-        runOnJS(setLastSurface)(activeSurface);
-      }
-    });
-  }, [activeSurface]);
+    lyrics.value = reduceMotion
+      ? withTiming(lyricsOpen ? 1 : 0, { duration: MotionTiming.REDUCED })
+      : withSpring(lyricsOpen ? 1 : 0, SPR_LYRICS);
+    if (lyricsOpen) return;
+    const timer = setTimeout(() => setLyricsMounted(false), 600);
+    return () => clearTimeout(timer);
+  }, [lyrics, lyricsOpen, reduceMotion]);
 
-  const artworkUri = currentTrack?.art;
+  // Sheets stay mounted while they slide away
+  const [sheetsSeen, setSheetsSeen] = useState({ queue: false, menu: false, sleep: false });
+  if ((activeSurface === 'queue' || activeSurface === 'menu' || activeSurface === 'sleep') && !sheetsSeen[activeSurface]) {
+    setSheetsSeen({ ...sheetsSeen, [activeSurface]: true });
+  }
 
+  // ── Expanding and collapsing ──────────────────────────────────────────────
   const isTabScreen = segments[0] === '(tabs)';
   const bottomOffset = getBottomOffset(isTabScreen, insets);
-  const MINI_HEIGHT = 68;
-  const COLLAPSED_Y = SH - (MINI_HEIGHT + bottomOffset);
 
-  const triggerHaptic = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  };
-
-  const triggerSwipeResetFallback = () => {
-    if (swipeResetTimerRef.current) clearTimeout(swipeResetTimerRef.current);
-    swipeResetTimerRef.current = setTimeout(() => {
-      if (swipePendingResetRef.current) {
-        swipePendingResetRef.current = false;
-        setSkipStageAnim(false);
-        setCommittedSwipeTarget(null);
-        swipeDirectionShared.value = 0;
-        hasSwipeCommitShared.value = false;
-        setSwipeDirState(0);
-        artSwipeX.value = withSpring(0, SPR_REBOUND);
-        artScale.value = withSpring(1, SPR_REBOUND);
-      }
-    }, 2800);
-  };
-
-  const nextTrackJS = (fromSwipe: boolean = false) => {
-    setTransitionDirection(1);
-    setSkipStageAnim(fromSwipe);
-    if (fromSwipe) {
-      if (nextTrack) setCommittedSwipeTarget(nextTrack);
-      swipePendingResetRef.current = true;
-      triggerSwipeResetFallback();
-    }
-    void usePlayerStore.getState().next();
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-  };
-
-  const prevTrackJS = (fromSwipe: boolean = false) => {
-    setTransitionDirection(-1);
-    setSkipStageAnim(fromSwipe);
-    if (fromSwipe) {
-      if (prevTrack) setCommittedSwipeTarget(prevTrack);
-      swipePendingResetRef.current = true;
-      triggerSwipeResetFallback();
-    }
-    prev(true);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-  };
-
-  const isGestureEnabledShared = useSharedValue(true);
+  const startProgress = useSharedValue(0);
+  const dismissY = useSharedValue(0);
+  const canDrag = useSharedValue(true);
   useEffect(() => {
-    isGestureEnabledShared.value = activeSurface === 'controls';
-  }, [activeSurface]);
+    canDrag.value = activeSurface === 'controls';
+  }, [activeSurface, canDrag]);
 
-  const expandRef = useRef(expand);
-  const collapseRef = useRef(collapse);
-  const triggerHapticRef = useRef(triggerHaptic);
-  const nextTrackJSRef = useRef(nextTrackJS);
-  const prevTrackJSRef = useRef(prevTrackJS);
-  const setSwipeDirStateRef = useRef(setSwipeDirState);
+  useEffect(() => {
+    if (!isExpanded) dismissY.value = withTiming(0, { duration: MotionTiming.STANDARD });
+    expandProgress.value = reduceMotion
+      ? withTiming(isExpanded ? 1 : 0, { duration: MotionTiming.REDUCED })
+      : withSpring(isExpanded ? 1 : 0, SPR_MAIN);
+  }, [dismissY, expandProgress, isExpanded, reduceMotion]);
 
-  expandRef.current = expand;
-  collapseRef.current = collapse;
-  triggerHapticRef.current = triggerHaptic;
-  nextTrackJSRef.current = nextTrackJS;
-  prevTrackJSRef.current = prevTrackJS;
-  setSwipeDirStateRef.current = setSwipeDirState;
+  /** Settles at once, then lets the store catch up, so nothing waits for the animation */
+  const settle = useCallback((open: boolean) => {
+    if (open) expand();
+    else collapse();
+  }, [collapse, expand]);
+  const openFromTap = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    expand();
+  }, [expand]);
 
-  const runExpand = useCallback(() => expandRef.current(), []);
-  const runCollapse = useCallback(() => collapseRef.current(), []);
-  const runTriggerHaptic = useCallback(() => triggerHapticRef.current(), []);
-  const runNextTrack = useCallback((fromSwipe: boolean = false) => nextTrackJSRef.current(fromSwipe), []);
-  const runPrevTrack = useCallback((fromSwipe: boolean = false) => prevTrackJSRef.current(fromSwipe), []);
-  const runSetSwipeDir = useCallback((dir: -1 | 0 | 1) => setSwipeDirStateRef.current(dir), []);
+  const release = useCallback((open: boolean, velocity: number) => {
+    "worklet";
+    expandProgress.value = reduceMotionShared.value
+      ? withTiming(open ? 1 : 0, { duration: 150 })
+      : withSpring(open ? 1 : 0, { ...SPR_MAIN, velocity });
+    dismissY.value = reduceMotionShared.value ? withTiming(0, { duration: 150 }) : withSpring(0, SPR_REBOUND);
+    runOnJS(settle)(open);
+  }, [dismissY, expandProgress, reduceMotionShared, settle]);
 
-  const collapsedPan = useMemo(() => Gesture.Pan()
+  const miniGesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .onStart(() => {
+        startProgress.value = expandProgress.value;
+      })
+      .onUpdate((e) => {
+        expandProgress.value = Math.max(0, Math.min(1, startProgress.value - e.translationY / (SH * 0.65)));
+      })
+      .onEnd((e) => {
+        release(e.velocityY < -400 || (expandProgress.value > 0.45 && e.velocityY < 400), -e.velocityY / (SH * 0.65));
+      });
+    const tap = Gesture.Tap().onStart(() => {
+      runOnJS(openFromTap)();
+    });
+    return Gesture.Exclusive(pan, tap);
+  }, [SH, expandProgress, openFromTap, release, startProgress]);
+
+  const dragDown = useCallback((dy: number) => {
+    "worklet";
+    const y = Math.max(0, dy);
+    dismissY.value = y;
+    expandProgress.value = Math.max(0, Math.min(1, startProgress.value - y / (SH * 0.85)));
+  }, [SH, dismissY, expandProgress, startProgress]);
+  const releaseDown = useCallback((dy: number, velocity: number) => {
+    "worklet";
+    release(!(dy > SH * 0.2 || velocity > 450), -velocity / (SH * 0.85));
+  }, [SH, release]);
+
+  const pagePan = useMemo(() => Gesture.Pan()
+    .activeOffsetY([-10, 10])
     .onStart(() => {
-      "worklet";
       startProgress.value = expandProgress.value;
     })
     .onUpdate((e) => {
-      "worklet";
-      const delta = -e.translationY / (SH * 0.65);
-      expandProgress.value = Math.max(0, Math.min(1, startProgress.value + delta));
+      if (canDrag.value) dragDown(e.translationY);
     })
     .onEnd((e) => {
-      "worklet";
-      if (reduceMotionShared.value) {
-        if (e.translationY < -40 || expandProgress.value > 0.5) {
-          expandProgress.value = withTiming(1, { duration: 150 }, () => {
-            runOnJS(runExpand)();
-          });
-        } else {
-          expandProgress.value = withTiming(0, { duration: 150 }, () => {
-            runOnJS(runCollapse)();
-          });
-        }
-        return;
-      }
-      const relativeVelocity = -e.velocityY / (SH * 0.65);
-      if (e.velocityY < -400 || expandProgress.value > 0.45) {
-        expandProgress.value = withSpring(1, { ...SPR_MAIN, velocity: relativeVelocity }, () => {
-          runOnJS(runExpand)();
-        });
-      } else {
-        expandProgress.value = withSpring(0, { ...SPR_MAIN, velocity: relativeVelocity }, () => {
-          runOnJS(runCollapse)();
-        });
-      }
-    }), []);
+      if (canDrag.value) releaseDown(e.translationY, e.velocityY);
+    }), [canDrag, dragDown, expandProgress, releaseDown, startProgress]);
 
-  const collapsedTap = useMemo(() => Gesture.Tap()
+  // ── Swiping the artwork ───────────────────────────────────────────────────
+  const commitRef = useRef(swipe.commit);
+  useEffect(() => {
+    commitRef.current = swipe.commit;
+  }, [swipe.commit]);
+  const commitSwipe = useCallback((direction: -1 | 1, duration: number) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    commitRef.current(direction, duration);
+  }, []);
+
+  const dragAxis = useSharedValue<'none' | 'x' | 'y'>('none');
+  const dragFrom = useSharedValue(0);
+  const artworkPan = useMemo(() => Gesture.Pan()
     .onStart(() => {
-      "worklet";
-      runOnJS(runTriggerHaptic)();
-      runOnJS(runExpand)();
-    }), []);
-
-  const miniGesture = useMemo(() => Gesture.Exclusive(collapsedPan, collapsedTap), [collapsedPan, collapsedTap]);
-
-  const artSwipeX = useSharedValue(0);
-  const artScale = useSharedValue(1);
-  const artDismissY = useSharedValue(0);
-  const dragDirection = useSharedValue<'none' | 'horizontal' | 'vertical'>('none');
-
-  const expandedPan = useMemo(() => Gesture.Pan()
-    .onStart(() => {
-      "worklet";
-      if (!isGestureEnabledShared.value) return;
+      dragAxis.value = 'none';
       startProgress.value = expandProgress.value;
-      artDismissY.value = 0;
     })
     .onUpdate((e) => {
-      "worklet";
-      if (!isGestureEnabledShared.value) return;
-      const dy = e.translationY;
-      if (dy > 0) {
-        artDismissY.value = dy;
-        const delta = dy / (SH * 0.85);
-        expandProgress.value = Math.max(0, Math.min(1, startProgress.value - delta));
+      if (!canDrag.value) return;
+      const { translationX: dx, translationY: dy } = e;
+      if (dragAxis.value === 'none') {
+        // A slide that is still finishing goes first
+        if (swipeCommitted.value || (Math.abs(dx) < 8 && Math.abs(dy) < 8)) return;
+        if (Math.abs(dx) > Math.abs(dy)) {
+          dragAxis.value = 'x';
+          dragFrom.value = dx - swipeX.value;
+        } else if (dy > 0) {
+          dragAxis.value = 'y';
+        }
+      }
+      if (dragAxis.value === 'x') {
+        const pulled = dx - dragFrom.value;
+        const open = pulled < 0 ? hasNext.value : hasPrev.value;
+        swipeX.value = open ? pulled : Math.sign(pulled) * rubberBand(Math.abs(pulled), ART_BOX * 0.4);
+      } else if (dragAxis.value === 'y') {
+        dragDown(dy);
       }
     })
     .onEnd((e) => {
-      "worklet";
-      if (!isGestureEnabledShared.value) return;
-      if (reduceMotionShared.value) {
-        if (e.translationY > 60) {
-          expandProgress.value = withTiming(0, { duration: 150 }, () => {
-            runOnJS(runCollapse)();
-            artDismissY.value = 0;
-          });
+      if (dragAxis.value === 'x') {
+        const moved = swipeX.value;
+        const direction = moved < 0 ? 1 : -1;
+        // Speed in the direction of the swipe
+        const speed = -direction * e.velocityX;
+        const open = direction === 1 ? hasNext.value : hasPrev.value;
+        if (open && moved !== 0 && (speed > 380 || (Math.abs(moved) > SW * 0.22 && speed > -200))) {
+          const left = Math.max(0, SWIPE_STRIDE - Math.abs(moved));
+          const duration = Math.min(340, Math.max(180, (3 * left * 1000) / Math.max(1, speed)));
+          swipeCommitted.value = true;
+          swipeX.value = withTiming(-direction * SWIPE_STRIDE, { duration, easing: REasing.out(REasing.cubic) });
+          runOnJS(commitSwipe)(direction, duration);
         } else {
-          expandProgress.value = withTiming(1, { duration: 150 });
+          swipeX.value = withSpring(0, SPR_REBOUND);
         }
-        return;
+      } else if (dragAxis.value === 'y') {
+        releaseDown(e.translationY, e.velocityY);
       }
-      const threshold = SH * 0.20;
-      const relativeVelocity = e.velocityY / (SH * 0.85);
-      if (e.translationY > threshold || e.velocityY > 450) {
-        expandProgress.value = withSpring(0, { ...SPR_MAIN, velocity: relativeVelocity }, () => {
-          runOnJS(runCollapse)();
-          artDismissY.value = 0;
-        });
-      } else {
-        expandProgress.value = withSpring(1, { ...SPR_MAIN, velocity: -relativeVelocity });
-        artDismissY.value = withSpring(0, SPR_REBOUND);
-      }
-    }), []);
-
-  const artworkSwipe = useMemo(() => Gesture.Pan()
-    .onStart(() => {
-      "worklet";
-      if (!isGestureEnabledShared.value) return;
-      dragDirection.value = 'none';
-      startProgress.value = expandProgress.value;
-      artDismissY.value = 0;
-      artSwipeX.value = 0;
-    })
-    .onUpdate((e) => {
-      "worklet";
-      if (!isGestureEnabledShared.value) return;
-      const dx = e.translationX;
-      const dy = e.translationY;
-
-      if (dragDirection.value === 'none') {
-        const absX = Math.abs(dx);
-        const absY = Math.abs(dy);
-        if (absX > 10 || absY > 10) {
-          if (absX > absY) {
-            dragDirection.value = 'horizontal';
-          } else {
-            if (dy > 0) {
-              dragDirection.value = 'vertical';
-            }
-          }
-        }
-      }
-
-      if (dragDirection.value === 'horizontal') {
-        const allowSwipe = dx < 0 ? hasNextTrackShared.value : hasPrevTrackShared.value;
-        artSwipeX.value = allowSwipe ? dx : dx * 0.25;
-        artScale.value = interpolate(Math.abs(artSwipeX.value), [0, SWIPE_STRIDE * 0.85], [1, 0.90], Extrapolate.CLAMP);
-        artDismissY.value = 0;
-
-        const nextDir: -1 | 0 | 1 = allowSwipe ? (dx < -4 ? 1 : dx > 4 ? -1 : 0) : 0;
-        if (nextDir !== swipeDirectionShared.value) {
-          swipeDirectionShared.value = nextDir;
-          runOnJS(runSetSwipeDir)(nextDir);
-        }
-      } else if (dragDirection.value === 'vertical') {
-        artDismissY.value = Math.max(0, dy);
-        artSwipeX.value = 0;
-        const delta = Math.max(0, dy) / (SH * 0.85);
-        expandProgress.value = Math.max(0, Math.min(1, startProgress.value - delta));
-      }
-    })
-    .onEnd((e) => {
-      "worklet";
-      if (!isGestureEnabledShared.value) return;
-      if (dragDirection.value === 'horizontal') {
-        if ((e.translationX < -SW * 0.22 || e.velocityX < -380) && hasNextTrackShared.value) {
-          swipeDirectionShared.value = 1;
-          hasSwipeCommitShared.value = true;
-          runOnJS(runSetSwipeDir)(1);
-          runOnJS(runNextTrack)(true);
-          artSwipeX.value = withSpring(-SWIPE_STRIDE, SPR_SWIPE);
-        } else if ((e.translationX > SW * 0.22 || e.velocityX > 380) && hasPrevTrackShared.value) {
-          swipeDirectionShared.value = -1;
-          hasSwipeCommitShared.value = true;
-          runOnJS(runSetSwipeDir)(-1);
-          runOnJS(runPrevTrack)(true);
-          artSwipeX.value = withSpring(SWIPE_STRIDE, SPR_SWIPE);
-        } else {
-          swipeDirectionShared.value = 0;
-          hasSwipeCommitShared.value = false;
-          runOnJS(runSetSwipeDir)(0);
-          artSwipeX.value = withSpring(0, SPR_REBOUND);
-          artScale.value = withSpring(1, SPR_REBOUND);
-        }
-      } else if (dragDirection.value === 'vertical') {
-        if (reduceMotionShared.value) {
-          if (e.translationY > 60) {
-            expandProgress.value = withTiming(0, { duration: 150 }, () => {
-              runOnJS(runCollapse)();
-              artDismissY.value = 0;
-            });
-          } else {
-            expandProgress.value = withTiming(1, { duration: 150 });
-          }
-        } else {
-          const threshold = SH * 0.20;
-          const relativeVelocity = e.velocityY / (SH * 0.85);
-          if (e.translationY > threshold || e.velocityY > 450) {
-            expandProgress.value = withSpring(0, { ...SPR_MAIN, velocity: relativeVelocity }, () => {
-              runOnJS(runCollapse)();
-              artDismissY.value = 0;
-            });
-          } else {
-            expandProgress.value = withSpring(1, { ...SPR_MAIN, velocity: -relativeVelocity });
-            artDismissY.value = withSpring(0, SPR_REBOUND);
-          }
-        }
-      }
-      dragDirection.value = 'none';
-    }), []);
+      dragAxis.value = 'none';
+    }), [ART_BOX, SW, SWIPE_STRIDE, canDrag, commitSwipe, dragAxis, dragDown, dragFrom, expandProgress, hasNext, hasPrev, releaseDown, startProgress, swipeCommitted, swipeX]);
 
   useBackHandler({
     id: 'player-sub-surface',
     enabled: activeSurface !== 'controls' && isExpanded,
     priority: BackPriority.PLAYER_SUB_SURFACE,
     onBack: () => {
-      if (activeSurface === 'lyrics') closeLyrics();
-      else if (activeSurface === 'queue') closeQueue();
-      else if (activeSurface === 'sleep') closeSleepTimer();
-      else if (activeSurface === 'menu') closeMenu();
-      else closeDevices();
+      closeSurface();
       return true;
     },
   });
-
   useBackHandler({
     id: 'player-expanded',
     enabled: isExpanded && activeSurface === 'controls',
     priority: BackPriority.EXPANDED_PLAYER,
     onBack: () => {
-      if (reduceMotion) {
-        expandProgress.value = withTiming(0, { duration: 140 }, () => {
-          runOnJS(collapse)();
-        });
-        return true;
-      }
-      expandProgress.value = withSpring(0, SPR_MAIN, () => {
-        runOnJS(collapse)();
-      });
+      collapse();
       return true;
     },
   });
 
+  // ── Animated styles ───────────────────────────────────────────────────────
+  // Artwork draws in a little while paused. Changing songs also pauses for a
+  // moment, so wait before treating it as a real pause.
+  const breath = useSharedValue(1);
   useEffect(() => {
-    if (reduceMotion) {
-      uiPhase.value = isExpanded ? 2 : 0;
-      controlsOpacity.value = withTiming(isExpanded ? 1 : 0, { duration: 140 });
-      expandProgress.value = withTiming(isExpanded ? 1 : 0, { duration: 140 }, () => {
-        uiPhase.value = 2;
-        runOnJS(setIsLocked)(false);
-      });
+    if (!isPaused) {
+      breath.value = withSpring(1, SPR_BREATH);
       return;
     }
+    const timer = setTimeout(() => { breath.value = withSpring(0.84, SPR_BREATH); }, 350);
+    return () => clearTimeout(timer);
+  }, [breath, isPaused]);
 
-    if (isExpanded) {
-      uiPhase.value = 0;
-      runOnJS(setIsLocked)(true);
-      controlsOpacity.value = 0;
-      controlsOpacity.value = withTiming(1, { duration: 320, easing: REasing.out(REasing.quad) });
-      expandProgress.value = withSpring(1, SPR_MAIN, () => {
-        uiPhase.value = 2;
-        runOnJS(setIsLocked)(false);
-      });
-    } else {
-      uiPhase.value = 0;
-      runOnJS(setIsLocked)(true);
-      controlsOpacity.value = withTiming(0, { duration: 180 });
-      expandProgress.value = withSpring(0, SPR_MAIN, () => {
-        uiPhase.value = 2;
-        runOnJS(setIsLocked)(false);
-      });
-    }
-  }, [isExpanded, reduceMotion]);
-
-  const atmosphereStyle = useAnimatedStyle(() => ({ 
-    opacity: 0.4 * surfaceOpenProgress.value
-  }));
-
-  const currentBgStyle = useAnimatedStyle(() => {
+  /** The artwork's place on its way between mini player, player and lyrics header */
+  const artFrame = useDerivedValue(() => {
     const p = expandProgress.value;
-    const expansionBgFade = interpolate(p, [0, 0.38], [0, 1], Extrapolate.CLAMP);
+    const l = lyrics.value;
+    const homeX = ART_LEFT + ART_BOX / 2;
+    const homeY = insets.top + ART_TOP + ART_BOX / 2;
+    const half = LYRICS_ART.size / 2;
+    const size = mix(breath.value, LYRICS_ART.size / ART_BOX, l);
+    const pageX = mix(homeX, LYRICS_ART.left + half, l);
+    const pageY = mix(homeY, insets.top + LYRICS_ART.top + half, l);
+    const miniX = (SW - NAV_WIDTH) / 2 + 12 + MINI_ART / 2;
+    const miniY = SH - bottomOffset - 10 - MINI_ART / 2;
     return {
-      opacity: expansionBgFade,
+      x: mix(miniX, pageX, p) - homeX,
+      y: mix(miniY, pageY, p) - homeY - (reduceMotionShared.value ? 0 : SH * 0.8 * (1 - p)) + dismissY.value * 0.3,
+      scale: mix(MINI_ART / ART_BOX, size, p) * interpolate(dismissY.value, [0, SH * 0.4], [1, 0.92], Extrapolate.CLAMP),
+      radius: mix(13 * (ART_BOX / MINI_ART), mix(14, 8 * (ART_BOX / LYRICS_ART.size), l), p),
+      side: 1 - l,
+    };
+  }, [insets.top, bottomOffset, layout]);
+
+  const artStyle = useAnimatedStyle(() => {
+    const { x, y, scale, radius } = artFrame.value;
+    const moved = Math.abs(swipeX.value);
+    return {
+      opacity: interpolate(moved, [0, SWIPE_STRIDE * 0.9], [1, 0.2], Extrapolate.CLAMP),
+      borderRadius: radius,
+      transform: [
+        { translateX: x + swipeX.value },
+        { translateY: y },
+        { scale: scale * interpolate(moved, [0, SWIPE_STRIDE * 0.85], [1, 0.9], Extrapolate.CLAMP) },
+      ],
+    };
+  });
+  const nextArtStyle = useAnimatedStyle(() => {
+    const { x, y, scale, radius, side } = artFrame.value;
+    const moved = Math.max(0, -swipeX.value);
+    return {
+      opacity: side * interpolate(moved, [0, SWIPE_STRIDE * 0.42], [0, 1], Extrapolate.CLAMP),
+      borderRadius: radius,
+      transform: [
+        { translateX: x + swipeX.value + SWIPE_STRIDE },
+        { translateY: y },
+        { scale: scale * interpolate(moved, [0, SWIPE_STRIDE * 0.85], [0.9, 1], Extrapolate.CLAMP) },
+      ],
+    };
+  });
+  const prevArtStyle = useAnimatedStyle(() => {
+    const { x, y, scale, radius, side } = artFrame.value;
+    const moved = Math.max(0, swipeX.value);
+    return {
+      opacity: side * interpolate(moved, [0, SWIPE_STRIDE * 0.42], [0, 1], Extrapolate.CLAMP),
+      borderRadius: radius,
+      transform: [
+        { translateX: x + swipeX.value - SWIPE_STRIDE },
+        { translateY: y },
+        { scale: scale * interpolate(moved, [0, SWIPE_STRIDE * 0.85], [0.9, 1], Extrapolate.CLAMP) },
+      ],
+    };
+  });
+
+  const metaStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(Math.abs(swipeX.value), [0, SWIPE_STRIDE * 0.48], [1, 0], Extrapolate.CLAMP),
+    transform: [{ translateX: swipeX.value * 0.16 }],
+  }));
+  const nextMetaStyle = useAnimatedStyle(() => {
+    const moved = Math.max(0, -swipeX.value);
+    return {
+      opacity: interpolate(moved, [SWIPE_STRIDE * 0.3, SWIPE_STRIDE * 0.9], [0, 1], Extrapolate.CLAMP),
+      transform: [{ translateX: interpolate(moved, [0, SWIPE_STRIDE], [44, 0], Extrapolate.CLAMP) }],
+    };
+  });
+  const prevMetaStyle = useAnimatedStyle(() => {
+    const moved = Math.max(0, swipeX.value);
+    return {
+      opacity: interpolate(moved, [SWIPE_STRIDE * 0.3, SWIPE_STRIDE * 0.9], [0, 1], Extrapolate.CLAMP),
+      transform: [{ translateX: interpolate(moved, [0, SWIPE_STRIDE], [-44, 0], Extrapolate.CLAMP) }],
     };
   });
 
   const overlayStyle = useAnimatedStyle(() => {
     const p = expandProgress.value;
-    if (reduceMotionShared.value) {
-      return {
-        opacity: p,
-        transform: [{ translateY: 0 }, { scale: 1 }],
-        display: p <= 0.01 ? 'none' : 'flex',
-      };
-    }
-    const translateY = interpolate(p, [0, 1], [SH * 0.8, 0], Extrapolate.CLAMP);
-    const scale = interpolate(p, [0, 1], [0.95, 1], Extrapolate.CLAMP);
-    const isHidden = p <= 0.01;
-    return {
-      transform: [
-        { translateY },
-        { scale },
-      ],
-      display: isHidden ? 'none' : 'flex',
-    };
+    const display = p <= 0.01 ? 'none' as const : 'flex' as const;
+    if (reduceMotionShared.value) return { opacity: p, transform: [{ translateY: 0 }], display };
+    return { opacity: 1, transform: [{ translateY: SH * 0.8 * (1 - p) }], display };
   });
-
+  const backdropStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(expandProgress.value, [0, 0.38], [0, 1], Extrapolate.CLAMP),
+  }));
+  const shadeStyle = useAnimatedStyle(() => ({ opacity: 1 - lyrics.value * 0.7 }));
+  const lyricsShadeStyle = useAnimatedStyle(() => ({ opacity: lyrics.value * 0.34 }));
   const controlsStyle = useAnimatedStyle(() => {
     const p = expandProgress.value;
-    const overlayContentOpacity = interpolate(p, [0.08, 0.35], [0, 1], Extrapolate.CLAMP);
-    const op = overlayContentOpacity * controlsOpacity.value * interpolate(surfaceOpenProgress.value, [0, 1], [1, 0]);
-    const expandY = interpolate(p, [0.35, 0.85], [24, 0], Extrapolate.CLAMP);
-    const ty = expandY + interpolate(surfaceOpenProgress.value, [0, 1], [0, 24]);
-
-    return { 
-      opacity: op, 
-      transform: [{ translateY: ty }], 
-      display: op <= 0.01 ? "none" : "flex" 
-    };
-  });
-
-  const expArtStyle = useAnimatedStyle(() => {
-    const isLyricsActive = activeSurface === 'lyrics' || lastSurface === 'lyrics';
-    const dim = isLyricsActive ? interpolate(surfaceOpenProgress.value, [0, 1], [1, 0]) : 1;
-    
-    const p = expandProgress.value;
-    const scaleFactor = 48 / ART_BOX;
-    const currentScale = interpolate(p, [0, 1], [scaleFactor, 1], Extrapolate.CLAMP);
-    
-    const miniArtCenterX = (SW - NAV_WIDTH) / 2 + 12 + 24;
-    const miniArtCenterY = SH - bottomOffset - 10 - 24;
-    const expandedArtCenterX = SW / 2;
-    const expandedArtCenterY = insets.top + 60 + ART_BOX / 2;
-
-    const targetTranslateX = miniArtCenterX - expandedArtCenterX;
-    const currentTranslateX = interpolate(p, [0, 1], [targetTranslateX, 0], Extrapolate.CLAMP);
-    
-    const parentTranslateY = interpolate(p, [0, 1], [SH * 0.8, 0], Extrapolate.CLAMP);
-    const desiredScreenY = interpolate(p, [0, 1], [miniArtCenterY, expandedArtCenterY], Extrapolate.CLAMP);
-    const currentTranslateY = desiredScreenY - parentTranslateY - expandedArtCenterY;
-    
-    const currentBorderRadius = interpolate(p, [0, 1], [13 * (ART_BOX / 48), 12], Extrapolate.CLAMP);
-
-    const verticalDragScale = artDismissY.value > 0
-      ? interpolate(artDismissY.value, [0, SH * 0.4], [0.98, 0.92], Extrapolate.CLAMP)
-      : 1.0;
-
-    const dragFade = artSwipeX.value !== 0
-      ? interpolate(Math.abs(artSwipeX.value), [0, SWIPE_STRIDE * 0.9], [1, 0.2], Extrapolate.CLAMP)
-      : 1.0;
-
-    return { 
-      opacity: dim * dragFade,
-      borderRadius: currentBorderRadius,
-      transform: [
-        { translateX: currentTranslateX + artSwipeX.value },
-        { translateY: currentTranslateY + artDismissY.value * 0.3 },
-        { scale: currentScale * artScale.value * verticalDragScale },
-      ], 
-      pointerEvents: dim <= 0.01 ? "none" : "auto"
-    };
-  });
-
-  const nextPreviewArtStyle = useAnimatedStyle(() => {
-    const isLyricsActive = activeSurface === 'lyrics' || lastSurface === 'lyrics';
-    const dim = isLyricsActive ? interpolate(surfaceOpenProgress.value, [0, 1], [1, 0]) : 1;
-
-    const p = expandProgress.value;
-    const scaleFactor = 48 / ART_BOX;
-    const currentScale = interpolate(p, [0, 1], [scaleFactor, 1], Extrapolate.CLAMP);
-
-    const miniArtCenterX = (SW - NAV_WIDTH) / 2 + 12 + 24;
-    const miniArtCenterY = SH - bottomOffset - 10 - 24;
-    const expandedArtCenterX = SW / 2;
-    const expandedArtCenterY = insets.top + 60 + ART_BOX / 2;
-
-    const targetTranslateX = miniArtCenterX - expandedArtCenterX;
-    const currentTranslateX = interpolate(p, [0, 1], [targetTranslateX, 0], Extrapolate.CLAMP);
-
-    const parentTranslateY = interpolate(p, [0, 1], [SH * 0.8, 0], Extrapolate.CLAMP);
-    const desiredScreenY = interpolate(p, [0, 1], [miniArtCenterY, expandedArtCenterY], Extrapolate.CLAMP);
-    const currentTranslateY = desiredScreenY - parentTranslateY - expandedArtCenterY;
-    const currentBorderRadius = interpolate(p, [0, 1], [13 * (ART_BOX / 48), 12], Extrapolate.CLAMP);
-
-    const active = artSwipeX.value < -1 && (hasNextTrackShared.value || (hasSwipeCommitShared.value && swipeDirectionShared.value === 1));
-    const absSwipe = active ? Math.abs(artSwipeX.value) : 0;
-    const targetScale = interpolate(absSwipe, [0, SWIPE_STRIDE * 0.85], [0.92, 1.0], Extrapolate.CLAMP);
-    const opacity = active
-      ? interpolate(absSwipe, [0, SWIPE_STRIDE * 0.42], [0, 1], Extrapolate.CLAMP)
-      : 0;
-
     return {
-      opacity: dim * opacity * (1 - surfaceOpenProgress.value),
-      borderRadius: currentBorderRadius,
-      transform: [
-        { translateX: currentTranslateX + artSwipeX.value + SWIPE_STRIDE },
-        { translateY: currentTranslateY + artDismissY.value * 0.3 },
-        { scale: currentScale * targetScale },
-      ],
-      pointerEvents: "none",
+      opacity: interpolate(p, [0.4, 0.85], [0, 1], Extrapolate.CLAMP) * interpolate(lyrics.value, [0, 0.5], [1, 0], Extrapolate.CLAMP),
+      transform: [{ translateY: interpolate(p, [0.35, 1], [24, 0], Extrapolate.CLAMP) + lyrics.value * 36 }],
     };
   });
-
-  const prevPreviewArtStyle = useAnimatedStyle(() => {
-    const isLyricsActive = activeSurface === 'lyrics' || lastSurface === 'lyrics';
-    const dim = isLyricsActive ? interpolate(surfaceOpenProgress.value, [0, 1], [1, 0]) : 1;
-
-    const p = expandProgress.value;
-    const scaleFactor = 48 / ART_BOX;
-    const currentScale = interpolate(p, [0, 1], [scaleFactor, 1], Extrapolate.CLAMP);
-
-    const miniArtCenterX = (SW - NAV_WIDTH) / 2 + 12 + 24;
-    const miniArtCenterY = SH - bottomOffset - 10 - 24;
-    const expandedArtCenterX = SW / 2;
-    const expandedArtCenterY = insets.top + 60 + ART_BOX / 2;
-
-    const targetTranslateX = miniArtCenterX - expandedArtCenterX;
-    const currentTranslateX = interpolate(p, [0, 1], [targetTranslateX, 0], Extrapolate.CLAMP);
-
-    const parentTranslateY = interpolate(p, [0, 1], [SH * 0.8, 0], Extrapolate.CLAMP);
-    const desiredScreenY = interpolate(p, [0, 1], [miniArtCenterY, expandedArtCenterY], Extrapolate.CLAMP);
-    const currentTranslateY = desiredScreenY - parentTranslateY - expandedArtCenterY;
-    const currentBorderRadius = interpolate(p, [0, 1], [13 * (ART_BOX / 48), 12], Extrapolate.CLAMP);
-
-    const active = artSwipeX.value > 1 && (hasPrevTrackShared.value || (hasSwipeCommitShared.value && swipeDirectionShared.value === -1));
-    const absSwipe = active ? Math.abs(artSwipeX.value) : 0;
-    const targetScale = interpolate(absSwipe, [0, SWIPE_STRIDE * 0.85], [0.92, 1.0], Extrapolate.CLAMP);
-    const opacity = active
-      ? interpolate(absSwipe, [0, SWIPE_STRIDE * 0.42], [0, 1], Extrapolate.CLAMP)
-      : 0;
-
-    return {
-      opacity: dim * opacity * (1 - surfaceOpenProgress.value),
-      borderRadius: currentBorderRadius,
-      transform: [
-        { translateX: currentTranslateX + artSwipeX.value - SWIPE_STRIDE },
-        { translateY: currentTranslateY + artDismissY.value * 0.3 },
-        { scale: currentScale * targetScale },
-      ],
-      pointerEvents: "none",
-    };
-  });
-
-  const swipePreviewBgStyle = useAnimatedStyle(() => {
-    const canShow = artSwipeX.value > 0 ? hasPrevTrackShared.value : hasNextTrackShared.value;
-    const op = canShow && !reduceMotionShared.value
-      ? interpolate(Math.abs(artSwipeX.value), [0, SWIPE_STRIDE * 0.72], [0, 1], Extrapolate.CLAMP)
-      : 0;
-    return { opacity: op };
-  });
-
-  const metaStyle = useAnimatedStyle(() => {
-    const absSwipe = Math.abs(artSwipeX.value);
-    const dragFade = absSwipe > 0
-      ? interpolate(absSwipe, [0, SWIPE_STRIDE * 0.48], [1, 0], Extrapolate.CLAMP)
-      : 1;
-    const dragShift = absSwipe > 0
-      ? interpolate(artSwipeX.value, [-SWIPE_STRIDE, 0, SWIPE_STRIDE], [-56, 0, 56], Extrapolate.CLAMP)
-      : 0;
-    const settleShift = reduceMotionShared.value
-      ? 0
-      : (1 - metaFadeProgress.value) * metaSlideDirShared.value * 18;
-    return {
-      opacity: metaFadeProgress.value * dragFade,
-      transform: [{ translateX: dragShift + settleShift }],
-    };
-  });
-
-  const swipePreviewMetaStyle = useAnimatedStyle(() => {
-    const absSwipe = Math.abs(artSwipeX.value);
-    const canShow = artSwipeX.value > 0 ? hasPrevTrackShared.value : hasNextTrackShared.value;
-    if (!canShow || absSwipe <= 4) {
-      return { opacity: 0, transform: [{ translateX: 0 }] };
-    }
-    const offsetDir = artSwipeX.value > 0 ? -1 : 1;
-    const op = interpolate(absSwipe, [SWIPE_STRIDE * 0.2, SWIPE_STRIDE * 0.85], [0, 1], Extrapolate.CLAMP);
-    const tx = interpolate(absSwipe, [0, SWIPE_STRIDE], [offsetDir * 44, 0], Extrapolate.CLAMP);
-    return {
-      opacity: op,
-      transform: [{ translateX: tx }],
-    };
-  });
-
-  const bottomBarOverlayStyle = useAnimatedStyle(() => {
-    const p = expandProgress.value;
-    const overlayContentOpacity = interpolate(p, [0.08, 0.35], [0, 1], Extrapolate.CLAMP);
-    const op = overlayContentOpacity * controlsOpacity.value;
-    return { 
-      opacity: op, 
-      transform: [{ translateY: interpolate(controlsOpacity.value, [0, 1], [12, 0]) }] 
-    };
-  });
-
-  const queueIconStyle = useAnimatedStyle(() => {
-    const isLyricsActive = activeSurface === 'lyrics' || lastSurface === 'lyrics';
-    const op = isLyricsActive ? interpolate(surfaceOpenProgress.value, [0, 0.4], [1, 0]) : 1;
-    return { opacity: op };
-  });
-
-  const menuIconStyle = useAnimatedStyle(() => {
-    const isLyricsActive = activeSurface === 'lyrics' || lastSurface === 'lyrics';
-    const op = isLyricsActive ? interpolate(surfaceOpenProgress.value, [0, 0.4], [1, 0]) : 1;
-    return { opacity: op };
-  });
-
-  const lyricsSurfaceStyle = useAnimatedStyle(() => ({ 
-    opacity: surfaceOpenProgress.value, 
-    transform: [{ translateY: interpolate(surfaceOpenProgress.value, [0, 1], [20, 0]) }] 
+  const bottomBarStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(expandProgress.value, [0.4, 0.85], [0, 1], Extrapolate.CLAMP),
   }));
+
+  const artBox = [st.artShadow, st.artBox, { top: insets.top + ART_TOP, left: ART_LEFT, width: ART_BOX, height: ART_BOX }];
+  const barBottom = Math.max(insets.bottom + 8, 20);
+  const moving = isExpanded && activeSurface === 'controls';
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      <MiniPlayer 
-        expandProgress={expandProgress}
-        panGesture={miniGesture}
-        bottomOffset={bottomOffset}
-      />
-      <Animated.View style={[StyleSheet.absoluteFill, overlayStyle, { backgroundColor: 'transparent' }]} pointerEvents={isExpanded ? "auto" : "none"}>
-        
-        <Animated.View style={[StyleSheet.absoluteFill, currentBgStyle, { backgroundColor: '#0C0C14' }]} pointerEvents="none">
-          <NowPlayingBackdropStage
-            track={displayTrack}
-            transitionSeq={confirmedTransitionSeq}
-            skipAnimation={skipStageAnim}
-            reduceMotion={reduceMotion}
-          />
-          {swipePreviewBgArt && (
-            <Animated.View style={[StyleSheet.absoluteFill, swipePreviewBgStyle]} pointerEvents="none">
-              {isGeneratedArtwork(swipePreviewBgArt) ? (
-                <LinearGradient
-                  colors={[...getDeterministicGradient(swipePreviewTrack?.title || 'AuraMusic'), '#0B0B10']}
-                  style={StyleSheet.absoluteFill}
-                />
-              ) : (
-                <>
-                  <AuraArtwork
-                    source={swipePreviewBgArt}
-                    entityName={swipePreviewTrack?.title || "BackgroundPreview"}
-                    hideFallbackGlyph
-                    borderRadius={0}
-                    style={StyleSheet.absoluteFill}
-                    contentFit="cover"
-                    transition={0}
-                    blurRadius={Platform.OS === "android" ? 80 : 110}
-                    cachePolicy="memory-disk"
-                  />
-                  {Platform.OS === "ios" && <BlurView intensity={85} tint="dark" style={StyleSheet.absoluteFill} />}
-                </>
-              )}
-            </Animated.View>
-          )}
+      <MiniPlayer expandProgress={expandProgress} panGesture={miniGesture} bottomOffset={bottomOffset} />
+
+      <Animated.View style={[StyleSheet.absoluteFill, overlayStyle]} pointerEvents={isExpanded ? "auto" : "none"}>
+        <Animated.View style={[StyleSheet.absoluteFill, st.backdrop, backdropStyle]} pointerEvents="none">
+          <NowPlayingBackdropStage track={swipe.arriving} reduceMotion={reduceMotion} />
+          <Animated.View style={[StyleSheet.absoluteFill, st.lyricsShade, lyricsShadeStyle]} />
+          <Animated.View style={[st.shade, shadeStyle]}>
+            <LinearGradient
+              colors={["transparent", "rgba(0, 0, 0, 0.15)", "rgba(0, 0, 0, 0.38)", "rgba(0, 0, 0, 0.62)", "rgba(0, 0, 0, 0.78)", "rgba(0, 0, 0, 0.86)"]}
+              locations={[0, 0.2, 0.4, 0.6, 0.8, 1]}
+              style={StyleSheet.absoluteFill}
+            />
+          </Animated.View>
         </Animated.View>
 
-        {(activeSurface === 'lyrics' || lastSurface === 'lyrics') && <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: "#000" }, atmosphereStyle]} pointerEvents="none" />}
+        <GestureDetector gesture={pagePan}>
+          <View style={[st.gestureZone, { height: GESTURE_ZONE }]}>
+            <View style={[st.grabber, { top: insets.top + 12 }]} />
+          </View>
+        </GestureDetector>
 
-        <LinearGradient colors={["transparent", "rgba(0, 0, 0, 0.15)", "rgba(0, 0, 0, 0.38)", "rgba(0, 0, 0, 0.68)", "rgba(0, 0, 0, 0.88)", "rgba(0, 0, 0, 0.98)"]} locations={[0, 0.2, 0.4, 0.6, 0.8, 1]} style={{ position: "absolute", bottom: 0, height: "60%", width: "100%" }} pointerEvents="none" />
+        {lyricsMounted && displayTrack && (
+          <LyricsView
+            visible={lyricsOpen}
+            progress={lyrics}
+            track={displayTrack}
+            isPlaying={isPlaying}
+            bottomInset={barBottom + BOTTOM_BUTTON + 8}
+            reduceMotion={reduceMotion}
+            onClose={closeSurface}
+          />
+        )}
 
-        <GestureDetector gesture={expandedPan}><View style={{ position: "absolute", top: 0, width: "100%", height: GESTURE_ZONE }} /></GestureDetector>
-        
-        <GestureDetector gesture={artworkSwipe}>
-          <Animated.View style={[st.artShadow, { position: "absolute", left: (SW - ART_BOX) / 2, top: insets.top + 60, width: ART_BOX, height: ART_BOX, overflow: "hidden" }, expArtStyle]}>
+        <GestureDetector gesture={artworkPan}>
+          <Animated.View style={[artBox, artStyle]} pointerEvents={lyricsOpen ? "none" : "auto"}>
             <NowPlayingArtworkStage
               track={displayTrack}
-              transitionSeq={confirmedTransitionSeq}
-              directionHint={transitionDirection}
-              skipAnimation={skipStageAnim}
+              instant={swipe.sliding}
               reduceMotion={reduceMotion}
+              onShown={swipe.handleShown}
             />
           </Animated.View>
         </GestureDetector>
-
-        {effectivePrevTrack && (
-          <Animated.View style={[st.artShadow, { position: "absolute", left: (SW - ART_BOX) / 2, top: insets.top + 60, width: ART_BOX, height: ART_BOX, overflow: "hidden" }, prevPreviewArtStyle]} pointerEvents="none">
-            <AuraArtwork
-              source={resolveArtwork(effectivePrevTrack, 'player')}
-              placeholderUri={resolveArtwork(effectivePrevTrack, 'card')}
-              entityName={effectivePrevTrack?.title || "Previous"}
-              entityType="song"
-              borderRadius={0}
-              style={{ width: "100%", height: "100%" }}
-              contentFit="cover"
-              transition={0}
-              cachePolicy="memory-disk"
-            />
+        {prevTrack && (
+          <Animated.View style={[artBox, prevArtStyle]} pointerEvents="none">
+            <SwipeCover track={prevTrack} />
+          </Animated.View>
+        )}
+        {nextTrack && (
+          <Animated.View style={[artBox, nextArtStyle]} pointerEvents="none">
+            <SwipeCover track={nextTrack} />
           </Animated.View>
         )}
 
-        {effectiveNextTrack && (
-          <Animated.View style={[st.artShadow, { position: "absolute", left: (SW - ART_BOX) / 2, top: insets.top + 60, width: ART_BOX, height: ART_BOX, overflow: "hidden" }, nextPreviewArtStyle]} pointerEvents="none">
-            <AuraArtwork
-              source={resolveArtwork(effectiveNextTrack, 'player')}
-              placeholderUri={resolveArtwork(effectiveNextTrack, 'card')}
-              entityName={effectiveNextTrack?.title || "Upcoming"}
-              entityType="song"
-              borderRadius={0}
-              style={{ width: "100%", height: "100%" }}
-              contentFit="cover"
-              transition={0}
-              cachePolicy="memory-disk"
-            />
-          </Animated.View>
-        )}
-
-        <View style={[st.controlsArea, { top: ART_H - 150 }]}>{Platform.OS === "ios" && <BlurView intensity={30} tint="dark" style={StyleSheet.absoluteFill} />}</View>
-        <Animated.View style={[st.controlsContent, { top: ART_H + 25, bottom: Math.max(insets.bottom + 8, 20) + 70 }, controlsStyle]} pointerEvents={activeSurface === 'controls' ? "box-none" : "none"}>
+        <Animated.View
+          style={[st.controlsContent, layout.controls, { bottom: barBottom + 70 }, controlsStyle]}
+          pointerEvents={lyricsOpen ? "none" : "box-none"}
+        >
           <View style={st.infoRow}>
-            <View style={{ flex: 1, minWidth: 0, position: "relative" }}>
+            <View style={st.meta}>
               <Animated.View style={metaStyle}>
-                <Marquee>
-                  <Text style={st.trackTitle} numberOfLines={1}>{displayTrack?.title || "—"}</Text>
-                </Marquee>
-                <Marquee style={{ marginTop: 2 }}>
-                  {renderFormattedArtists()}
-                </Marquee>
-              </Animated.View>
-              {swipePreviewTrack && (
-                <Animated.View style={[StyleSheet.absoluteFill, { justifyContent: "center" }, swipePreviewMetaStyle]} pointerEvents="none">
-                  <Text style={st.trackTitle} numberOfLines={1}>{swipePreviewTrack.title || "—"}</Text>
-                  <Text style={[st.artistName, { marginTop: 2 }]} numberOfLines={1}>{formatArtistDisplay(swipePreviewTrack.artist)}</Text>
+                <Animated.View
+                  key={displayTrack?.id ?? 'none'}
+                  entering={swipe.sliding ? undefined : FadeIn.duration(reduceMotion ? MotionTiming.REDUCED : MotionTiming.MEDIUM)}
+                >
+                  <Marquee enabled={moving}>
+                    <Text style={st.trackTitle} numberOfLines={1}>{displayTrack?.title || "—"}</Text>
+                  </Marquee>
+                  <Marquee enabled={moving}>
+                    <Text style={st.artistName} numberOfLines={1} onPress={handleArtistPress} accessibilityRole="link">{artistText}</Text>
+                  </Marquee>
                 </Animated.View>
-              )}
+              </Animated.View>
+              {([[prevTrack, prevMetaStyle], [nextTrack, nextMetaStyle]] as const).map(([track, style], side) => track && (
+                <Animated.View key={side} style={[StyleSheet.absoluteFill, style]} pointerEvents="none" importantForAccessibility="no-hide-descendants">
+                  <Text style={st.trackTitle} numberOfLines={1}>{track.title || "—"}</Text>
+                  <Text style={st.artistName} numberOfLines={1}>{formatArtistDisplay(track.artist)}</Text>
+                </Animated.View>
+              ))}
             </View>
             <View style={st.infoActions}>
-              <TouchableOpacity onPress={handleLikePress} disabled={isLocked} hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}>
-                <Ionicons name={isLiked ? "heart" : "heart-outline"} size={24} color={isLiked ? "#FF3B30" : "#FFF"} />
-              </TouchableOpacity>
+              <PressScale scaleTo={0.9} android_ripple={null}
+                onPress={handleLikePress}
+                hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel={isLiked ? "Unlike" : "Like"}
+              >
+                <Ionicons name={isLiked ? "heart" : "heart-outline"} size={25} color={isLiked ? palette.primary : "#FFF"} />
+              </PressScale>
               {displayTrack && !isLocalDeviceTrack(displayTrack) && <DownloadButton track={displayTrack} size={24} color="#FFF" />}
             </View>
           </View>
-          <PlaybackScrubber accentColor={AURA_ACCENT} uiPhase={uiPhase} />
+          <PlaybackScrubber openness={expandProgress} />
           <View style={[st.playbackRow, (sleepActive || Boolean(playbackError)) && { marginBottom: 14 }]}>
-            <SkipBtn icon="play-back" label="Prev" onPress={() => !isLocked && prevTrackJS(false)} />
-            <PlayPauseBtn isPlaying={isPlaying} onPress={() => !isLocked && handlePlayPause()} />
-            <SkipBtn icon="play-forward" label="Next" onPress={() => !isLocked && nextTrackJS(false)} />
+            <SkipBtn icon="play-back" label="Previous" onPress={() => skip(-1)} />
+            <PlayPauseBtn isPlaying={isPlaying} onPress={handlePlayPause} />
+            <SkipBtn icon="play-forward" label="Next" onPress={() => skip(1)} />
           </View>
           {(sleepActive || Boolean(playbackError)) && (
             <View style={st.statusChipRow}>
               {playbackError ? (
-                <TouchableOpacity onPress={handleRetryTrack} style={st.errorChip} accessibilityRole="button" accessibilityLabel="Retry playback">
+                <PressScale scaleTo={0.9} android_ripple={null} onPress={handleRetryTrack} style={st.errorChip} accessibilityRole="button" accessibilityLabel="Retry playback">
                   <Ionicons name="alert-circle" size={14} color="#FF6961" />
                   <Text style={st.errorChipText} numberOfLines={1}>Playback error</Text>
                   <Text style={st.errorChipRetry}>Retry</Text>
-                </TouchableOpacity>
+                </PressScale>
               ) : null}
               {sleepActive && (
-                <TouchableOpacity
+                <PressScale scaleTo={0.9} android_ripple={null}
                   onPress={openSleepTimer}
                   style={st.sleepChip}
                   hitSlop={{ top: 8, bottom: 8, left: 10, right: 10 }}
                   accessibilityRole="button"
                   accessibilityLabel="Sleep timer active"
                 >
-                  <Ionicons name="moon" size={13} color={AURA_ACCENT} />
+                  <Ionicons name="moon" size={13} color={palette.primary} />
                   <Text style={st.sleepChipText}>
                     {sleepMode === "end_of_track" ? "End of track" : formatSleepTimerRemaining(sleepRemaining)}
                   </Text>
-                </TouchableOpacity>
+                </PressScale>
               )}
             </View>
           )}
-          <VolumeControl uiPhase={uiPhase} />
+          <VolumeControl openness={expandProgress} />
         </Animated.View>
-        <Animated.View style={[{ position: "absolute", bottom: Math.max(insets.bottom + 8, 20), width: "100%", zIndex: 20, elevation: 20 }, bottomBarOverlayStyle]}>
-          <View style={st.bottomBar}>
-            <TouchableOpacity 
-              onPress={handleLyricsPress} 
-              style={[st.bottomBtn, activeSurface === 'lyrics' && st.bottomBtnActive]}
-              accessibilityRole="button"
-              accessibilityLabel="Lyrics"
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Ionicons 
-                name={activeSurface === 'lyrics' ? "chatbubble-ellipses" : "chatbubble-ellipses-outline"} 
-                size={23} 
-                color={activeSurface === 'lyrics' ? AURA_ACCENT : "rgba(255,255,255,0.78)"} 
-              />
-            </TouchableOpacity>
-            <Animated.View style={queueIconStyle}>
-              <TouchableOpacity 
-                onPress={handleQueuePress} 
-                style={[st.bottomBtn, activeSurface === 'queue' && st.bottomBtnActive]}
+
+        <Animated.View style={[st.bottomBar, layout.bar, { bottom: barBottom }, bottomBarStyle]}>
+          {([
+            ['lyrics', "Lyrics", "chatbubble-ellipses-outline", openLyrics],
+            ['queue', "Queue", "list-outline", openQueue],
+            ['menu', "More options", "ellipsis-horizontal", openMenu],
+          ] as const).map(([surface, label, icon, open]) => {
+            const on = surface === 'lyrics' && lyricsOpen;
+            return (
+              <PressScale scaleTo={0.9} android_ripple={null}
+                key={surface}
+                onPress={() => toggleSurface(surface, open)}
+                style={[st.bottomBtn, on && st.bottomBtnActive]}
                 accessibilityRole="button"
-                accessibilityLabel="Queue"
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityLabel={label}
+                accessibilityState={{ selected: on }}
+                hitSlop={8}
               >
-                <Ionicons 
-                  name="list-outline" 
-                  size={24} 
-                  color={activeSurface === 'queue' ? AURA_ACCENT : "rgba(255,255,255,0.78)"} 
-                />
-              </TouchableOpacity>
-            </Animated.View>
-            <Animated.View style={menuIconStyle}>
-              <TouchableOpacity 
-                onPress={handleMenuPress} 
-                style={[st.bottomBtn, activeSurface === 'menu' && st.bottomBtnActive]}
-                accessibilityRole="button"
-                accessibilityLabel="More options"
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Ionicons 
-                  name="ellipsis-horizontal" 
-                  size={22} 
-                  color={activeSurface === 'menu' ? AURA_ACCENT : "rgba(255,255,255,0.78)"} 
-                />
-              </TouchableOpacity>
-            </Animated.View>
-          </View>
+                <Ionicons name={icon} size={23} color={on ? "#17131F" : "rgba(255,255,255,0.8)"} />
+              </PressScale>
+            );
+          })}
         </Animated.View>
-        {(activeSurface === 'lyrics' || lastSurface === 'lyrics') && displayTrack && (
-          <LyricsSurface 
-            visible={activeSurface === 'lyrics'} 
-            accentColor={AURA_ACCENT} 
-            lyricsStyle={lyricsSurfaceStyle} 
-            isLocked={isLocked}
-            onClose={closeLyrics}
-          />
-        )}
       </Animated.View>
-      {(activeSurface === 'queue' || lastSurface === 'queue') && <QueueSheet isVisible={activeSurface === 'queue'} onClose={closeQueue} accentColor={AURA_ACCENT} />}
-      {activeSurface === 'devices' && <DevicePickerSurface visible={true} onClose={closeDevices} accentColor={AURA_ACCENT} />}
-      {(activeSurface === 'menu' || lastSurface === 'menu') && displayTrack && <MoreMenuSurface visible={activeSurface === 'menu'} onClose={closeMenu} accentColor={AURA_ACCENT} currentTrack={displayTrack} onAddToPlaylist={() => { closeMenu(); setTimeout(() => setShowPlaylist(true), 150); }} onOpenSleepTimer={() => { setTimeout(() => openSleepTimer(), 120); }} />}
-      {(activeSurface === 'sleep' || lastSurface === 'sleep') && <SleepTimerSheet visible={activeSurface === 'sleep'} onClose={closeSleepTimer} accentColor={AURA_ACCENT} reduceMotion={reduceMotion} />}
-      {showInsight && displayTrack && <InsightPanel isVisible={true} onClose={() => setShowInsight(false)} track={displayTrack} accentColor={AURA_ACCENT} />}
-      {showPlaylist && displayTrack && <AddToPlaylistSheet visible={true} track={displayTrack} onClose={() => setShowPlaylist(false)} />}
+
+      {sheetsSeen.queue && <QueueSheet isVisible={activeSurface === 'queue'} onClose={closeSurface} />}
+      {sheetsSeen.menu && displayTrack && (
+        <MoreMenuSurface
+          visible={activeSurface === 'menu'}
+          onClose={closeSurface}
+          currentTrack={displayTrack}
+          onAddToPlaylist={() => setTimeout(() => setShowPlaylist(true), 150)}
+          onOpenSleepTimer={() => setTimeout(() => openSleepTimer(), 120)}
+        />
+      )}
+      {sheetsSeen.sleep && <SleepTimerSheet visible={activeSurface === 'sleep'} onClose={closeSurface} />}
+      {displayTrack && <AddToPlaylistSheet visible={showPlaylist} track={displayTrack} onClose={() => setShowPlaylist(false)} />}
     </View>
   );
 }
 
 const st = StyleSheet.create({
   artShadow: { shadowColor: "#000", shadowOffset: { width: 0, height: 16 }, shadowOpacity: 0.35, shadowRadius: 32, elevation: 20 },
-  controlsArea: { position: "absolute", left: 0, right: 0, bottom: 0, overflow: "hidden" },
-  controlsContent: { position: "absolute", left: 0, right: 0, paddingHorizontal: 28, justifyContent: "space-between" },
+  artBox: { position: "absolute", overflow: "hidden" },
+  backdrop: { backgroundColor: "#0C0C14" },
+  lyricsShade: { backgroundColor: "#000" },
+  shade: { position: "absolute", bottom: 0, height: "60%", width: "100%" },
+  gestureZone: { position: "absolute", top: 0, width: "100%" },
+  grabber: { position: "absolute", alignSelf: "center", width: 36, height: 5, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.32)" },
+  meta: { flex: 1, minWidth: 0 },
+  controlsContent: { position: "absolute", justifyContent: "space-between" },
   infoRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 16, marginTop: 6 },
-  trackTitle: { fontSize: 20, fontWeight: "700", color: "#FFF", letterSpacing: -0.4, marginBottom: 4 },
-  artistName: { fontSize: 14, fontWeight: "500", color: "rgba(255,255,255,0.60)" },
+  trackTitle: { fontFamily: "Manrope_700Bold", fontSize: 22, lineHeight: 29, color: "#FFF", letterSpacing: -0.4 },
+  artistName: { fontFamily: "Inter_400Regular", fontSize: 17, lineHeight: 23, color: "rgba(255,255,255,0.64)" },
   infoActions: { flexDirection: "row", alignItems: "center", gap: 14 },
-  quickIconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.06)",
-  },
-  quickIconBtnActive: {
-    backgroundColor: "rgba(191,90,242,0.22)",
-    borderWidth: 1,
-    borderColor: AURA_ACCENT,
-  },
   scrubWrap: { gap: 4, marginBottom: 20 },
   scrubTouch: { paddingVertical: 10 },
   scrubTrack: { height: 5, borderRadius: 4.5, backgroundColor: "rgba(255,255,255,0.20)", position: "relative" },
@@ -1924,89 +1134,12 @@ const st = StyleSheet.create({
   volFill: { position: "absolute", left: 0, top: 0, bottom: 0, borderRadius: 1.5, backgroundColor: "rgba(255,255,255,0.75)" },
   volThumb: { position: "absolute", top: -6, width: 15, height: 15 },
   volThumbDot: { width: 15, height: 15, borderRadius: 7.5, backgroundColor: "#FFF", shadowColor: "#000", shadowOpacity: 0.22, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 4 },
-  bottomBar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 40 },
-  bottomBtn: { width: 56, height: 56, alignItems: "center", justifyContent: "center" },
-  bottomBtnActive: {
-    backgroundColor: "rgba(191,90,242,0.18)",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "rgba(191,90,242,0.4)",
-  },
-  lyricsHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingBottom: 12,
-  },
-  lyricsCloseBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: "rgba(255,255,255,0.08)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  lyricsHeaderSpacer: { width: 38 },
-  lyricsHeaderTitleWrap: {
-    flex: 1,
-    alignItems: "center",
-    paddingHorizontal: 12,
-  },
-  lyricsHeaderTitle: {
-    fontSize: 15,
-    fontWeight: "800",
-    color: "#FFF",
-    letterSpacing: -0.2,
-  },
-  lyricsBadgeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 2,
-  },
-  lyricsBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: "rgba(255,255,255,0.08)",
-    borderWidth: 0.5,
-    borderColor: "rgba(255,255,255,0.15)",
-  },
-  lyricsBadgeDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-  },
-  lyricsBadgeText: {
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 0.5,
-    color: "rgba(255,255,255,0.75)",
-  },
-  lyricsEmptyIconWrap: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: "rgba(255,255,255,0.05)",
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.08)",
-  },
-  menuModal: { width: "84%", maxWidth: 340, borderRadius: 24, overflow: "hidden", borderWidth: 0.75, borderColor: "rgba(255,255,255,0.2)" },
-  menuSheet: { position: "absolute", bottom: 0, left: 0, right: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: "hidden", borderWidth: 0.75, borderTopColor: "rgba(255,255,255,0.22)", borderLeftColor: "rgba(255,255,255,0.08)", borderRightColor: "rgba(255,255,255,0.08)" },
-  menuHeader: { flexDirection: "row", alignItems: "center", padding: 20, borderBottomWidth: 0.5, borderBottomColor: "rgba(255,255,255,0.08)" },
-  menuArt: { width: 50, height: 50, borderRadius: 10, marginRight: 14 },
-  menuTitle: { fontSize: 18, fontWeight: "800", color: "#FFF", letterSpacing: -0.4 },
-  menuArtist: { fontSize: 13, color: "rgba(255,255,255,0.52)", marginTop: 2, fontWeight: "500" },
-  menuPill: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: "rgba(255,255,255,0.12)", backgroundColor: "rgba(255,255,255,0.04)" },
-  menuPillText: { fontSize: 12, fontWeight: "700", color: "rgba(255,255,255,0.85)" },
-  menuOptions: { padding: 16, gap: 8 },
-  menuItem: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 16, borderWidth: 0.5, borderColor: "rgba(255,255,255,0.08)", backgroundColor: "rgba(255,255,255,0.03)" },
-  menuItemText: { flex: 1, fontSize: 14, fontWeight: "600", color: "rgba(255,255,255,0.9)" },
+  bottomBar: { position: "absolute", flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  bottomBtn: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
+  bottomBtnActive: { backgroundColor: "rgba(255,255,255,0.92)" },
+  menuArt: { width: 52, height: 52, borderRadius: 12 },
+  menuPill: { minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 12, borderRadius: 26, backgroundColor: "rgba(255,255,255,0.09)" },
+  menuPillText: { fontFamily: "Inter_500Medium", fontSize: 15, color: "#FFF" },
   statusChipRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -2022,30 +1155,14 @@ const st = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: "rgba(191,90,242,0.45)",
-    backgroundColor: "rgba(191,90,242,0.16)",
+    borderColor: "rgba(255,255,255,0.14)",
+    backgroundColor: "rgba(255,255,255,0.10)",
   },
   sleepChipText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#E9C8FF",
+    color: "#FFF",
     fontVariant: ["tabular-nums"],
-  },
-  bufferingChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 0.75,
-    borderColor: "rgba(255,255,255,0.14)",
-    backgroundColor: "rgba(255,255,255,0.08)",
-  },
-  bufferingChipText: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: "rgba(255,255,255,0.78)",
   },
   errorChip: {
     flexDirection: "row",

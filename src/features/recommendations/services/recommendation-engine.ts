@@ -1,11 +1,7 @@
 import { HistoryEntry, AffinityMetric, splitArtistNames } from '../../analytics/store/analytics.store';
-import { catalogTracks, catalogAlbums, catalogArtists } from '../../../data/music-catalog';
+import { catalogTracks } from '../../../data/music-catalog';
 import { PlayerTrack } from '../../player/types/player';
-import {
-  isMusicOnlyCandidate,
-  isStaticDefaultArtwork,
-  pickDynamicSeedArtwork,
-} from '../utils/music-only-filter';
+import { isMusicOnlyCandidate, pickDynamicSeedArtwork } from '../utils/music-only-filter';
 
 export interface RecommendationSeed {
   type: 'artist' | 'album' | 'track' | 'radio' | 'playlist';
@@ -20,6 +16,10 @@ export interface RecommendationSeed {
   query?: string;
   trackIds?: string[];
   tracks?: PlayerTrack[];
+  /** Its songs were chosen for this listener, so opening it shows exactly these. */
+  built?: boolean;
+  /** Week a weekly list belongs to. */
+  week?: number;
 }
 
 export interface TasteCluster {
@@ -281,123 +281,6 @@ export function applyConsecutiveSeparation(tracks: PlayerTrack[], separation: nu
     result.push(track);
   }
   return result;
-}
-
-/**
- * 2. DAILY MIX
- * Formula: 60% Favorite Content, 30% Similar Artists, 10% Discovery.
- */
-export function generateDailyMixes(
-  artistAffinities: Record<string, AffinityMetric>,
-  history: HistoryEntry[],
-  artistCache?: Record<string, { id: string; image: string }>,
-  existingCandidates?: RecommendationSeed[]
-): RecommendationSeed[] {
-  const clusters = buildTasteClusters(artistAffinities, history, artistCache);
-  const seeds: RecommendationSeed[] = [];
-  const candidates = existingCandidates || [];
-
-  for (let i = 0; i < 3; i++) {
-    const cluster = clusters[i];
-    const id = `daily-mix-${i + 1}`;
-    
-    let image = '';
-    if (cluster && cluster.artists) {
-      for (const artName of cluster.artists) {
-        if (artistCache?.[artName]?.image) {
-          image = artistCache[artName].image;
-          break;
-        }
-      }
-    }
-
-    const trackIds: string[] = [];
-    const tracks: PlayerTrack[] = [];
-    const artistsInCluster = new Set((cluster?.artists || []).map(a => a.toLowerCase().trim()));
-    
-    // 60% from history matching cluster artists
-    const historyMatches = history.filter(h => {
-      const names = splitArtistNames(h.artist).map(s => s.toLowerCase().trim());
-      return names.some(n => artistsInCluster.has(n));
-    });
-    
-    const uniqueHistory = Array.from(new Map(historyMatches.map(h => [h.id, h])).values());
-    const favoriteCount = Math.min(12, uniqueHistory.length);
-    const favoriteTracks = uniqueHistory.slice(0, favoriteCount);
-
-    for (const h of favoriteTracks) {
-      trackIds.push(h.id);
-      tracks.push({
-        id: h.id,
-        title: h.title,
-        artist: h.artist,
-        art: h.art || h.artwork || h.trackSnapshot?.art || '',
-        duration: (h.durationMs ? h.durationMs / 1000 : h.duration) || 240,
-        url: h.trackSnapshot?.url || '',
-        album: h.album || h.trackSnapshot?.album || undefined,
-        artistId: h.artistId || undefined,
-        albumId: h.albumId || undefined,
-        source: (h.trackSnapshot?.source || 'youtube') as any,
-      });
-    }
-
-    // 30% from similar/catalog tracks
-    const catalogMatches = catalogTracks.filter(t => 
-      artistsInCluster.has(t.artist.toLowerCase().trim()) && !trackIds.includes(t.id)
-    ).slice(0, 6);
-
-    for (const t of catalogMatches) {
-      trackIds.push(t.id);
-      tracks.push({
-        id: t.id,
-        title: t.title,
-        artist: t.artist,
-        art: t.art,
-        duration: t.durationSec || 240,
-        url: '',
-        albumId: t.albumId,
-        artistId: t.artistId,
-        source: 'local' as any,
-      });
-    }
-
-    // 10% discovery tracks
-    const discoveryTracks = candidates
-      .filter(c => c.type === 'track' && !trackIds.includes(c.id))
-      .slice(0, 3);
-        
-    for (const c of discoveryTracks) {
-      trackIds.push(c.id);
-      tracks.push({
-        id: c.id,
-        title: c.title,
-        artist: c.artistName || c.title,
-        art: c.image || '',
-        duration: 240,
-        url: '',
-        source: 'youtube' as any,
-      });
-    }
-
-    if (!image && tracks.length > 0 && tracks[0].art) {
-      image = tracks[0].art;
-    }
-
-    seeds.push({
-      type: 'playlist',
-      id,
-      title: cluster?.name || `Daily Mix ${i + 1}`,
-      image: image || `aura://generated?name=${encodeURIComponent(cluster?.name || `Daily Mix ${i + 1}`)}&type=playlist`,
-      score: cluster?.score || (10 - i),
-      seedArtists: cluster?.artists || [],
-      reason: cluster?.reason || '60% favorite content, 30% similar artists, 10% fresh discovery.',
-      confidence: 90 - (i * 5),
-      trackIds,
-      tracks,
-    });
-  }
-
-  return seeds;
 }
 
 /**

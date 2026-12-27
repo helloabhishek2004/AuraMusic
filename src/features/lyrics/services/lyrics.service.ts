@@ -1,23 +1,17 @@
 import { LyricsFetchResponse } from "../types/lyrics";
-import { BASE_URL } from "@/src/services/api/client";
 import { normalizeDuration } from "@/src/utils/time";
 import { getCanonicalTrackId } from "@/src/features/player/utils/track-identity";
 import { useMediaCacheStore } from "@/src/features/cache/store/media-cache.store";
 
 /**
  * Lyrics API Service
- * Handles all lyrics fetching from the backend with robust deduplication, caching,
+ * Handles all lyrics fetching on-device with robust deduplication, caching,
  * diagnostics, and skip abort logic.
  */
 class LyricsAPIService {
-  private baseUrl: string;
   private requestTimeout: number = 30000; // 30 seconds
   private pendingRequests: Map<string, Promise<LyricsFetchResponse>> = new Map();
   private activeControllers: Map<string, AbortController> = new Map();
-
-  constructor(baseUrl: string = BASE_URL) {
-    this.baseUrl = baseUrl;
-  }
 
   /**
    * Fetch lyrics for a track from the backend.
@@ -134,13 +128,6 @@ class LyricsAPIService {
     duration?: number | string
   ): Promise<LyricsFetchResponse> {
     return this.fetchLyrics("", title, artist, duration);
-  }
-
-  /**
-   * Set the base URL for the backend (useful for dynamic configuration).
-   */
-  setBaseUrl(url: string) {
-    this.baseUrl = url;
   }
 
   /**

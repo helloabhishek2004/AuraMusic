@@ -7,6 +7,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import * as Haptics from '@/src/utils/haptics';
+import { MotionSpring } from '@/src/design/motion';
 import { useReducedMotionPreference } from '@/src/hooks/use-accessibility-preferences';
 import Animated, {
   useSharedValue,
@@ -28,6 +29,7 @@ function PressScaleComponent({
   haptic = false,
   onPressIn,
   onPressOut,
+  onPress,
   disabled,
   ...pressableProps
 }: PressScaleProps) {
@@ -37,10 +39,7 @@ function PressScaleComponent({
   const animateTo = useCallback(
     (value: number) => {
       if (reduceMotion) return;
-      scale.value = withSpring(value, {
-        stiffness: 260,
-        damping: 18,
-      });
+      scale.value = withSpring(value, MotionSpring.PRESS);
     },
     [reduceMotion, scale]
   );
@@ -48,12 +47,20 @@ function PressScaleComponent({
   const handlePressIn = useCallback(
     (event: GestureResponderEvent) => {
       if (!disabled) {
-        if (haptic) Haptics.impact(haptic);
         animateTo(scaleTo);
       }
       onPressIn?.(event);
     },
-    [animateTo, disabled, haptic, onPressIn, scaleTo]
+    [animateTo, disabled, onPressIn, scaleTo]
+  );
+
+  // On the press itself, so starting a scroll on a button stays silent
+  const handlePress = useCallback(
+    (event: GestureResponderEvent) => {
+      if (haptic) Haptics.impact(haptic);
+      onPress?.(event);
+    },
+    [haptic, onPress]
   );
 
   const handlePressOut = useCallback(
@@ -76,9 +83,10 @@ function PressScaleComponent({
         {...({ unstable_pressDelay: 90 } as any)}
         {...pressableProps}
         disabled={disabled}
+        onPress={onPress ? handlePress : undefined}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
-        android_ripple={pressableProps.android_ripple ?? { color: 'rgba(255,255,255,0.08)', borderless: false }}
+        android_ripple={pressableProps.android_ripple !== undefined ? pressableProps.android_ripple : { color: 'rgba(255,255,255,0.08)', borderless: false }}
       >
         {children}
       </Pressable>
@@ -88,32 +96,3 @@ function PressScaleComponent({
 
 export const PressScale = memo(PressScaleComponent);
 
-// Hook variant: returns an object with `scale` (SharedValue), `onIn`, `onOut`, and `style` (animated style)
-export const usePressScale = (scaleTo = 0.96) => {
-  const scale = useSharedValue(1);
-  const reduceMotion = useReducedMotionPreference();
-
-  const onIn = useCallback(() => {
-    if (reduceMotion) return;
-    scale.value = withSpring(scaleTo, {
-      stiffness: 260,
-      damping: 18,
-    });
-  }, [reduceMotion, scaleTo]);
-
-  const onOut = useCallback(() => {
-    if (reduceMotion) return;
-    scale.value = withSpring(1, {
-      stiffness: 260,
-      damping: 18,
-    });
-  }, [reduceMotion]);
-
-  const style = useAnimatedStyle(() => {
-    return {
-      transform: [{ scale: scale.value }],
-    };
-  });
-
-  return { scale, onIn, onOut, style };
-};

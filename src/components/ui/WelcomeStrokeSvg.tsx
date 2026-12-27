@@ -1,21 +1,8 @@
-/**
- * AuraMusic — Animated Welcome Cursive Stroke SVG
- *
- * Implements an Apple-keynote-grade cursive handwriting stroke animation
- * writing "Welcome" using SVG strokeDashoffset and Reanimated.
- */
+import React, { memo, useEffect } from 'react';
+import { useWindowDimensions } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
+import Animated, { Easing, useAnimatedProps, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 
-import React, { useEffect } from 'react';
-import { StyleSheet, View, Dimensions } from 'react-native';
-import Svg, { Path, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
-import Animated, {
-  useSharedValue,
-  useAnimatedProps,
-  withTiming,
-  Easing,
-} from 'react-native-reanimated';
-
-const { width: SW } = Dimensions.get('window');
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 // Total estimated stroke length for the cursive "Welcome" path
@@ -48,106 +35,31 @@ const WELCOME_CURSIVE_PATH =
   'C 1160,282 1172,282 1180,265 C 1195,235 1225,175 1250,175 C 1270,175 1265,215 1235,235 ' +
   'C 1205,255 1198,280 1228,280 C 1260,280 1310,220 1345,190';
 
-interface WelcomeStrokeSvgProps {
-  onAnimationComplete?: () => void;
-  duration?: number;
-}
-
-export const WelcomeStrokeSvg = React.memo(({
-  onAnimationComplete,
-  duration = 3200,
-}: WelcomeStrokeSvgProps) => {
-  const strokeOffset = useSharedValue(PATH_LENGTH);
+/** "Welcome", written out by hand. */
+export const WelcomeStrokeSvg = memo(({ duration = 2600, still = false }: { duration?: number; still?: boolean }) => {
+  const { width } = useWindowDimensions();
+  const offset = useSharedValue(still ? 0 : PATH_LENGTH);
 
   useEffect(() => {
-    strokeOffset.value = withTiming(
-      0,
-      {
-        duration,
-        easing: Easing.bezier(0.22, 1, 0.36, 1),
-      },
-      (finished) => {
-        if (finished && onAnimationComplete) {
-          // Callback after handwriting completes
-          // run on JS thread if passed
-        }
-      }
-    );
-  }, [duration, onAnimationComplete]);
+    if (!still) offset.value = withDelay(260, withTiming(0, { duration, easing: Easing.bezier(0.45, 0.05, 0.35, 1) }));
+  }, [duration, offset, still]);
 
-  const animatedGlowProps = useAnimatedProps(() => ({
-    strokeDashoffset: strokeOffset.value,
-  }));
-
-  const animatedStrokeProps = useAnimatedProps(() => ({
-    strokeDashoffset: strokeOffset.value,
-  }));
-
-  const svgWidth = SW * 0.92;
-  const svgHeight = (svgWidth * 320) / 1400;
+  const drawn = useAnimatedProps(() => ({ strokeDashoffset: offset.value }));
+  const inkWidth = Math.min(width - 56, 460);
 
   return (
-    <View style={styles.container}>
-      <Svg
-        width={svgWidth}
-        height={svgHeight}
-        viewBox="0 0 1400 320"
-        style={styles.svg}
-      >
-        <Defs>
-          <SvgLinearGradient id="welcomeGlowGradient" x1="0%" y1="0%" x2="100%" y2="0%">
-            <Stop offset="0%" stopColor="#BF5AF2" stopOpacity="0.8" />
-            <Stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.9" />
-            <Stop offset="100%" stopColor="#7B42F6" stopOpacity="0.8" />
-          </SvgLinearGradient>
-        </Defs>
-
-        {/* Ambient Glow Stroke Behind */}
-        <AnimatedPath
-          d={WELCOME_CURSIVE_PATH}
-          fill="none"
-          stroke="url(#welcomeGlowGradient)"
-          strokeWidth={38}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeMiterlimit={10}
-          strokeDasharray={`${PATH_LENGTH}, ${PATH_LENGTH}`}
-          animatedProps={animatedGlowProps}
-          opacity={0.45}
-        />
-
-        {/* Crisp White Front Handwriting Stroke */}
-        <AnimatedPath
-          d={WELCOME_CURSIVE_PATH}
-          fill="none"
-          stroke="#FFFFFF"
-          strokeWidth={22}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeMiterlimit={10}
-          strokeDasharray={`${PATH_LENGTH}, ${PATH_LENGTH}`}
-          animatedProps={animatedStrokeProps}
-        />
-      </Svg>
-    </View>
+    <Svg width={inkWidth} height={(inkWidth * 320) / 1400} viewBox="0 0 1400 320" accessibilityLabel="Welcome">
+      <AnimatedPath
+        d={WELCOME_CURSIVE_PATH}
+        fill="none"
+        stroke="#FFFFFF"
+        strokeWidth={20}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeDasharray={[PATH_LENGTH, PATH_LENGTH]}
+        animatedProps={drawn}
+      />
+    </Svg>
   );
 });
-
 WelcomeStrokeSvg.displayName = 'WelcomeStrokeSvg';
-
-const styles = StyleSheet.create({
-  container: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '100%',
-    marginVertical: 16,
-    shadowColor: '#BF5AF2',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.6,
-    shadowRadius: 28,
-    elevation: 8,
-  },
-  svg: {
-    alignSelf: 'center',
-  },
-});

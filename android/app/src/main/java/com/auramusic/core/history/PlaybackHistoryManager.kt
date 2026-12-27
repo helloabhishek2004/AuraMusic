@@ -17,14 +17,17 @@ class PlaybackHistoryManager(private val database: AuraDatabase) {
 
     fun onPlaybackEvent(event: PlaybackEvent, trackId: String?) {
         if (trackId == null) return
+        // Read the clock before launching: a gapless handover sends COMPLETED and STARTED back to
+        // back, and the next track's start time must not replace the finished track's.
+        val now = System.currentTimeMillis()
+        val duration = now - currentListenStart
+        if (event == PlaybackEvent.PLAY_STARTED) currentListenStart = now
         scope.launch {
             when (event) {
                 PlaybackEvent.PLAY_STARTED -> {
-                    currentListenStart = System.currentTimeMillis()
                     database.trackDao().recordPlay(trackId)
                 }
                 PlaybackEvent.PLAY_COMPLETED -> {
-                    val duration = System.currentTimeMillis() - currentListenStart
                     database.historyDao().insert(
                         HistoryEntity(
                             trackId = trackId,
@@ -35,7 +38,6 @@ class PlaybackHistoryManager(private val database: AuraDatabase) {
                     )
                 }
                 PlaybackEvent.PLAY_SKIPPED -> {
-                    val duration = System.currentTimeMillis() - currentListenStart
                     database.historyDao().insert(
                         HistoryEntity(
                             trackId = trackId,

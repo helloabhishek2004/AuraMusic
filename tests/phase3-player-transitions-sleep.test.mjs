@@ -33,6 +33,7 @@ let mockNativeSleepState = {
 
 const nativeCalls = {
   loadTrack: [],
+  syncQueue: [],
   skipNext: 0,
   skipPrev: 0,
   setSleepTimer: [],
@@ -186,7 +187,7 @@ const mocks = {
       play: async () => {},
       seek: async () => {},
       reset: async () => {},
-      syncQueue: async () => {},
+      syncQueue: async (queue) => { nativeCalls.syncQueue.push(queue.map((track) => track.id)); },
       appendQueue: async () => {},
       updateMetadata: () => {},
       updateMediaItem: async () => {},
@@ -206,7 +207,10 @@ const mocks = {
     musicService: { resolveStream: async () => ({ streamUrl: '' }) },
   },
   '@/src/features/player/utils/queue-engine': {
-    QueueEngine: { resolvePreloadIndex: () => -1 },
+    QueueEngine: {
+      resolvePreloadIndex: () => -1,
+      buildShuffledQueue: (queue, current) => [current, ...queue.filter((track) => track.id !== current.id).reverse()],
+    },
   },
   '@/src/features/player/services/queue-intelligence': { QueueContext: {} },
   '@/src/features/player/services/source-authority': { ensurePlayableTrack: async (t) => t },
@@ -375,6 +379,132 @@ test('Autoplay reuses an in-flight continuation at track end and discards it aft
     autoplayEnabled = false;
     PlaybackController.resetForTests();
   }
+});
+
+function seedQueue(queue, currentIndex, extra = {}) {
+  PlaybackController.resetForTests();
+  nativeCalls.syncQueue.length = 0;
+  usePlayerStore.setState({
+    queue,
+    originalQueue: queue,
+    currentIndex,
+    currentTrack: queue[currentIndex],
+    confirmedTrack: queue[currentIndex],
+    confirmedTrackId: queue[currentIndex].id,
+    isShuffle: false,
+    repeatMode: 'off',
+    ...extra,
+  });
+}
+
+const queueIds = () => usePlayerStore.getState().queue.map((track) => track.id);
+
+test('Play next and Add to queue move an already queued track because native resolves positions by ID', () => {
+  const store = usePlayerStore.getState();
+
+  seedQueue([trackA, trackB, trackC], 0);
+  store.playNext(trackC);
+  assert.deepEqual(queueIds(), ['trk-A', 'trk-C', 'trk-B']);
+  assert.deepEqual(nativeCalls.syncQueue.at(-1), queueIds());
+
+  // Moving an already played track keeps the current index on the playing track
+  seedQueue([trackA, trackB, trackC], 1);
+  store.playNext(trackA);
+  assert.deepEqual(queueIds(), ['trk-B', 'trk-A', 'trk-C']);
+  assert.equal(usePlayerStore.getState().currentIndex, 0);
+  assert.equal(usePlayerStore.getState().currentTrack.id, 'trk-B');
+
+  seedQueue([trackA, trackB, trackC], 1);
+  store.addToQueue(trackA);
+  assert.deepEqual(queueIds(), ['trk-B', 'trk-C', 'trk-A']);
+  assert.equal(usePlayerStore.getState().currentIndex, 0);
+
+  // The playing track stays where it is
+  seedQueue([trackA, trackB], 0);
+  store.playNext(trackA);
+  store.addToQueue(trackA);
+  assert.deepEqual(queueIds(), ['trk-A', 'trk-B']);
+  assert.equal(nativeCalls.syncQueue.length, 0);
+
+  // Shuffle keeps the original order for restoring later
+  seedQueue([trackC, trackA, trackB], 0, { isShuffle: true, originalQueue: [trackA, trackB, trackC] });
+  store.playNext(trackB);
+  assert.deepEqual(queueIds(), ['trk-C', 'trk-B', 'trk-A']);
+  assert.deepEqual(usePlayerStore.getState().originalQueue.map((track) => track.id), ['trk-A', 'trk-B', 'trk-C']);
+
+  // New tracks keep the existing insertion behaviour
+  seedQueue([trackA, trackB], 0);
+  store.playNext(trackC);
+  assert.deepEqual(queueIds(), ['trk-A', 'trk-C', 'trk-B']);
+  seedQueue([trackA, trackB], 0);
+  store.addToQueue(trackC);
+  assert.deepEqual(queueIds(), ['trk-A', 'trk-B', 'trk-C']);
+});
+
+test('Songs someone adds play before the ones autoplay added', () => {
+  const auto = (track) => ({ ...track, autoplay: true });
+  seedQueue([trackA, auto(trackB)], 0, { isShuffle: false });
+  usePlayerStore.getState().addToQueue(trackC);
+  assert.deepEqual(queueIds(), ['trk-A', 'trk-C', 'trk-B']);
+
+  // Choosing a song autoplay had queued makes it theirs
+  seedQueue([trackA, auto(trackB), auto(trackC)], 0, { isShuffle: false });
+  usePlayerStore.getState().addToQueue(trackC);
+  assert.deepEqual(queueIds(), ['trk-A', 'trk-C', 'trk-B']);
+  assert.equal(usePlayerStore.getState().queue[1].autoplay, undefined);
+});
+
+test('With shuffle on, a new list is shuffled and its order is kept for later', async () => {
+  usePlayerStore.setState({ isShuffle: true });
+  await usePlayerStore.getState().setQueue([trackA, trackB, trackC], 1);
+  assert.deepEqual(queueIds(), ['trk-B', 'trk-C', 'trk-A']);
+  assert.equal(usePlayerStore.getState().currentIndex, 0);
+  assert.deepEqual(usePlayerStore.getState().originalQueue.map((track) => track.id), ['trk-A', 'trk-B', 'trk-C']);
+
+  usePlayerStore.getState().playNext({ ...trackA, id: 'trk-new' });
+  assert.deepEqual(queueIds(), ['trk-B', 'trk-new', 'trk-C', 'trk-A']);
+  assert.deepEqual(usePlayerStore.getState().originalQueue.map((track) => track.id), ['trk-A', 'trk-B', 'trk-new', 'trk-C']);
+  usePlayerStore.setState({ isShuffle: false });
+});
+
+test('setQueue drops repeated IDs and keeps the selected copy as the current track', async () => {
+  const store = usePlayerStore.getState();
+  await store.setQueue([trackA, trackB, { ...trackA }, trackC], 2);
+  assert.deepEqual(queueIds(), ['trk-B', 'trk-A', 'trk-C']);
+  assert.equal(usePlayerStore.getState().currentIndex, 1);
+  assert.equal(usePlayerStore.getState().currentTrack.id, 'trk-A');
+
+  await store.setQueue([trackA, trackB, { ...trackA }, trackC], 3);
+  assert.deepEqual(queueIds(), ['trk-A', 'trk-B', 'trk-C']);
+  assert.equal(usePlayerStore.getState().currentIndex, 2);
+
+  const unique = [trackA, trackB, trackC];
+  await store.setQueue(unique, 1);
+  assert.equal(usePlayerStore.getState().queue, unique);
+  assert.equal(usePlayerStore.getState().currentIndex, 1);
+});
+
+test('Removing the playing track keeps it in the queue so native updates cannot collapse it', () => {
+  const store = usePlayerStore.getState();
+  seedQueue([trackA, trackB, trackC], 1);
+  store.removeFromQueue(1);
+  PlaybackController.handleNativePlaybackState({
+    isPlaying: true,
+    currentTrackId: 'trk-B',
+    currentMediaIndex: 1,
+    positionMs: 5000,
+    durationMs: 210000,
+    isBuffering: false,
+    error: null,
+  });
+  assert.deepEqual(queueIds(), ['trk-A', 'trk-B', 'trk-C']);
+  assert.equal(usePlayerStore.getState().currentTrack.id, 'trk-B');
+
+  store.removeFromQueue(0);
+  assert.deepEqual(queueIds(), ['trk-B', 'trk-C']);
+  assert.equal(usePlayerStore.getState().currentIndex, 0);
+  store.removeFromQueue(1);
+  assert.deepEqual(queueIds(), ['trk-B']);
 });
 
 test('Now Playing transitions wait for native confirmation, reset progress, and block stale late events', async () => {
