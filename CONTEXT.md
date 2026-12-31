@@ -9,6 +9,8 @@
 
 ---
 
+The Android runtime is documented here. See [desktop architecture](desktop/CONTEXT.md) for the independent Rust and Tauri Windows client. Desktop uses signed installer updates, its own SQLite library and its own backup format. Keep desktop release tags separate from the Android latest release.
+
 ## 1. Project Overview & Philosophy
 
 AuraMusic is a flagship-grade, serverless Android music player featuring a custom Liquid Glass design system, native AndroidX Media3 (ExoPlayer) playback, direct on-device stream resolution, and local SQLite persistence via AndroidX Room.

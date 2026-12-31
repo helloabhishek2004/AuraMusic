@@ -8,6 +8,8 @@
 
 ---
 
+**1 January 2027.** Windows 1.0.0 is released, with its source in [desktop](desktop/README.md). Its [change history](desktop/CHANGELOG.md) covers playback, search, downloads and interface changes. The Android version and update channel are unchanged.
+
 ## 1. Architectural Memory & Invariants
 
 This file preserves cross-session memory, verified forensic findings, hardware inspections, and architectural invariants for AuraMusic. AI agents and developers must consult this document before proposing architectural modifications.

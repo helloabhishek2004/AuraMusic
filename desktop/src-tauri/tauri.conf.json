@@ -1,0 +1,77 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "AuraMusic",
+  "mainBinaryName": "AuraMusic",
+  "version": "1.0.0",
+  "identifier": "studio.manjadikuru.auramusic",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1430",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "create": false,
+        "title": "AuraMusic",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 480,
+        "minHeight": 440,
+        "backgroundColor": "#07070c",
+        "decorations": false,
+        "shadow": true,
+        "zoomHotkeysEnabled": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube.com; img-src 'self' data: https://i.ytimg.com https://music.youtube.com https://yt3.ggpht.com https://*.googleusercontent.com https://archive.org https://*.archive.org http://cover.localhost cover:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; font-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "useLocalToolsDir": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "Manjadikuru Studio",
+    "copyright": "© 2026 Abhishek (@bh!shek). All rights reserved.",
+    "homepage": "https://listenwith-auramusic.vercel.app",
+    "category": "Music",
+    "shortDescription": "AuraMusic",
+    "longDescription": "A music player for your PC. Plays songs online and from your own folders, with lyrics, playlists and an equalizer.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "lib/libmpv-2.dll": "libmpv-2.dll",
+      "../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "uninstallerHeaderImage": "nsis/uninstall-header.bmp",
+        "installerHooks": "nsis/installer.nsh"
+      }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/helloabhishek2004/AuraMusic/releases/download/desktop-updates/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlBRTU2MjU2NzQ2RkE0Q0YKUldUUHBHOTBWbUxsbWpCa3prbS9WekpDVW5ka2p5cTk5M3N5TlBpTkVrdXpsSlptZEZRbXFzczMK",
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "quiet"
+      }
+    }
+  }
+}

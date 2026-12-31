@@ -1,0 +1,80 @@
+{
+  "identifier": "default",
+  "description": "What the main window may use",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "core:window:allow-close",
+    "core:window:allow-is-maximized",
+    "core:window:allow-minimize",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-start-dragging",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://www.youtube.com/t/terms"
+        },
+        {
+          "url": "https://policies.google.com/privacy"
+        },
+        {
+          "url": "https://lrclib.net"
+        },
+        {
+          "url": "https://www.kugou.com"
+        },
+        {
+          "url": "https://lyrics.ovh"
+        },
+        {
+          "url": "https://github.com/*"
+        },
+        {
+          "url": "https://linkedin.com/in/abhisheks20"
+        },
+        {
+          "url": "https://aboutabhishek.runs-on.dev"
+        },
+        {
+          "url": "https://buymeacoffee.com/helloabhisy"
+        },
+        {
+          "url": "https://listenwith-auramusic.vercel.app/*"
+        },
+        {
+          "url": "https://freedesignmd.com/components"
+        },
+        {
+          "url": "https://framework7.io/icons/"
+        },
+        {
+          "url": "https://rsms.me/inter/"
+        },
+        {
+          "url": "https://mpv.io"
+        },
+        {
+          "url": "mailto:helloabhisheks25@gmail.com"
+        },
+        {
+          "url": "https://en.wikipedia.org/*"
+        },
+        {
+          "url": "https://musicbrainz.org"
+        },
+        {
+          "url": "https://archive.org/details/*"
+        },
+        {
+          "url": "https://listenwith-auramusic.vercel.app/"
+        }
+      ]
+    }
+  ]
+}

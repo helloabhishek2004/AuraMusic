@@ -10,9 +10,9 @@ assignees: ''
 A clear and concise description of the bug.
 
 ## Environment
-- **AuraMusic Version**: [e.g., 5.0.2]
-- **Device Model**: [e.g., Google Pixel 7, Samsung Galaxy S23, iQOO Neo6, Vivo I2202]
-- **Android Version**: [e.g., Android 14, Android 13]
+- **AuraMusic Version**: [e.g., 5.0.2 for Android, 1.0.0 for Windows]
+- **Device Model**: [e.g., Windows PC, Google Pixel 7, Samsung Galaxy S23, iQOO Neo6, Vivo I2202]
+- **System**: [e.g., Android 14, Windows 11]
 - **Connection Type**: [e.g., Wi-Fi, 5G/LTE, Offline]
 
 ## Steps to Reproduce
@@ -33,7 +33,7 @@ What actually occurred (e.g., audio stopped, error dialog appeared, crash).
 If applicable, attach screenshots or screen recordings to illustrate the problem.
 
 ## Logs / Diagnostics
-If available, attach relevant output from `adb logcat -s AuraPlayer AuraYouTube NativeCore ReactNativeJS`:
+On Android, attach relevant output if you can, from `adb logcat -s AuraPlayer AuraYouTube NativeCore ReactNativeJS`:
 ```text
 <paste log snippet here>
 ```

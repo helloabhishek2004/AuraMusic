@@ -6,7 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+Changes to AuraMusic for Windows are in [desktop/CHANGELOG.md](desktop/CHANGELOG.md).
+
 ## [Unreleased]
+
+- Added the source of AuraMusic for Windows 1.0.0 in `desktop/`.
+- The website has a page with every download. It follows GitHub Releases by itself.
 
 ## [5.0.2] - 2026-12-27
 

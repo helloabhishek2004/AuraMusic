@@ -17,6 +17,8 @@ AuraMusic is built with a strong focus on on-device architectural purity, atmosp
 * **Android Studio**: Configured with Android NDK and CMake 3.22.1+.
 * **Hardware**: Physical Android device with USB debugging enabled, or an Android Virtual Device (AVD).
 
+To work on the Windows app, follow [its own guide](desktop/README.md#set-up-a-pc) instead.
+
 ### Setup Steps
 ```bash
 # 1. Clone your fork

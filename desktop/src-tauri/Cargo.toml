@@ -1,0 +1,64 @@
+[package]
+name = "auramusic-desktop"
+version = "1.0.0"
+description = "AuraMusic, a music player for your PC"
+authors = ["Abhishek (@bh!shek)"]
+homepage = "https://listenwith-auramusic.vercel.app"
+repository = "https://github.com/helloabhishek2004/AuraMusic"
+edition = "2021"
+publish = false
+
+[lib]
+name = "auramusic_desktop"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = ["tray-icon"] }
+tauri-plugin-dialog = "2.9"
+tauri-plugin-single-instance = "2.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+rusqlite = { version = "0.44", features = ["bundled"] }
+libloading = "0.9"
+souvlaki = "0.9"
+lofty = "0.26"
+walkdir = "3"
+reqwest = { version = "0.13", features = ["json", "query"] }
+tokio = { version = "1", features = ["macros", "time"] }
+tauri-plugin-opener = "2.7.3"
+fastrand = "2.5.0"
+any_ascii = "0.3"
+base64 = "0.22"
+tauri-plugin-autostart = "2"
+tauri-plugin-window-state = "2"
+tauri-plugin-updater = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+    "Data_Xml_Dom",
+    "Networking_Connectivity",
+    "UI_Notifications",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_UI_Controls",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "net", "io-util"] }

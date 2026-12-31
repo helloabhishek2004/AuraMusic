@@ -10,12 +10,13 @@
   </p>
 
   <p align="center">
-    AuraMusic by Manjadikuru Studio is a free, ad-free music player for Android 7.0 and later. It plays local files, works offline and shows synced lyrics. It is not affiliated with other apps named AuraMusic.
+    AuraMusic by Manjadikuru Studio is a free, ad-free music player for Android 7.0 and later, and for <a href="desktop/README.md">Windows 10 and 11</a>. It plays local files, works offline and shows synced lyrics. It is not affiliated with other apps named AuraMusic.
   </p>
 
   <!-- Badges -->
   <p align="center">
     <a href="#-tech-stack"><img src="https://img.shields.io/badge/Version-v5.0.2-8A2BE2?style=for-the-badge&logo=android&logoColor=white" alt="Version" /></a>
+    <a href="desktop/README.md"><img src="https://img.shields.io/badge/Windows-v1.0.0-8A2BE2?style=for-the-badge" alt="Windows version" /></a>
     <a href="#-tech-stack"><img src="https://img.shields.io/badge/Platform-Android%20First-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Platform" /></a>
     <a href="#-architecture"><img src="https://img.shields.io/badge/Core-Kotlin%20%7C%20Media3-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Native Core" /></a>
     <a href="#-tech-stack"><img src="https://img.shields.io/badge/Framework-Expo%20SDK%2055-000020?style=for-the-badge&logo=expo&logoColor=white" alt="Expo" /></a>
@@ -46,7 +47,17 @@
 
 </div>
 
-Download the signed Android APK from [GitHub Releases](https://github.com/helloabhishek2004/AuraMusic/releases). If you already use AuraMusic 3.1.0 or earlier, read the [upgrade instructions](RELEASE_NOTES.md#installation) before installing.
+## ⬇️ Download
+
+| Device | Get it |
+|---|---|
+| **Windows** 10 and 11 (64-bit) | [Download the installer](https://listenwith-auramusic.vercel.app/download#windows). It updates itself |
+| **Android** 7.0 and later | [Download the signed APK](https://listenwith-auramusic.vercel.app/download#android) |
+| **Ubuntu, Linux and Mac** | Coming soon |
+
+Every version is also on [GitHub Releases](https://github.com/helloabhishek2004/AuraMusic/releases). Windows releases have tags like `desktop-v1.0.0`. The Windows app has [its own guide](desktop/README.md) and [list of changes](desktop/CHANGELOG.md). The rest of this page is about the Android app.
+
+If you already use AuraMusic 3.1.0 or earlier, read the [upgrade instructions](RELEASE_NOTES.md#installation) before installing.
 
 ---
 
@@ -412,6 +423,7 @@ AuraMusic/
 │   ├── onboarding.tsx         # Animated first-run setup
 │   └── music_taste.tsx        # Change or reset music taste
 ├── assets/                    # Icons, splash screens, and static images
+├── desktop/                   # Windows app in Rust, Tauri and React (1.0.0)
 ├── plugins/                   # Custom Expo Config Plugins (withAuraNative)
 ├── src/                       # Application TypeScript source
 │   ├── components/            # Shared UI and root-level PlayerOverlay
