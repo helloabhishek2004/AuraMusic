@@ -99,13 +99,13 @@ export const Footer: React.FC = () => {
 
         {/* Legal & Source Disclaimer */}
         <div className="mt-14 max-w-xl text-xs text-white/65 leading-relaxed font-body">
-          AuraMusic is an independent source-available personal project developed by Abhishek (@helloabhishek2004) for personal study, technical research, and experimentation with modern Android audio architecture. AuraMusic does not host, store, or distribute copyrighted media files.
+          AuraMusic is an independent source-available personal project developed by Abhishek (@helloabhishek2004) for personal study, technical research, and experimentation with modern audio architecture. AuraMusic does not host, store, or distribute copyrighted media files.
         </div>
 
         {/* Bottom Bar: Copyright & Back to Top */}
         <div className="mt-12 pt-8 w-full border-t border-white/[0.06] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-white/65">
           <div>
-            © 2026 Abhishek (@helloabhishek2004). Source-available on GitHub.
+            © 2026–2027 Abhishek (@helloabhishek2004). Source-available on GitHub.
           </div>
 
           <div className="flex items-center gap-4 sm:gap-6">

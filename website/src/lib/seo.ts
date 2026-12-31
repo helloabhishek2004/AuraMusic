@@ -20,46 +20,46 @@ export const STUDIO_URL = 'https://manjadikurustudio.runs-on.dev';
 export const SITE_NAME = 'AuraMusic';
 // Several unrelated apps are called AuraMusic. Pair the name with the studio wherever a search engine reads it.
 export const QUALIFIED_NAME = `${SITE_NAME} by ${STUDIO_NAME}`;
-export const OG_IMAGE_ALT = `${QUALIFIED_NAME}. Free, ad-free music player for Android.`;
+export const OG_IMAGE_ALT = `${QUALIFIED_NAME}. Free, ad-free music player for Android and Windows.`;
 export const PORTFOLIO_URL = 'https://aboutabhishek.runs-on.dev/';
 export const REPOSITORY = 'https://github.com/helloabhishek2004/AuraMusic';
 
 export const ROUTE_SEO_CONFIG: Record<SeoRoute, RouteSeoMetadata> = {
   home: {
-    route: 'home', updated: '2026-12-27',
+    route: 'home', updated: '2027-01-01',
     path: '/',
-    title: 'AuraMusic by Manjadikuru Studio – Offline Android Music Player',
+    title: 'AuraMusic by Manjadikuru Studio – Music Player for Android & Windows',
     description:
-      'AuraMusic by Manjadikuru Studio is a free offline music player for Android without ads. Play MP3 and FLAC files and follow synced lyrics.',
+      'AuraMusic by Manjadikuru Studio is a free music player for Android and Windows without ads. Play MP3 and FLAC files offline and follow synced lyrics.',
     canonicalUrl: `${CANONICAL_ORIGIN}/`,
     ogType: 'website',
     ogImage: `${CANONICAL_ORIGIN}/og-image.png`,
     ogImageAlt: OG_IMAGE_ALT,
   },
   faq: {
-    route: 'faq', updated: '2026-12-27', path: '/faq', title: 'AuraMusic FAQ – Offline Playback, Lyrics & Installation',
-    description: 'Answers about the AuraMusic Android APK, supported devices, local audio formats, synced lyrics, offline listening and app updates.',
+    route: 'faq', updated: '2027-01-01', path: '/faq', title: 'AuraMusic FAQ – Offline Playback, Lyrics & Installation',
+    description: 'Answers about AuraMusic for Android and Windows, supported devices, local audio formats, synced lyrics, offline listening and app updates.',
     canonicalUrl: CANONICAL_ORIGIN + '/faq', ogType: 'website',
     ogImage: CANONICAL_ORIGIN + '/og-image.png', ogImageAlt: OG_IMAGE_ALT,
   },
   github: {
-    route: 'github', updated: '2026-12-27', path: '/github', title: 'AuraMusic GitHub – Source Code, APK Releases & Issues',
-    description: 'Find the official AuraMusic GitHub repository, Android source code, release checksums, issue tracker and contribution guide.',
+    route: 'github', updated: '2027-01-01', path: '/github', title: 'AuraMusic GitHub – Source Code, Releases & Issues',
+    description: 'Find the official AuraMusic GitHub repository, Android and Windows source code, release checksums, issue tracker and contribution guide.',
     canonicalUrl: CANONICAL_ORIGIN + '/github', ogType: 'website',
     ogImage: CANONICAL_ORIGIN + '/og-image.png', ogImageAlt: OG_IMAGE_ALT,
   },
   features: {
-    route: 'features', updated: '2026-12-27', path: '/features',
-    title: 'AuraMusic Features – Android Music Player Without Ads',
-    description: 'Explore AuraMusic’s local MP3 and FLAC library, offline listening, synced lyrics, sleep timer, playlists and native Android playback controls.',
+    route: 'features', updated: '2027-01-01', path: '/features',
+    title: 'AuraMusic Features – Android & Windows Player Without Ads',
+    description: 'Explore AuraMusic’s local MP3 and FLAC library, offline listening, synced lyrics, sleep timer and playlists on Android, and what the Windows app adds.',
     canonicalUrl: `${CANONICAL_ORIGIN}/features`,
     ogType: 'website', ogImage: `${CANONICAL_ORIGIN}/og-image.png`,
     ogImageAlt: OG_IMAGE_ALT,
   },
   download: {
-    route: 'download', updated: '2026-12-27', path: '/download',
-    title: 'AuraMusic APK Download | by Manjadikuru Studio',
-    description: 'Get the official signed AuraMusic APK by Manjadikuru Studio for Android 7 and later. Install, update and verify your ad-free music player.',
+    route: 'download', updated: '2027-01-01', path: '/download',
+    title: 'Download AuraMusic for Windows and Android (APK)',
+    description: 'Download the free AuraMusic player for Windows 10 and 11, or the signed APK for Android 7 and later. Ubuntu, Linux and Mac are coming soon.',
     canonicalUrl: `${CANONICAL_ORIGIN}/download`,
     ogType: 'website', ogImage: `${CANONICAL_ORIGIN}/og-image.png`,
     ogImageAlt: OG_IMAGE_ALT,
@@ -83,7 +83,7 @@ export const ROUTE_SEO_CONFIG: Record<SeoRoute, RouteSeoMetadata> = {
     ogImage: CANONICAL_ORIGIN + '/og-image.png', ogImageAlt: OG_IMAGE_ALT,
   },
   philosophy: {
-    route: 'philosophy', updated: '2026-12-27', path: '/philosophy',
+    route: 'philosophy', updated: '2027-01-01', path: '/philosophy',
     title: 'Our Philosophy | AuraMusic by Manjadikuru Studio',
     description: 'Why Manjadikuru Studio builds AuraMusic around ad-free listening, playback of your own music files and clear choices about connected services.',
     canonicalUrl: `${CANONICAL_ORIGIN}/philosophy`,
@@ -91,30 +91,30 @@ export const ROUTE_SEO_CONFIG: Record<SeoRoute, RouteSeoMetadata> = {
     ogImageAlt: OG_IMAGE_ALT,
   },
   contact: {
-    route: 'contact', updated: '2026-12-27', path: '/contact',
-    title: 'Contact & App Support | AuraMusic for Android',
+    route: 'contact', updated: '2027-01-01', path: '/contact',
+    title: 'Contact & App Support | AuraMusic',
     description: 'Report an AuraMusic bug, request a feature or find the privacy policy. Contact Manjadikuru Studio about collaboration and website services.',
     canonicalUrl: `${CANONICAL_ORIGIN}/contact`,
     ogType: 'website', ogImage: `${CANONICAL_ORIGIN}/og-image.png`,
     ogImageAlt: OG_IMAGE_ALT,
   },
   privacy: {
-    route: 'privacy', updated: '2026-10-26',
+    route: 'privacy', updated: '2027-01-01',
     path: '/privacy',
-    title: 'Privacy Policy — AuraMusic Ad-Free Android Music Player',
+    title: 'Privacy Policy | AuraMusic for Android and Windows',
     description:
-      'Read how AuraMusic handles your local library, permissions, backups and optional connected accounts, including when the Android app uses the network.',
+      'Read how AuraMusic handles your local library, permissions, backups and optional connected accounts, including when the Android and Windows apps use the network.',
     canonicalUrl: `${CANONICAL_ORIGIN}/privacy`,
     ogType: 'article',
     ogImage: `${CANONICAL_ORIGIN}/og-image.png`,
     ogImageAlt: OG_IMAGE_ALT,
   },
   terms: {
-    route: 'terms', updated: '2026-10-26',
+    route: 'terms', updated: '2027-01-01',
     path: '/terms',
-    title: 'Terms of Service — AuraMusic Android Music Player',
+    title: 'Terms of Service | AuraMusic for Android and Windows',
     description:
-      'Review the official AuraMusic Terms of Service covering source-available licensing, personal Android APK usage, local media playback, and legal disclaimers.',
+      'Review the official AuraMusic Terms of Service covering source-available licensing, personal use on Android and Windows, local media playback, and legal disclaimers.',
     canonicalUrl: `${CANONICAL_ORIGIN}/terms`,
     ogType: 'article',
     ogImage: `${CANONICAL_ORIGIN}/og-image.png`,

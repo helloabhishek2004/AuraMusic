@@ -4,13 +4,15 @@ import { questions } from './lib/faq';
 import { App } from './App';
 import { SiteGuide } from './pages/SiteGuide';
 import { CANONICAL_ORIGIN, ROUTE_SEO_CONFIG, SITE_NAME, QUALIFIED_NAME, PORTFOLIO_URL, REPOSITORY, STUDIO_NAME, STUDIO_URL, type SeoRoute } from './lib/seo';
-import { DIRECT_APK_DOWNLOAD_URL, FALLBACK_RELEASE } from './lib/release';
+import { Downloads } from './pages/Downloads';
+import { notesOf, SAVED } from './lib/release';
 
 export const routes = Object.values(ROUTE_SEO_CONFIG);
 
 export function renderPage(route: SeoRoute | '404') {
   if (route === 'home') return renderToString(<App />);
   if (route === 'privacy' || route === 'terms') return renderToString(<Legal privacy={route === 'privacy'} />);
+  if (route === 'download') return renderToString(<Downloads />);
   return renderToStaticMarkup(<SiteGuide route={route} />);
 }
 
@@ -19,6 +21,7 @@ export function renderHead(route: SeoRoute | '404') {
   const meta = ROUTE_SEO_CONFIG[route];
   const siteId = CANONICAL_ORIGIN + '/#website';
   const appId = CANONICAL_ORIGIN + '/#software';
+  const windowsId = CANONICAL_ORIGIN + '/#windows';
   const publisherId = STUDIO_URL + '/#organization';
   const describesApp = route === 'home' || route === 'download' || route === 'features';
   const page = {
@@ -30,11 +33,12 @@ export function renderHead(route: SeoRoute | '404') {
     inLanguage: 'en',
     about: { '@id': appId, name: SITE_NAME },
     breadcrumb: route === 'home' ? undefined : { '@id': meta.canonicalUrl + '#breadcrumb' },
+    mentions: describesApp && SAVED.windows ? { '@id': windowsId } : undefined,
     mainEntity: route === 'faq' ? questions.map(([name, text]) => ({
       '@type': 'Question', name, acceptedAnswer: { '@type': 'Answer', text },
     })) : describesApp ? { '@id': appId } : route === 'github' ? {
-      '@type': 'SoftwareSourceCode', name: 'AuraMusic for Android', codeRepository: REPOSITORY,
-      programmingLanguage: ['Kotlin', 'TypeScript'], targetProduct: { '@id': appId },
+      '@type': 'SoftwareSourceCode', name: 'AuraMusic', codeRepository: REPOSITORY,
+      programmingLanguage: ['Kotlin', 'TypeScript', 'Rust'], targetProduct: { '@id': appId },
     } : undefined,
     isPartOf: { '@id': siteId },
   };
@@ -58,24 +62,42 @@ export function renderHead(route: SeoRoute | '404') {
       '@id': appId,
       name: SITE_NAME,
       alternateName: QUALIFIED_NAME,
-      disambiguatingDescription: 'The Android music player by Abhishek S and Manjadikuru Studio. Not affiliated with other apps or projects named AuraMusic or Aura Music.',
+      disambiguatingDescription: 'The music player by Abhishek S and Manjadikuru Studio. Not affiliated with other apps or projects named AuraMusic or Aura Music.',
       operatingSystem: 'Android 7.0 and later',
       applicationCategory: 'MultimediaApplication',
       description: 'AuraMusic is a free offline music player for Android without ads. It plays local MP3, FLAC, AAC and WAV files, shows synced lyrics and can stream online.',
       url: CANONICAL_ORIGIN + '/',
       author: { '@id': PORTFOLIO_URL + '#person' },
       sameAs: [REPOSITORY],
-      softwareVersion: FALLBACK_RELEASE.version,
+      softwareVersion: SAVED.android.version,
       isAccessibleForFree: true,
       featureList: ['Offline playback', 'MP3, FLAC, AAC and WAV files', 'Local music library', 'Synced lyrics', 'Playlists', 'Sleep timer', 'No ads'],
-      downloadUrl: DIRECT_APK_DOWNLOAD_URL,
+      downloadUrl: SAVED.android.url,
       installUrl: ROUTE_SEO_CONFIG.download.canonicalUrl,
-      releaseNotes: REPOSITORY + '/releases/tag/' + FALLBACK_RELEASE.tag,
+      releaseNotes: notesOf(SAVED.android),
       image: CANONICAL_ORIGIN + '/icon.png',
       publisher: { '@id': publisherId },
       offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
     },
   );
+  if (describesApp && SAVED.windows) graph.push({
+    '@type': 'SoftwareApplication',
+    '@id': windowsId,
+    name: 'AuraMusic for Windows',
+    operatingSystem: 'Windows 10, Windows 11',
+    applicationCategory: 'MultimediaApplication',
+    description: 'AuraMusic for Windows is a free music player without ads. It plays files on the PC, streams online and shows synced lyrics.',
+    url: ROUTE_SEO_CONFIG.download.canonicalUrl,
+    author: { '@id': PORTFOLIO_URL + '#person' },
+    softwareVersion: SAVED.windows.version,
+    isAccessibleForFree: true,
+    downloadUrl: SAVED.windows.url,
+    installUrl: ROUTE_SEO_CONFIG.download.canonicalUrl,
+    releaseNotes: notesOf(SAVED.windows),
+    image: CANONICAL_ORIGIN + '/icon.png',
+    publisher: { '@id': publisherId },
+    offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+  });
   return renderToStaticMarkup(<>
     <title>{meta.title}</title>
     <link rel="canonical" href={meta.canonicalUrl} />

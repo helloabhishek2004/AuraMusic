@@ -5,7 +5,7 @@ import { SpecularButton } from './SpecularButton';
 import { AuraChip } from './AuraChip';
 import { AuraIconButton } from './AuraIconButton';
 import AnimatedContent from './AnimatedContent';
-import { fetchLatestRelease, FALLBACK_RELEASE } from '../lib/release';
+import { useReleases } from '../lib/release';
 import { trackGithubVisit, trackDownload, trackPageRedirect, trackTrackSkipped, trackAudioPlayback } from '../lib/analytics';
 
 const cuts = [
@@ -61,11 +61,8 @@ export function Hero() {
     trackTrackSkipped(step < 0 ? 'prev' : 'next', cut.title, 'hero_player');
     setIndex((index + cuts.length + step) % cuts.length);
   }
-  const [release, setRelease] = useState(FALLBACK_RELEASE);
+  const release = useReleases().android!;
 
-  useEffect(() => {
-    fetchLatestRelease().then(setRelease);
-  }, []);
 
   return (
     <section className="relative pt-20 sm:pt-24 md:pt-32 pb-12 sm:pb-16 px-2 sm:px-6 flex justify-center items-center overflow-hidden">
@@ -134,7 +131,7 @@ export function Hero() {
           <div className="w-2 h-2 rounded-full bg-[#46F5E0] shadow-[0_0_8px_#46F5E0] animate-ping" />
           <span className="text-white/70">Android 7.0+</span>
           <span className="text-white/30">•</span>
-          <span className="text-white/40">Phones and tablets</span>
+          <span className="text-white/65">Windows 10 and 11</span>
         </div>
 
         <div className="absolute top-8 right-12 hidden lg:flex items-center gap-3 text-white/50 text-xs font-mono">
@@ -161,7 +158,7 @@ export function Hero() {
           >
             {/* Main Headline */}
             <h1 className="mb-3 sm:mb-4 font-display font-semibold text-base sm:text-xl leading-snug text-[#DAB9FF]">
-              AuraMusic: free offline music player for Android, no ads
+              AuraMusic: free offline music player for Android and Windows, no ads
             </h1>
             <p
               className="font-display font-extrabold text-3xl sm:text-5xl lg:text-[72px] leading-[1.1] sm:leading-[1.08] tracking-[-0.03em] text-white"
@@ -183,7 +180,7 @@ export function Hero() {
             <p
               className="mt-4 sm:mt-6 text-sm sm:text-lg text-white/75 leading-relaxed font-body font-normal max-w-xl"
             >
-              Play the MP3 and FLAC files on your phone, listen offline and follow synced lyrics. Stream songs when you’re online. Built by Abhishek S at Manjadikuru Studio.
+              Play your own MP3 and FLAC files, listen offline and follow synced lyrics. Stream songs when you’re online. Built by Abhishek S at Manjadikuru Studio.
             </p>
 
             {/* High-Intent Value Chips */}
@@ -253,9 +250,9 @@ export function Hero() {
 
               {/* Direct APK Link */}
               <SpecularButton
-                href={release.apkUrl}
-                download={release.apkName}
-                onClick={() => trackDownload(release.version, release.apkName, 'hero_cta')}
+                href={release.url}
+                download={release.name}
+                onClick={() => trackDownload(release.version, release.name, 'hero_cta')}
                 size="sm"
                 radius={999}
                 tint="#1e1828"
@@ -264,7 +261,7 @@ export function Hero() {
                 baseColor="#2d2040"
                 intensity={0.9}
                 textColor="#DAB9FF"
-                title={`Download Standalone APK (${release.apkSize})`}
+                title={`Download Standalone APK (${release.size})`}
                 proximity={110}
                 followMouse
                 autoAnimate={false}
@@ -274,7 +271,7 @@ export function Hero() {
                 <span>Download APK ({release.version})</span>
               </SpecularButton>
             </div>
-            <a href="/download" className="mt-4 text-sm text-[#DAB9FF] underline underline-offset-4">Android 7.0+ · Installation guide</a>
+            <a href="/download" className="mt-4 text-sm text-[#DAB9FF] underline underline-offset-4">Also for Windows. See all downloads</a>
             {/* Quick Architecture Indicators */}
             <div
               className="mt-8 sm:mt-12 flex flex-wrap items-center gap-2.5 sm:gap-3"
@@ -484,7 +481,7 @@ export function Hero() {
           <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-6 text-[10px] sm:text-[11px] tracking-wider uppercase text-center">
             <span className="text-white/60">Local and online</span>
             <span className="hidden sm:inline text-white/20">•</span>
-            <span className="text-white/60">Android 7.0+</span>
+            <span className="text-white/60">Android 7.0+, Windows 10+</span>
             <span className="hidden sm:inline text-white/20">•</span>
             <span className="text-white/60">100% Free • Source Available</span>
           </div>

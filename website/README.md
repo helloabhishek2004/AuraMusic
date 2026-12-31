@@ -2,37 +2,21 @@
 
 This is the checked-in Vite source for the AuraMusic landing site. From the repository root, run `npm --prefix website run dev` for local development and `npm --prefix website run build` to produce `website/dist/`.
 
-The site uses `src/lib/release.ts` to display published GitHub releases. APK details are in the [release notes](../RELEASE_NOTES.md). The [V5 release notes](../RELEASE_NOTES.md) cover download compatibility and migration from older Android signing keys.
+## Releases
 
-## Vite template reference
+The site follows [GitHub Releases](https://github.com/helloabhishek2004/AuraMusic/releases) by itself. Nothing has to be edited after a new release.
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+- When the site is built, `releases.mjs` writes the newest files into `src/lib/releases.json`, so they are in the HTML and the search metadata. If GitHub doesn't answer, the saved ones stay.
+- In the browser, `src/lib/release.ts` asks GitHub again once for each visit. A new release shows without a new build.
+- `src/lib/pick-releases.js` decides which file belongs to which device. Android releases have tags like `v5.0.2`, desktop releases like `desktop-v1.0.0`. Drafts and prereleases are ignored.
+- Ubuntu, Linux and Mac say "Coming soon" until a desktop release has a file ending in `_amd64.deb`, `.AppImage` or `.dmg`. Then they become downloads.
 
-Currently, two official plugins are available:
+## Pages
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+`src/lib/seo.ts` lists every page. `prerender.mjs` writes each as HTML, and `verify-site.mjs` stops the build if a link, title or download is wrong. The home and download pages also run in the browser. The guides don't need to. `public/llms.txt` must link every page.
 
-## React Compiler
+`public/windows-app.webp` is a picture of the Windows app with demo music and the original covers in `public/showcase/`.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Deploying
 
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Vercel builds the site from `master` with the root `vercel.json`.

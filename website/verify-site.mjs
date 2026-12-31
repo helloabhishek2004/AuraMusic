@@ -50,6 +50,11 @@ for (const { route, canonicalUrl, title } of routes) {
     assert.ok(app?.downloadUrl?.endsWith('.apk') && app.installUrl === home + 'download', route);
     if (route !== 'features') assert.ok(html.includes('href="' + app.downloadUrl + '"'), 'APK link differs from metadata');
   }
+  if (['home', 'download'].includes(route)) {
+    const windows = data['@graph'].find(node => node['@id'] === home + '#windows');
+    assert.ok(!windows || windows.downloadUrl.endsWith('_x64-setup.exe'), 'Wrong Windows download');
+    if (windows) assert.ok(html.includes('href="' + windows.downloadUrl + '"'), 'Windows link differs from metadata');
+  }
   if (route === 'faq') {
     for (const q of data['@graph'][0].mainEntity) assert.ok(html.includes(q.name), q.name);
   }

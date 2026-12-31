@@ -1,26 +1,23 @@
-import React, { useState, useEffect } from 'react';
-import { Download, ShieldCheck, Cpu, Smartphone, ArrowUpRight, Check } from 'lucide-react';
+import React, { useState } from 'react';
+import { Download, ShieldCheck, Monitor, Smartphone, ArrowUpRight, Check } from 'lucide-react';
 import { GithubIcon } from './GithubIcon';
 import { AuraLogo } from './AuraLogo';
 import { SpecularButton } from './SpecularButton';
 import { AuraChip } from './AuraChip';
 import BlurText from './BlurText';
 import AnimatedContent from './AnimatedContent';
-import { fetchLatestRelease, FALLBACK_RELEASE } from '../lib/release';
+import { GITHUB_RELEASES_PAGE, useReleases } from '../lib/release';
 import { trackGithubVisit, trackDownload } from '../lib/analytics';
 import { ShareButton } from './ShareButton';
 
 export const DownloadSection: React.FC = () => {
   const [downloadStarted, setDownloadStarted] = useState(false);
-  const [release, setRelease] = useState(FALLBACK_RELEASE);
-
-  useEffect(() => {
-    fetchLatestRelease().then(setRelease);
-  }, []);
+  const { android, windows } = useReleases();
+  const release = android!;
 
   const handleDownloadClick = () => {
     setDownloadStarted(true);
-    trackDownload(release.version, release.apkName, 'download_section');
+    trackDownload(release.version, release.name, 'download_section');
     setTimeout(() => setDownloadStarted(false), 3500);
   };
 
@@ -58,7 +55,7 @@ export const DownloadSection: React.FC = () => {
           direction="bottom"
         />
         <p className="mt-3 sm:mt-4 text-sm sm:text-base md:text-lg text-white/70 max-w-xl mx-auto font-body">
-          Get the signed APK for Android 7.0 and later. See the <a className="underline underline-offset-4" href="/download">installation guide</a> for updates and checksums.
+          Free for Windows 10 and 11, and for Android 7.0 and later. Ubuntu, Linux and Mac are coming soon. See the <a className="underline underline-offset-4" href="/download">download page</a> for help and checksums.
         </p>
 
         {/* Release Version Tag */}
@@ -67,16 +64,21 @@ export const DownloadSection: React.FC = () => {
             size="sm"
             variant="aqua"
             pulseDot="#46F5E0"
-            label={`${release.version} Official Release (${release.apkName} • ${release.apkSize})`}
+            label={`${windows ? `Windows ${windows.version} (${windows.size}) • ` : ''}Android ${release.version} (${release.size})`}
           />
         </div>
 
         {/* Action Buttons */}
-        <div className="mt-8 sm:mt-10 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 sm:gap-4 max-w-md mx-auto">
+        <div className="mt-8 sm:mt-10 flex flex-col sm:flex-row items-stretch sm:items-center justify-center sm:flex-wrap gap-3 sm:gap-4 max-w-2xl mx-auto">
+          {windows && (
+            <a href={windows.url} onClick={() => trackDownload(windows.version, windows.name, 'download_section')} className="download-button w-full sm:w-auto whitespace-nowrap">
+              <Download size={17} strokeWidth={1.8} aria-hidden /> Download for Windows
+            </a>
+          )}
           {/* Direct Download Trigger */}
           <SpecularButton
-            href={release.apkUrl}
-            download={release.apkName}
+            href={release.url}
+            download={release.name}
             onClick={handleDownloadClick}
             size="lg"
             radius={999}
@@ -108,9 +110,9 @@ export const DownloadSection: React.FC = () => {
 
           {/* GitHub Releases */}
           <SpecularButton
-            href={release.releasesPage}
+            href={GITHUB_RELEASES_PAGE}
             target="_blank"
-            onClick={() => trackGithubVisit('download_section_releases', release.releasesPage)}
+            onClick={() => trackGithubVisit('download_section_releases', GITHUB_RELEASES_PAGE)}
             size="lg"
             radius={999}
             tint="#ffffff"
@@ -133,39 +135,32 @@ export const DownloadSection: React.FC = () => {
           <ShareButton variant="pill" className="w-full sm:w-auto !py-3.5 !px-5 !text-sm justify-center shadow-sm" label="Share with Friends" />
         </div>
 
-        {/^v?(?:4\.1\.|5\.0\.0$)/.test(release.tag) && (
-          <p className="mt-4 text-sm text-white/70">
-            Upgrading from v3.1.0 or earlier? Back up your library before uninstalling the older app.{' '}
-            <a className="underline underline-offset-4" href={release.releasesPage}>Read the migration instructions</a>.
-          </p>
-        )}
-
         {/* Specifications Grid */}
         <div className="mt-12 pt-10 border-t border-white/[0.06] grid grid-cols-1 sm:grid-cols-3 gap-6 text-left max-w-2xl mx-auto">
           <div className="flex items-start gap-3">
             <Smartphone size={18} className="text-[#BF5AF2] shrink-0 mt-0.5" />
             <div>
-              <div className="text-xs font-mono text-white/40 uppercase">Compatibility</div>
-              <div className="text-sm font-medium text-white/90">Android 7.0+ (API 24+)</div>
-              <div className="text-[11px] text-white/50">Targets Android 16 (SDK 36)</div>
+              <div className="text-xs font-mono text-white/65 uppercase">Android</div>
+              <div className="text-sm font-medium text-white/90">Android 7.0 and later</div>
+              <div className="text-[11px] text-white/65">arm64-v8a, armeabi-v7a, x86_64</div>
             </div>
           </div>
 
           <div className="flex items-start gap-3">
             <ShieldCheck size={18} className="text-[#46F5E0] shrink-0 mt-0.5" />
             <div>
-              <div className="text-xs font-mono text-white/40 uppercase">Distribution</div>
-              <div className="text-sm font-medium text-white/90">Standalone Signed</div>
-              <div className="text-[11px] text-white/50">No ads or trackers in the app</div>
+              <div className="text-xs font-mono text-white/65 uppercase">Privacy</div>
+              <div className="text-sm font-medium text-white/90">No ads or trackers</div>
+              <div className="text-[11px] text-white/65">No account needed</div>
             </div>
           </div>
 
           <div className="flex items-start gap-3">
-            <Cpu size={18} className="text-[#DAB9FF] shrink-0 mt-0.5" />
+            <Monitor size={18} className="text-[#DAB9FF] shrink-0 mt-0.5" />
             <div>
-              <div className="text-xs font-mono text-white/40 uppercase">Architectures</div>
-              <div className="text-sm font-medium text-white/90">Universal ABI</div>
-              <div className="text-[11px] text-white/50">arm64-v8a • v7a • x86_64</div>
+              <div className="text-xs font-mono text-white/65 uppercase">Windows</div>
+              <div className="text-sm font-medium text-white/90">Windows 10 and 11</div>
+              <div className="text-[11px] text-white/65">64-bit, updates itself</div>
             </div>
           </div>
         </div>

@@ -1,7 +1,7 @@
 {
   "name": "AuraMusic by Manjadikuru Studio",
   "short_name": "AuraMusic",
-  "description": "Play local music, stream songs and follow synced lyrics on Android without ads.",
+  "description": "Play local music, stream songs and follow synced lyrics on Android and Windows without ads.",
   "start_url": "/",
   "id": "/",
   "display": "standalone",

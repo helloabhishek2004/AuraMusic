@@ -137,7 +137,7 @@ export const TermsOfService: React.FC = () => {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-4 text-xs font-mono text-white/50">
             <span>Effective Date: October 26, 2026</span>
             <span>•</span>
-            <span>Last Updated: October 26, 2026</span>
+            <span>Last Updated: January 1, 2027</span>
             <span>•</span>
             <span className="text-[#BF5AF2]">Applies to AuraMusic Application & Website</span>
           </div>
@@ -250,7 +250,7 @@ export const TermsOfService: React.FC = () => {
                 2. Description of Application & Architecture
               </h2>
               <p>
-                AuraMusic is an independent, client-side Android music player utility engineered for local playback, high-fidelity audio rendering, and modern visual design experimentation. AuraMusic functions exclusively as a <strong>local client interface</strong>.
+                AuraMusic is an independent, client-side music player utility for Android and Windows, engineered for local playback, high-fidelity audio rendering, and modern visual design experimentation. AuraMusic functions exclusively as a <strong>local client interface</strong>.
               </p>
               <div className="p-4 rounded-xl bg-white/[0.03] border border-white/[0.08] space-y-2 text-xs">
                 <p>
@@ -286,8 +286,8 @@ export const TermsOfService: React.FC = () => {
                 The original source code, architecture, and user interface designs created specifically for the AuraMusic project are developed as a source-available personal software project maintained in the public repository at <a href="https://github.com/helloabhishek2004/AuraMusic" target="_blank" rel="noopener noreferrer" className="text-[#DAB9FF] underline underline-offset-2">github.com/helloabhishek2004/AuraMusic</a>.
               </p>
               <ul className="list-disc pl-5 space-y-1.5 text-xs text-white/80">
-                <li><strong>Application Code:</strong> AuraMusic is a source-available personal software project developed for technical study, research, and experimentation with modern Android audio architecture. A formal open-source license has not yet been assigned to the repository; all rights are reserved by the original author.</li>
-                <li><strong>Third-Party Libraries:</strong> AuraMusic incorporates open-source components including AndroidX Media3 (Apache 2.0), React Native / Expo (MIT), Room, OkHttp, and Lucide Icons (ISC). All third-party copyrights remain the property of their respective holders.</li>
+                <li><strong>Application Code:</strong> AuraMusic is a source-available personal software project developed for technical study, research, and experimentation with modern audio architecture. A formal open-source license has not yet been assigned to the repository; all rights are reserved by the original author.</li>
+                <li><strong>Third-Party Libraries:</strong> AuraMusic incorporates open-source components including AndroidX Media3 (Apache 2.0), React Native / Expo (MIT), Room, OkHttp, and Lucide Icons (ISC). The Windows app uses Tauri (MIT or Apache 2.0) and libmpv (LGPL), and lists its components under Settings. All third-party copyrights remain the property of their respective holders.</li>
                 <li><strong>Trademarks:</strong> "AuraMusic", the AuraMusic emblem, and custom brand assets belong to the maintainer. "YouTube", "Google", "Spotify", and "Android" are registered trademarks of their respective owners, and no endorsement, sponsorship, or affiliation is implied.</li>
               </ul>
             </section>

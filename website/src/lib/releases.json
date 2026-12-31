@@ -1,0 +1,20 @@
+{
+  "android": {
+    "version": "v5.0.2",
+    "tag": "v5.0.2",
+    "name": "AuraMusic-v5.0.2-universal.apk",
+    "url": "https://github.com/helloabhishek2004/AuraMusic/releases/download/v5.0.2/AuraMusic-v5.0.2-universal.apk",
+    "size": "92.6 MB",
+    "date": "2026-12-27",
+    "sha256": "6c110ef5c55586a1ed92cd59e056d7fb25b3c81df53fbb72752bee513dca7027"
+  },
+  "windows": {
+    "version": "v1.0.0",
+    "tag": "desktop-v1.0.0",
+    "name": "AuraMusic_1.0.0_x64-setup.exe",
+    "url": "https://github.com/helloabhishek2004/AuraMusic/releases/download/desktop-v1.0.0/AuraMusic_1.0.0_x64-setup.exe",
+    "size": "39.4 MB",
+    "date": "2027-01-01",
+    "sha256": "b067a6906e0d3b2a7602d058b20a2839013bd4a1b877ddf299d70999bd5efb75"
+  }
+}

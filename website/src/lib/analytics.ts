@@ -88,9 +88,9 @@ export function initGA() {
     }
     const link = e.target.closest('a');
     if (!link || !document.querySelector('[data-guide]')) return;
-    if (link.pathname.endsWith('.apk')) {
+    if (/\.(apk|exe|deb|AppImage|dmg)$/.test(link.pathname)) {
       const filename = link.pathname.split('/').pop() || '';
-      trackDownload(link.pathname.split('/').at(-2) || '', filename, 'download_guide');
+      trackDownload(link.pathname.split('/').at(-2)?.replace('desktop-', '') || '', filename, 'download_guide');
     } else if (link.hostname === 'github.com') trackGithubVisit(location.pathname, link.href);
     else if (link.origin === location.origin) trackPageRedirect(link.pathname);
   });
@@ -127,14 +127,14 @@ export function trackPageView(pagePath: string, pageTitle?: string): void {
  */
 export function trackDownload(
   version: string,
-  apkName: string,
+  fileName: string,
   source: string = "website",
 ): void {
   // Placement must never use GA’s campaign source parameter.
   // Count a download intent once. The GitHub transfer happens outside this site.
-  gtagSafe("event", "download_apk", {
+  gtagSafe("event", fileName.endsWith('.apk') ? "download_apk" : "download_desktop", {
     version,
-    apk_name: apkName,
+    apk_name: fileName,
     interaction_location: source,
   });
 }

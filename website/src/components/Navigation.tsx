@@ -7,11 +7,9 @@ import { GithubIcon } from './GithubIcon';
 import GlassSurface from './GlassSurface';
 import DecryptedText from './DecryptedText';
 import { SpecularButton } from './SpecularButton';
-import { AuraChip } from './AuraChip';
 import { motion } from 'framer-motion';
-import { fetchLatestRelease, FALLBACK_RELEASE } from '../lib/release';
 import { ShareButton } from './ShareButton';
-import { trackGithubVisit, trackPageRedirect, trackDownload } from '../lib/analytics';
+import { trackGithubVisit, trackPageRedirect } from '../lib/analytics';
 
 export type IntroStage =
   | 'initial'
@@ -51,10 +49,8 @@ export const Navigation: React.FC<NavigationProps> = ({ activeSection, onIntroSt
   const [introStage, setIntroStage] = useState<IntroStage>('initial');
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [release, setRelease] = useState(FALLBACK_RELEASE);
 
   useEffect(() => {
-    fetchLatestRelease().then(setRelease);
     const desktop = matchMedia('(min-width: 1100px)');
     const close = () => setMobileMenuOpen(false);
     desktop.addEventListener('change', close);
@@ -204,7 +200,6 @@ export const Navigation: React.FC<NavigationProps> = ({ activeSection, onIntroSt
               <span className="font-display font-bold text-base tracking-tight text-white/95 group-hover:text-white transition-colors">
                 AuraMusic
               </span>
-              <span className="hidden sm:inline-flex"><AuraChip size="xs" variant="default" label={release.version} className="!bg-white/[0.05]" /></span>
             </a>
 
             {/* Desktop Navigation Links (iOS-inspired pill highlight) */}
@@ -259,11 +254,10 @@ export const Navigation: React.FC<NavigationProps> = ({ activeSection, onIntroSt
                 />
               </a>
 
-              {/* Primary Action Button: [ Get Aura ] -> Direct APK Download */}
+              {/* Every download has its own page */}
               <SpecularButton
-                href={release.apkUrl}
-                download={release.apkName}
-                onClick={() => trackDownload(release.version, release.apkName, 'navbar')}
+                href="/download"
+                onClick={() => trackPageRedirect('/download', 'internal_nav')}
                 size="sm"
                 radius={999}
                 tint="#BF5AF2"
@@ -275,11 +269,9 @@ export const Navigation: React.FC<NavigationProps> = ({ activeSection, onIntroSt
                 followMouse
                 autoAnimate={false}
                 className="shadow-[0_4px_20px_-3px_rgba(191,90,242,0.5)] active:scale-[0.97] transition-transform duration-150 cursor-pointer"
-                title={`Download Standalone APK (${release.apkSize})`}
               >
                 <Download size={13} strokeWidth={1.8} />
-                <span className="hidden sm:inline">Get Aura ({release.version})</span>
-                <span className="sm:hidden">Get Aura</span>
+                <span>Download</span>
               </SpecularButton>
 
               <button type="button" className="open-menu grid size-11 place-items-center rounded-full text-white/80 hover:bg-white/10 min-[1100px]:hidden"

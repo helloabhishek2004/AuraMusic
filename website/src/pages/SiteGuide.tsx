@@ -1,18 +1,12 @@
 import { questions } from '../lib/faq';
 import type { ReactNode } from 'react';
-import { AuraLogo } from '../components/AuraLogo';
-import { DIRECT_APK_DOWNLOAD_URL, FALLBACK_RELEASE, GITHUB_RELEASES_PAGE } from '../lib/release';
+import { GuidePage, Link, proseClass } from '../components/GuidePage';
+import { GITHUB_RELEASES_PAGE } from '../lib/release';
 import { QUALIFIED_NAME, REPOSITORY, STUDIO_NAME, STUDIO_URL, type SeoRoute } from '../lib/seo';
 
-export type GuideRoute = Exclude<SeoRoute, 'home' | 'privacy' | 'terms'>;
+export type GuideRoute = Exclude<SeoRoute, 'home' | 'download' | 'privacy' | 'terms'>;
 
 const support = 'https://github.com/helloabhishek2004/AuraMusic/issues';
-const linkClass = 'font-semibold text-[#DAB9FF] underline underline-offset-4';
-
-function Link({ href, children }: { href: string; children: ReactNode }) {
-  return <a href={href} className={linkClass}>{children}</a>;
-}
-
 const content: Record<GuideRoute | '404', { title: string; body: ReactNode }> = {
   faq: {
     title: 'AuraMusic FAQ',
@@ -24,21 +18,21 @@ const content: Record<GuideRoute | '404', { title: string; body: ReactNode }> = 
   github: {
     title: 'AuraMusic on GitHub',
     body: <>
-      <p><Link href={REPOSITORY}>View on GitHub</Link> to browse the Android project maintained by Abhishek S (@helloabhishek2004).</p>
+      <p><Link href={REPOSITORY}>View on GitHub</Link> to browse the Android and Windows apps maintained by Abhishek S (@helloabhishek2004).</p>
       <h2>Where to start</h2>
-      <p>The <Link href={REPOSITORY + '/tree/HEAD/android'}>Android directory</Link> contains the native Media3 player. The <Link href={REPOSITORY + '/tree/HEAD/src'}>React Native source</Link> contains the interface and playback state.</p>
-      <h2>How the app is built</h2>
+      <p>The <Link href={REPOSITORY + '/tree/HEAD/android'}>Android directory</Link> contains the native Media3 player. The <Link href={REPOSITORY + '/tree/HEAD/src'}>React Native source</Link> contains the interface and playback state. The <Link href={REPOSITORY + '/tree/HEAD/desktop'}>desktop directory</Link> contains the Windows app, built with Rust and Tauri.</p>
+      <h2>How the Android app is built</h2>
       <p>The interface uses React Native. A Kotlin core plays audio through AndroidX Media3 (ExoPlayer) and publishes an Android media session. Playlists, history and cached lyrics are stored in a Room database. Streams are resolved on the phone through InnerTube clients, without an AuraMusic proxy server.</p>
       <h2>Releases and checksums</h2>
-      <p>Use <Link href={GITHUB_RELEASES_PAGE}>GitHub Releases</Link> for signed APKs, version history and SHA256SUMS.txt. Follow the <Link href="/download">installation guide</Link> to update your device.</p>
+      <p>Use <Link href={GITHUB_RELEASES_PAGE}>GitHub Releases</Link> for the Windows installer, signed APKs, version history and SHA256SUMS.txt. Follow the <Link href="/download">installation guide</Link> to install or update AuraMusic.</p>
       <h2>Contribute or report an issue</h2>
-      <p>Read the <Link href={REPOSITORY + '/blob/HEAD/CONTRIBUTING.md'}>contribution guide</Link> and check <Link href={support}>open issues</Link> before filing a report. Include your Android version and the steps that reproduce the problem.</p>
+      <p>Read the <Link href={REPOSITORY + '/blob/HEAD/CONTRIBUTING.md'}>contribution guide</Link> and check <Link href={support}>open issues</Link> before filing a report. Include your Windows or Android version and the steps that reproduce the problem.</p>
     </>,
   },
   features: {
-    title: 'AuraMusic features for Android',
+    title: 'AuraMusic features',
     body: <>
-      <p>{QUALIFIED_NAME} is a free, ad-free music player for Android 7.0 and later. It plays the files on your phone, keeps completed downloads available offline and follows synced lyrics when a match exists.</p>
+      <p>{QUALIFIED_NAME} is a free, ad-free music player for Android and <Link href="/download#windows">Windows</Link>. On Android 7.0 and later it plays the files on your phone, keeps completed downloads available offline and follows synced lyrics when a match exists.</p>
       <h2>Play your own music offline</h2>
       <p>Allow access to your audio files and Local Library lists them in two tabs: Songs and Folders. It finds MP3, FLAC, AAC and WAV files. Playback depends on the codecs your phone supports. You don’t need an account or a connection to play your own files.</p>
       <p>Once a supported download completes, you can play it without a connection too. Download audio that you have permission to save.</p>
@@ -59,46 +53,20 @@ const content: Record<GuideRoute | '404', { title: string; body: ReactNode }> = 
       <p>AuraMusic can save playlists, likes, history and settings to a file in your Documents folder, and restore them during setup on a new install. Audio files are not included.</p>
       <h2>Privacy and online features</h2>
       <p>The app has no ads, analytics or trackers. Online search, streaming and new lyrics connect directly to third-party services, which the privacy policy lists. Connecting an account is optional, and YouTube Music sign-in is limited to registered test accounts.</p>
-      <h2>What AuraMusic doesn’t do</h2>
-      <p>There is no iPhone app, built-in equalizer, crossfade or gapless playback setting.</p>
-      <p><Link href="/download">Get the Android APK</Link>, <Link href="/faq">check the FAQ</Link> or <Link href="/privacy">read the privacy policy</Link>.</p>
-    </>,
-  },
-  download: {
-    title: 'Download AuraMusic for Android',
-    body: <>
-      <p>Get the official signed APK of {QUALIFIED_NAME}. It is free, has no ads and runs on Android 7.0 or later.</p>
-      <p><Link href={DIRECT_APK_DOWNLOAD_URL}>Download the signed AuraMusic {FALLBACK_RELEASE.version} APK</Link> · <Link href={GITHUB_RELEASES_PAGE + '/tag/' + FALLBACK_RELEASE.tag}>Release notes and checksums</Link></p>
-      <h2>Before you download</h2>
+      <h2>What the Android app doesn’t do</h2>
+      <p>It has no built-in equalizer, crossfade or gapless playback setting. There is no iPhone app.</p>
+      <h2>AuraMusic for Windows</h2>
+      <p>The Windows app has its own design for the desktop and runs on Windows 10 and 11.</p>
       <ul>
-        <li>Version: {FALLBACK_RELEASE.version}, released {FALLBACK_RELEASE.publishedDate}</li>
-        <li>File size: {FALLBACK_RELEASE.apkSize}</li>
-        <li>Android version: 7.0 or later</li>
-        <li>Processors: arm64-v8a, armeabi-v7a and x86_64</li>
+        <li>Plays nearly every audio format in the folders you choose, with a 10-band equalizer and a choice of speakers.</li>
+        <li>Shows lyrics that glow and fill as they are sung, and reads .lrc files beside your songs.</li>
+        <li>Shrinks into a glass Mini Player that stays above other windows.</li>
+        <li>Works with media keys, the Windows media panel, the taskbar and the icon beside the clock.</li>
+        <li>Finds free music that you may keep, with its licence shown.</li>
+        <li>Speaks 31 languages, can be used with the keyboard and a screen reader, and updates itself.</li>
       </ul>
-      <h2>Which file should I download?</h2>
-      <p>Choose <strong>{FALLBACK_RELEASE.apkName}</strong> from the release assets. The source code archives are for developers. Other apps share the AuraMusic name, so download only from this site or the helloabhishek2004/AuraMusic repository.</p>
-      <h2>Install on Android</h2>
-      <ol>
-        <li>Download the APK on your phone.</li>
-        <li>Open it from your browser’s downloads or a file manager.</li>
-        <li>If Android asks, allow installation from that app. You can turn this permission off afterward.</li>
-        <li>Confirm the installation and open AuraMusic.</li>
-        <li>Allow access to music and audio to see the files on your phone.</li>
-      </ol>
-      <h2>Update an existing installation</h2>
-      <p>Back up your library, then install the new APK over the current app. Don’t uninstall it first. Version 3.1.0 with the original signing key can’t be updated directly, so follow the migration steps in the <Link href={GITHUB_RELEASES_PAGE + '/tag/' + FALLBACK_RELEASE.tag}>release notes</Link> before removing it.</p>
-      <h2>Check that the file is genuine</h2>
-      <p>Each release includes SHA256SUMS.txt. Calculate the SHA-256 checksum of your APK and compare it with the entry for the same file name. On Windows, run <code>Get-FileHash</code> followed by the file name in PowerShell. If the two values differ, delete the file and download it again.</p>
-      <h2>If installation fails</h2>
-      <ul>
-        <li>Check that your phone runs Android 7.0 or later and has enough free storage.</li>
-        <li>Download the APK again in case the first download was interrupted.</li>
-        <li>If Android reports a conflict with an existing app, read the release notes before you uninstall anything.</li>
-      </ul>
-      <h2>What works offline?</h2>
-      <p>Your local music files and completed downloads can play without an internet connection. Streaming and connected services require a connection.</p>
-      <p>See the <Link href="/faq">AuraMusic FAQ</Link> for device support, <Link href="/features">explore player features</Link> or <Link href="/contact">get help installing AuraMusic</Link>.</p>
+      <p>Songs from YouTube Music play online and can’t be downloaded in the Windows app. The equalizer and the choice of speakers don’t change them.</p>
+      <p><Link href="/download">Download AuraMusic</Link>, <Link href="/faq">check the FAQ</Link> or <Link href="/privacy">read the privacy policy</Link>.</p>
     </>,
   },
   'offline-music-player': {
@@ -176,7 +144,7 @@ const content: Record<GuideRoute | '404', { title: string; body: ReactNode }> = 
   philosophy: {
     title: 'Music, in its element',
     body: <>
-      <p>AuraMusic is an Android music player by {STUDIO_NAME}, built around listening without ads or subscription interruptions.</p>
+      <p>AuraMusic is a music player for Android and Windows by {STUDIO_NAME}, built around listening without ads or subscription interruptions.</p>
       <h2>Your library starts on your device</h2>
       <p>Play music files you already own and back up your AuraMusic settings locally. You can connect supported services separately. Permissions and network requests are described in the <Link href="/privacy">privacy policy</Link>.</p>
       <h2>Built by Manjadikuru Studio</h2>
@@ -186,45 +154,18 @@ const content: Record<GuideRoute | '404', { title: string; body: ReactNode }> = 
   contact: {
     title: 'AuraMusic support and contact',
     body: <>
-      <p>For AuraMusic bugs or feature ideas, use the <Link href={support}>project’s GitHub issues</Link>. Include your AuraMusic version, Android version and steps to reproduce the issue. Keep personal data and account details out of public reports.</p>
+      <p>For AuraMusic bugs or feature ideas, use the <Link href={support}>project’s GitHub issues</Link>. Include your AuraMusic version, Windows or Android version and steps to reproduce the issue. Keep personal data and account details out of public reports.</p>
       <h2>Privacy and studio inquiries</h2>
       <p>For questions about data handling, refer to the <Link href="/privacy#contact">privacy contact instructions</Link>. For website services and collaborations, use the <Link href={STUDIO_URL + '/contact'}>Manjadikuru Studio contact page</Link>.</p>
     </>,
   },
   '404': {
     title: 'Page not found',
-    body: <p>Return to the <Link href="/">AuraMusic homepage</Link> or <Link href="/download">download the Android app</Link>.</p>,
+    body: <p>Return to the <Link href="/">AuraMusic homepage</Link> or <Link href="/download">download AuraMusic</Link>.</p>,
   },
 };
 
 export function SiteGuide({ route }: { route: GuideRoute | '404' }) {
   const page = content[route];
-  return (
-    <div className="min-h-screen bg-[#07070C] px-6 py-10 text-white sm:py-16">
-      <header className="mx-auto flex max-w-3xl items-center gap-3 border-b border-white/15 pb-6">
-        <AuraLogo size={28} className="text-white" />
-        <Link href="/">AuraMusic</Link>
-      </header>
-      <main data-guide className="mx-auto max-w-3xl py-10 sm:py-16">
-        <h1 className="font-display text-4xl font-extrabold tracking-tight sm:text-5xl">{page.title}</h1>
-        <div className="mt-6 space-y-5 text-base leading-relaxed text-white/80 [&_h2]:pt-4 [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-white [&_ol]:list-decimal [&_ol]:space-y-2 [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:space-y-2 [&_ul]:pl-5">{page.body}</div>
-      </main>
-      <footer className="mx-auto max-w-3xl border-t border-white/15 pt-6 text-sm">
-        <nav aria-label="AuraMusic resources" className="flex flex-wrap gap-5">
-          <Link href="/features">Features</Link>
-          <Link href="/download">Download</Link>
-          <Link href="/faq">FAQ</Link>
-          <Link href="/offline-music-player">Offline player</Link>
-          <Link href="/flac-player">FLAC on Android</Link>
-          <Link href="/synced-lyrics">Synced lyrics</Link>
-          <Link href="/github">GitHub</Link>
-          <button data-analytics-settings>Analytics settings</button>
-          <Link href="/philosophy">Philosophy</Link>
-          <Link href="/contact">Contact</Link>
-          <Link href="/privacy">Privacy</Link>
-          <Link href="/terms">Terms</Link>
-        </nav>
-      </footer>
-    </div>
-  );
+  return <GuidePage title={page.title}><div className={`mt-6 ${proseClass}`}>{page.body}</div></GuidePage>;
 }

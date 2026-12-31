@@ -15,6 +15,10 @@ async function mount() {
   if (path === '/privacy' || path === '/terms') {
     const [{ createRoot }, { Legal }] = await Promise.all([import('react-dom/client'), import('./pages/Legal')]);
     createRoot(root).render(<Legal privacy={path === '/privacy'} />);
+  } else if (path === '/download') {
+    const [{ hydrateRoot, createRoot }, { Downloads }] = await Promise.all([import('react-dom/client'), import('./pages/Downloads')]);
+    if (root.querySelector('main')) hydrateRoot(root, <Downloads />);
+    else createRoot(root).render(<Downloads />);
   } else if (path === '/' || path === '/index') {
     const [{ hydrateRoot, createRoot }, { App }] = await Promise.all([import('react-dom/client'), import('./App')]);
     if (root.querySelector('main')) hydrateRoot(root, <App />);

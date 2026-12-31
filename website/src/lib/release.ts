@@ -1,77 +1,46 @@
-/**
- * Official Release Configuration and Direct APK Download Service
- */
+import { useSyncExternalStore } from 'react';
+import { pickReleases, type Release, type Releases } from './pick-releases';
+import saved from './releases.json';
 
-export const GITHUB_OWNER = "helloabhishek2004";
-export const GITHUB_REPO = "AuraMusic";
-export const GITHUB_RELEASES_PAGE = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`;
+export type { Device, Release, Releases } from './pick-releases';
 
-// Verified direct download URL for the universal signed Android APK
-export const DIRECT_APK_DOWNLOAD_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v5.0.2/AuraMusic-v5.0.2-universal.apk`;
+export const GITHUB_RELEASES_PAGE = 'https://github.com/helloabhishek2004/AuraMusic/releases';
 
-export interface ReleaseInfo {
-  version: string;
-  tag: string;
-  apkUrl: string;
-  apkName: string;
-  apkSize: string;
-  publishedDate: string;
-  releasesPage: string;
-}
+/** The releases known when the site was built. They are in the HTML and stay if GitHub can't be reached. */
+export const SAVED: Releases & { android: Release } = saved;
 
-export const FALLBACK_RELEASE: ReleaseInfo = {
-  version: "v5.0.2",
-  tag: "v5.0.2",
-  apkUrl: DIRECT_APK_DOWNLOAD_URL,
-  apkName: "AuraMusic-v5.0.2-universal.apk",
-  apkSize: "92.6 MB",
-  publishedDate: "December 27, 2026",
-  releasesPage: GITHUB_RELEASES_PAGE,
-};
+export const notesOf = (release: Release) => `${GITHUB_RELEASES_PAGE}/tag/${release.tag}`;
+export const dateOf = (release: Release) =>
+  new Date(release.date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
-let releaseRequest: Promise<ReleaseInfo> | undefined;
+let releases = SAVED;
+let asked = false;
+const listeners = new Set<() => void>();
 
-export function fetchLatestRelease() {
-  return releaseRequest ??= loadRelease();
-}
-
-async function loadRelease(): Promise<ReleaseInfo> {
+/** Asks GitHub once for each visit, so a new release shows without building the site again. */
+async function ask() {
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2500);
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`, {
-      headers: {
-        Accept: "application/vnd.github.v3+json",
-      },
-      signal: controller.signal,
+    const answer = await fetch('https://api.github.com/repos/helloabhishek2004/AuraMusic/releases?per_page=50', {
+      headers: { accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(6000),
     });
-    clearTimeout(timeoutId);
-
-    if (!res.ok) {
-      return FALLBACK_RELEASE;
-    }
-
-    const data = await res.json();
-    const tag = data.tag_name || FALLBACK_RELEASE.tag;
-    const assets: Array<{ name: string; size: number; browser_download_url: string }> = data.assets || [];
-
-    // Find the APK file
-    const apkAsset = assets.find(a => /-universal\.apk$/i.test(a.name) &&
-      a.browser_download_url.startsWith(GITHUB_RELEASES_PAGE + '/download/' + tag + '/'));
-    if (!apkAsset) return FALLBACK_RELEASE;
-
-    const sizeMb = (apkAsset.size / (1000 * 1000)).toFixed(1) + " MB";
-
-    return {
-      version: tag,
-      tag,
-      apkUrl: apkAsset.browser_download_url,
-      apkName: apkAsset.name,
-      apkSize: sizeMb,
-      publishedDate: data.published_at ? new Date(data.published_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "",
-      releasesPage: data.html_url || GITHUB_RELEASES_PAGE,
-    };
+    if (!answer.ok) return;
+    releases = { ...SAVED, ...pickReleases(await answer.json()) };
+    listeners.forEach((listener) => listener());
   } catch {
-    return FALLBACK_RELEASE;
+    // The saved ones stay.
   }
 }
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  if (!asked) {
+    asked = true;
+    void ask();
+  }
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export const useReleases = () => useSyncExternalStore(subscribe, () => releases, () => SAVED);

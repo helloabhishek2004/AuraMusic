@@ -144,9 +144,9 @@ export const PrivacyPolicy: React.FC = () => {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-4 text-xs font-mono text-white/50">
             <span>Effective Date: October 26, 2026</span>
             <span>•</span>
-            <span>Last Updated: October 26, 2026</span>
+            <span>Last Updated: January 1, 2027</span>
             <span>•</span>
-            <span className="text-[#46F5E0]">Applies to AuraMusic v3.1.0+ & Web</span>
+            <span className="text-[#46F5E0]">Applies to Android, Windows & Web</span>
           </div>
 
           {/* Key Facts Summary Box */}
@@ -173,6 +173,13 @@ export const PrivacyPolicy: React.FC = () => {
                 <span><strong>Complete Deletion:</strong> You can purge caches, downloads, and databases at any time in settings.</span>
               </div>
             </div>
+          </div>
+          <div className="mt-4 p-5 sm:p-6 rounded-2xl bg-[#0E0C18]/90 border border-white/[0.12] text-sm leading-relaxed text-white/80 space-y-3" id="windows">
+            <h2 className="font-semibold text-white">AuraMusic for Windows</h2>
+            <p>The numbered sections below describe the Android app and this website. The Windows app has its own privacy policy under Settings. In short:</p>
+            <p>It has no account, analytics or advertising. Your library, history and settings stay on your PC, with a backup in your Documents folder unless you turn it off.</p>
+            <p>It contacts YouTube and Google for online search and playback, LRCLIB, KuGou and Lyrics.ovh for lyrics, Wikipedia and MusicBrainz for song details, the Internet Archive for free music, and GitHub for updates. These services receive your IP address and what the request is about, such as a song’s title and artist. When a file has no cover, its title and artist are sent to YouTube Music to find one.</p>
+            <p>While the Mini Player is open, it reads the part of the screen behind it to draw its glass. The picture stays in memory and is never saved or sent. You can turn this off in Settings.</p>
           </div>
         </AnimatedContent>
 
@@ -373,7 +380,7 @@ export const PrivacyPolicy: React.FC = () => {
                 <li>No Sentry, PostHog, Mixpanel, Amplitude, Bugsnag, or Plausible trackers.</li>
                 <li>No advertising SDKs (AdMob, Unity Ads, AppLovin). Zero in-app banner or video ads.</li>
                 <li>No reading of Android Advertising ID (AAID) or hardware identifiers (IMEI, MAC address).</li>
-                <li>The Android app and this website are separate. If you allow Google Analytics on the website, Google uses cookies to measure page visits, interactions and APK download clicks. The site stores your choice in this browser. Declining leaves Google Analytics off. <button type="button" className="underline" data-analytics-settings>Change analytics settings</button>.</li>
+                <li>The apps and this website are separate. If you allow Google Analytics on the website, Google uses cookies to measure page visits, interactions and download clicks. The site stores your choice in this browser. Declining leaves Google Analytics off. <button type="button" className="underline" data-analytics-settings>Change analytics settings</button>.</li>
               </ul>
             </section>
 
